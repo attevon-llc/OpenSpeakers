@@ -513,7 +513,8 @@ open_speakers/
 │   └── models.yaml                  # Model registry — enable/disable models here
 ├── docs/
 │   ├── PLAN.md                      # Feature roadmap and implementation status
-│   └── MARKET_RESEARCH.md           # Competitor analysis
+│   ├── MARKET_RESEARCH.md           # Competitor analysis, app landscape, VibeVoice outside ratings
+│   └── MODELS.md                    # Model inventory, licences, locations, verification
 ├── scripts/
 │   ├── test_all_models.py           # Smoke-test all deployed models sequentially
 │   ├── download-models.sh           # Download all model weights from HuggingFace
