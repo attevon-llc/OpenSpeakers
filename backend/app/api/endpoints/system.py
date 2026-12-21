@@ -83,5 +83,5 @@ def system_info() -> dict:
         "gpu": gpu_stats(settings.default_gpu),
         "disk": disk_usage,
         "audio_output_dir": str(audio_dir),
-        "model_cache_dir": settings.MODEL_CACHE_DIR,
+        "model_dir": settings.MODEL_STORE_DIR or settings.MODEL_STORE_ROOT,
     }

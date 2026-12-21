@@ -24,7 +24,7 @@
     };
     disk?: { used_gb?: number; free_gb?: number; total_gb?: number };
     audio_output_dir?: string;
-    model_cache_dir?: string;
+    model_dir?: string;
   }
 
   let info = $state<SystemInfo | null>(null);
@@ -73,7 +73,7 @@
       info?.disk?.total_gb ? `${info.disk.free_gb} GB free of ${info.disk.total_gb} GB` : '',
     ],
     ['Audio folder', info?.audio_output_dir ?? ''],
-    ['Model folder', info?.model_cache_dir ?? ''],
+    ['Model folder', info?.model_dir ?? ''],
   ]);
 </script>
 

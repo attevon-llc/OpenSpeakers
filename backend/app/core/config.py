@@ -70,7 +70,8 @@ class Settings(BaseSettings):
     AUDIO_OUTPUT_DIR: str = "./audio_output"
     # Where the containers mount MODEL_STORE_DIR; a model is listed only if its ``requires`` are here.
     MODEL_STORE_ROOT: str = "/models"
-    MODEL_CACHE_DIR: str = "./model_cache"
+    # The host folder mounted there, as configured; only shown to the user.
+    MODEL_STORE_DIR: str = ""
 
     # Models
     ENABLED_MODELS: str = ""  # comma-separated; empty = all registered models

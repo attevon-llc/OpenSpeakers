@@ -10,7 +10,7 @@ Public API:
     reference_similarity(ref, gen) -> float       # end-to-end
 
 The first call lazily downloads the model (~80 MB) into
-`settings.MODEL_CACHE_DIR / "speechbrain" / "spkrec-ecapa-voxceleb"`.
+`settings.AUDIO_OUTPUT_DIR / "_models" / "speechbrain" / "spkrec-ecapa-voxceleb"`.
 """
 
 from __future__ import annotations
@@ -43,9 +43,8 @@ class SimilarityError(RuntimeError):
 
 
 def _savedir() -> str:
-    """Where speechbrain caches its weights. Uses AUDIO_OUTPUT_DIR rather than
-    MODEL_CACHE_DIR because AUDIO_OUTPUT_DIR is the volume reliably bind-mounted
-    across every worker container; MODEL_CACHE_DIR may be a host-only path."""
+    """Where speechbrain caches its weights: under AUDIO_OUTPUT_DIR, the one folder
+    every worker container mounts writable."""
     return str(
         Path(settings.AUDIO_OUTPUT_DIR) / "_models" / "speechbrain" / "spkrec-ecapa-voxceleb"
     )

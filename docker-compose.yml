@@ -19,6 +19,8 @@ x-env: &env
   CELERY_BROKER_URL: redis://redis:6379/0
   CELERY_RESULT_BACKEND: redis://redis:6379/1
   AUDIO_OUTPUT_DIR: /app/audio_output
+  # The host folder mounted at /models, for the Settings page.
+  MODEL_STORE_DIR: ${MODEL_STORE_DIR:-./model_store}
   GPU_DEVICE_ID: ${GPU_DEVICE_ID:-0}
   # Every card the stack may use (host indexes); the UI chooses only among these.
   ALLOWED_GPUS: ${ALLOWED_GPUS:-${GPU_DEVICE_ID:-0}}
