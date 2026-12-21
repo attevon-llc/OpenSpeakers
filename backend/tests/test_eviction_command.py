@@ -35,7 +35,7 @@ def test_asks_only_the_other_workers_and_waits_for_each(monkeypatch: pytest.Monk
 
 def test_command_evicts_this_workers_model(monkeypatch: pytest.MonkeyPatch) -> None:
     class Manager:
-        def evict(self) -> str:
+        def evict(self, **_kwargs) -> str:
             return "f5-tts"
 
     monkeypatch.setattr(ModelManager, "existing", lambda: Manager())

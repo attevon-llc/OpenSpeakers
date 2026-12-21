@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import uuid
 
@@ -9,8 +10,11 @@ from sqlalchemy.orm import Session
 
 from app.core.registry import ModelSpec, queue_for
 from app.db.models import JobStatus, TTSJob, VoiceProfile
+from app.services.jobs import move_job
 from app.services.voices import as_uuid, find_profile
 from app.tasks.tts_tasks import generate_tts
+
+logger = logging.getLogger(__name__)
 
 
 class SpeechError(Exception):
@@ -31,6 +35,8 @@ def resolve_voice(
 ) -> tuple[str | None, VoiceProfile | None]:
     """(voice id for the job, profile). Unknown names pass through to the model."""
     if not voice:
+        if spec.requires_voice:
+            raise SpeechError(400, f"Model {spec.id} needs a cloned voice")
         return None, None
     if is_builtin_voice(spec, voice):
         return voice, None
@@ -67,5 +73,11 @@ def submit(db: Session, jobs: list[TTSJob]) -> None:
     """Persist the jobs, then queue them: a worker must find its row."""
     db.add_all(jobs)
     db.commit()
-    for job in jobs:
-        generate_tts.apply_async(args=[str(job.id)], queue=queue_for(job.model_id))
+    for index, job in enumerate(jobs):
+        try:
+            generate_tts.apply_async(args=[str(job.id)], queue=queue_for(job.model_id))
+        except Exception as exc:  # kombu, redis and socket errors share no base class
+            logger.exception("Could not queue job %s", job.id)
+            for stranded in jobs[index:]:
+                move_job(db, stranded.id, JobStatus.FAILED, error_message="Could not be queued")
+            raise SpeechError(503, "The job queue is unavailable") from exc

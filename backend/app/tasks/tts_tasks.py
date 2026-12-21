@@ -16,16 +16,17 @@ import subprocess
 import time
 import uuid
 import wave
-from datetime import UTC, datetime
 from pathlib import Path
 
-from app.api.websockets import publish_progress_sync
 from app.core.celery import celery_app
 from app.core.config import settings
 from app.core.registry import get_registry, queue_for
 from app.db.models import JobStatus, TTSJob, VoiceProfile
 from app.models.base import GenerateRequest
+from app.services.events import publish_progress as _pub
+from app.services.jobs import move_job
 from app.services.reference import fit_reference
+from app.services.voices import as_uuid
 from app.tasks.base import TTSTask
 
 logger = logging.getLogger(__name__)
@@ -61,14 +62,6 @@ def _wait_for_transcript(profile: VoiceProfile, db, timeout_s: float = 5.0) -> N
             return
 
 
-def _pub(job_id: str, event: dict) -> None:
-    """Fire-and-forget progress publish — never crashes the task on failure."""
-    try:
-        publish_progress_sync(job_id, event)
-    except Exception:
-        logger.debug("Progress publish failed for job %s (non-fatal)", job_id)
-
-
 def _build_request(db, job: TTSJob) -> GenerateRequest:
     """Turn a job row into a model request, resolving a voice profile to its audio.
 
@@ -88,6 +81,9 @@ def _build_request(db, job: TTSJob) -> GenerateRequest:
         if artifact.endswith(".npy") or profile.model_id != job.model_id:
             artifact = ""
         voice_id = artifact or profile.reference_audio_path
+    elif voice_id and as_uuid(voice_id):
+        # Deleting a profile unlinks its jobs; never fall back to the default voice.
+        raise ValueError(f"Voice profile {voice_id} no longer exists")
 
     params = job.parameters or {}
     extra = dict(params.get("extra") or {})
@@ -185,14 +181,29 @@ def _progress(job_id: str, step: str, percent: int, detail: str) -> None:
     _pub(job_id, {"type": "progress", "step": step, "percent": percent, "detail": detail})
 
 
+def _fail(job_id: str, message: str) -> None:
+    """Record a failure in a session of its own: the task's may be the thing that broke."""
+    _pub(job_id, {"type": "error", "message": message})
+    try:
+        with _get_db() as db:
+            move_job(db, uuid.UUID(job_id), JobStatus.FAILED, error_message=message)
+    except Exception:
+        logger.exception("Failed to update job status for %s", job_id)
+
+
+def _cancelled(job_id: str) -> dict:
+    _pub(job_id, {"type": "error", "message": "Job cancelled"})
+    return {"job_id": job_id, "status": "cancelled"}
+
+
+# Celery's time limits and terminating revoke do not exist in the threads pool; a hung job is
+# ended by the ModelManager watchdog (MAX_GENERATION_SECONDS).
 @celery_app.task(
     bind=True,
     base=TTSTask,
     name="app.tasks.tts_tasks.generate_tts",
     max_retries=0,
     track_started=True,
-    soft_time_limit=600,  # 10 min soft limit
-    time_limit=660,  # 11 min hard limit
 )
 def generate_tts(self: TTSTask, job_id: str) -> dict:
     """Generate TTS audio for the given job.
@@ -200,45 +211,35 @@ def generate_tts(self: TTSTask, job_id: str) -> dict:
     Publishes WebSocket-compatible progress events to Redis throughout execution.
     """
     db = _get_db()
+    model_id = "?"
     try:
-        job = db.query(TTSJob).filter(TTSJob.id == uuid.UUID(job_id)).first()
+        job_uuid = uuid.UUID(job_id)
+        job = db.get(TTSJob, job_uuid)
         if not job:
             raise ValueError(f"Job {job_id} not found")
+        model_id = job.model_id
 
-        # Check if already cancelled (race condition: user cancelled while queued)
-        if job.status == JobStatus.CANCELLED:
-            return {"job_id": job_id, "status": "cancelled"}
+        # Cancelled while queued, or redelivered after it already ended.
+        if not move_job(db, job_uuid, JobStatus.RUNNING, celery_task_id=self.request.id):
+            return {"job_id": job_id, "status": "skipped"}
 
-        job.status = JobStatus.RUNNING
-        db.commit()
-
-        # Store celery task ID so it can be revoked for cancellation
-        job.celery_task_id = self.request.id
-        db.commit()
-
-        _pub(
-            job_id,
-            {
-                "type": "status",
-                "status": "running",
-                "detail": "Job picked up by worker…",
-            },
-        )
+        _pub(job_id, {"type": "status", "status": "running", "detail": "Job picked up by worker…"})
 
         t_start = time.monotonic()
 
         params = job.parameters or {}
-        _progress(job_id, "model_loading", 0, f"Loading {job.model_id}…")
+        _progress(job_id, "model_loading", 0, f"Loading {model_id}…")
         with self.manager.session(
-            job.model_id,
+            model_id,
             hostname=self.request.hostname or "",
             keep_alive=params.get("keep_alive"),
+            on_timeout=lambda: _fail(job_id, "Generation took too long"),
         ) as model:
             # The wait for the GPU can be long: the job may have been cancelled meanwhile.
             db.refresh(job)
             if job.status == JobStatus.CANCELLED:
-                return {"job_id": job_id, "status": "cancelled"}
-            _progress(job_id, "model_loading", 100, f"{job.model_id} loaded, starting synthesis…")
+                return _cancelled(job_id)
+            _progress(job_id, "model_loading", 100, f"{model_id} loaded, starting synthesis…")
             request = _build_request(db, job)
             _progress(job_id, "generating", 0, f"Generating {len(job.text)} characters…")
             audio_bytes, duration_seconds, audio_format = _synthesize(model, request, job_id)
@@ -249,15 +250,18 @@ def generate_tts(self: TTSTask, job_id: str) -> dict:
         )
 
         processing_time_ms = int((time.monotonic() - t_start) * 1000)
+        if not move_job(
+            db,
+            job_uuid,
+            JobStatus.COMPLETE,
+            output_path=str(output_path),
+            duration_seconds=duration_seconds,
+            processing_time_ms=processing_time_ms,
+        ):
+            output_path.unlink(missing_ok=True)
+            return _cancelled(job_id)
 
-        # ── Step 5: Update DB ─────────────────────────────────────────────────
-        job.status = JobStatus.COMPLETE
-        job.output_path = str(output_path)
-        job.duration_seconds = duration_seconds
-        job.processing_time_ms = processing_time_ms
-        job.completed_at = datetime.now(UTC)
-        db.commit()
-
+        db.refresh(job)
         _score_similarity(job)
 
         _pub(
@@ -276,23 +280,15 @@ def generate_tts(self: TTSTask, job_id: str) -> dict:
             job_id,
             duration_seconds,
             processing_time_ms,
-            job.model_id,
+            model_id,
         )
 
         return {"job_id": job_id, "status": "complete", "output_path": str(output_path)}
 
     except Exception as exc:
-        logger.exception("Job %s failed (model=%s)", job_id, getattr(job, "model_id", "?"))
-        _pub(job_id, {"type": "error", "message": str(exc)})
-        try:
-            job = db.query(TTSJob).filter(TTSJob.id == uuid.UUID(job_id)).first()
-            if job:
-                job.status = JobStatus.FAILED
-                job.error_message = str(exc)
-                job.completed_at = datetime.now(UTC)
-                db.commit()
-        except Exception:
-            logger.exception("Failed to update job status for %s", job_id)
+        logger.exception("Job %s failed (model=%s)", job_id, model_id)
+        db.rollback()
+        _fail(job_id, str(exc))
         raise
     finally:
         db.close()

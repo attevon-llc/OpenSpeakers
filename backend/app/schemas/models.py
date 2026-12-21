@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from pydantic import BaseModel
+from typing import Literal
+
+from pydantic import BaseModel, Field
 
 
 class ModelInfo(BaseModel):
@@ -48,3 +50,35 @@ class ModelsStatus(BaseModel):
     gpu: GpuMemory
     idle_unload_seconds: int
     models: list[ModelState]
+
+
+class FeedModel(BaseModel):
+    """One model in the status feed a gateway merges with its own."""
+
+    id: str
+    name: str
+    kind: str = "speech"
+    state: Literal["stopped", "loading", "ready", "unloading"]
+    gpu: int
+    vram_mb: int
+    expected_load_s: float | None
+    since: int | None = Field(description="Epoch seconds of the last state change")
+    busy: bool
+    available: bool = True
+    reason: str | None = None
+    source: str = "openspeakers"
+
+
+class FeedPool(BaseModel):
+    """One GPU that workers are placed on. Sizes are null when the API cannot read it."""
+
+    name: str
+    gpu: int
+    limit_mb: int | None
+    used_mb: int | None
+
+
+class StatusFeed(BaseModel):
+    updated_at: int
+    pools: list[FeedPool]
+    models: list[FeedModel]

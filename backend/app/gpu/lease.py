@@ -1,4 +1,4 @@
-"""One GPU lease across all workers: a redis-py Lock held over load and generate.
+"""One lease per GPU across all workers: a redis-py Lock held over load and generate.
 
 https://redis.io/docs/latest/develop/clients/patterns/distributed-locks/
 The lock expires if its holder dies, and is extended while the holder lives.
@@ -15,7 +15,7 @@ import redis
 
 logger = logging.getLogger(__name__)
 
-LEASE_NAME = "openspeakers:gpu-lease"
+LEASE_PREFIX = "openspeakers:gpu-lease:"
 LEASE_TIMEOUT_SECONDS = 60
 
 
@@ -23,9 +23,11 @@ class GpuBusyError(RuntimeError):
     """The lease did not come free within the wait limit."""
 
 
-def redis_lock_factory(client) -> Callable:
+def redis_lock_factory(client, gpu: int = 0) -> Callable:
     # thread_local=False: the extending thread must see the token the task thread took.
-    return lambda: client.lock(LEASE_NAME, timeout=LEASE_TIMEOUT_SECONDS, thread_local=False)
+    return lambda: client.lock(
+        f"{LEASE_PREFIX}{gpu}", timeout=LEASE_TIMEOUT_SECONDS, thread_local=False
+    )
 
 
 class GpuLease:

@@ -98,12 +98,15 @@ def _load_or_compute_reference_embedding(
     return emb
 
 
-@celery_app.task(
-    name="eval.compute_similarity",
-    autoretry_for=(Exception,),
-    retry_backoff=True,
-    max_retries=2,
-)
+@celery_app.task(name="eval.reference_similarity")
+def reference_similarity(reference_path: str, sample_path: str) -> float:
+    """Score an uploaded clip for the API, which has no speaker model of its own."""
+    from app.eval import similarity
+
+    return float(similarity.reference_similarity(reference_path, sample_path))
+
+
+@celery_app.task(name="eval.compute_similarity")
 def compute_similarity(job_id: str) -> None:
     """Compute and persist speaker similarity for a completed cloned-voice job.
 

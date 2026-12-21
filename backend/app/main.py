@@ -17,7 +17,9 @@ import sys
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -30,6 +32,7 @@ from app.api.websockets import ws_router
 from app.core.config import settings
 from app.core.registry import get_registry
 from app.middleware.request_id import RequestIDMiddleware
+from app.services.speech import SpeechError
 
 # ── Logging ───────────────────────────────────────────────────────────────────
 
@@ -102,29 +105,39 @@ app.add_middleware(
 # ── Exception handlers ────────────────────────────────────────────────────────
 
 
+def _error(request: Request, status: int, message, headers=None) -> JSONResponse:
+    """OpenAI's error shape under /v1; FastAPI's ``detail`` (plus context) elsewhere."""
+    if request.url.path.startswith("/v1/"):
+        kind = "invalid_request_error" if status < 500 else "server_error"
+        content: dict = {"error": {"message": message, "type": kind, "code": None, "param": None}}
+    else:
+        content = {
+            "detail": message,
+            "error": message,
+            "status_code": status,
+            "request_id": getattr(request.state, "request_id", None),
+        }
+    return JSONResponse(status_code=status, content=content, headers=headers)
+
+
 @app.exception_handler(StarletteHTTPException)
 async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
-    return JSONResponse(
-        status_code=exc.status_code,
-        content={
-            "error": exc.detail,
-            "status_code": exc.status_code,
-            "request_id": getattr(request.state, "request_id", None),
-        },
-    )
+    return _error(request, exc.status_code, exc.detail, exc.headers)
 
 
-@app.exception_handler(ValueError)
-async def value_error_handler(request: Request, exc: ValueError) -> JSONResponse:
-    logger.warning("ValueError in %s %s: %s", request.method, request.url.path, exc)
-    return JSONResponse(
-        status_code=422,
-        content={
-            "error": str(exc),
-            "status_code": 422,
-            "request_id": getattr(request.state, "request_id", None),
-        },
+@app.exception_handler(SpeechError)
+async def speech_error_handler(request: Request, exc: SpeechError) -> JSONResponse:
+    return _error(request, exc.status_code, exc.detail)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request: Request, exc: RequestValidationError) -> Response:
+    if not request.url.path.startswith("/v1/"):
+        return await request_validation_exception_handler(request, exc)
+    message = "; ".join(
+        f"{'.'.join(str(part) for part in e['loc'][1:])}: {e['msg']}" for e in exc.errors()
     )
+    return _error(request, 400, message)
 
 
 @app.exception_handler(Exception)
@@ -136,14 +149,7 @@ async def generic_exception_handler(request: Request, _exc: Exception) -> JSONRe
         request.method,
         request.url.path,
     )
-    return JSONResponse(
-        status_code=500,
-        content={
-            "error": "Internal server error",
-            "status_code": 500,
-            "request_id": request_id,
-        },
-    )
+    return _error(request, 500, "Internal server error")
 
 
 # ── Request timing middleware (simple) ───────────────────────────────────────

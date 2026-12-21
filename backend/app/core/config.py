@@ -55,6 +55,8 @@ class Settings(BaseSettings):
     GPU_MEMORY_LIMIT_GB: float | None = None
     # Seconds an unused model stays loaded (0 = until another model needs the GPU).
     MODEL_IDLE_TIMEOUT: int = 300
+    # A load plus generation running longer than this is hung: the job fails, the worker exits.
+    MAX_GENERATION_SECONDS: int = 900
 
     @field_validator("GPU_MEMORY_LIMIT_GB", mode="before")
     @classmethod

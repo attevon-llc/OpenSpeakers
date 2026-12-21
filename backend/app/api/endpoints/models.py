@@ -8,7 +8,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Body, HTTPException
 from pydantic import BaseModel, Field
 
-from app.api.endpoints.system import _get_pynvml_info
+from app.api.endpoints.system import gpu_stats
 from app.core.config import settings
 from app.core.registry import ModelSpec, get_registry, model_info
 from app.gpu.state import read_states
@@ -44,8 +44,8 @@ def list_models() -> list[ModelInfo]:
 
 @router.get("/status", response_model=ModelsStatus)
 def models_status() -> ModelsStatus:
-    """GPU memory and the load state of every model, for polling."""
-    gpu = _get_pynvml_info(settings.GPU_DEVICE_ID)
+    """The default GPU's memory and every model's load state. Per-GPU detail: /v1/status."""
+    gpu = gpu_stats(settings.GPU_DEVICE_ID)
     states = read_states()
     return ModelsStatus(
         gpu=GpuMemory(

@@ -17,15 +17,15 @@ EVICT_TIMEOUT_SECONDS = 60
 
 
 @control_command()
-def evict_models(_state) -> dict:
+def evict_models(_state, gpu: int | None = None) -> dict:
     from app.models.manager import ModelManager
 
     manager = ModelManager.existing()
-    return {"evicted": manager.evict() if manager else None}
+    return {"evicted": manager.evict(gpu=gpu) if manager else None}
 
 
-def evict_other_workers(hostname: str) -> None:
-    """Ask every other worker to unload, and wait for their replies."""
+def evict_other_workers(hostname: str, gpu: int | None = None) -> None:
+    """Ask every other worker to unload what it holds on ``gpu``, and wait for their replies."""
     control = celery_app.control
     alive = [name for reply in control.ping(timeout=1.0) for name in reply]
     others = [name for name in alive if name != hostname]
@@ -33,6 +33,7 @@ def evict_other_workers(hostname: str) -> None:
         return
     replies = control.broadcast(
         "evict_models",
+        arguments={"gpu": gpu},
         destination=others,
         reply=True,
         limit=len(others),

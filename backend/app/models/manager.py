@@ -1,8 +1,8 @@
 """Model Manager: the GPU residency of one worker process.
 
 A worker holds one model. Loaded models stay until their keep_alive or the idle timeout runs
-out, or another worker needs the GPU. Non-standby models load and generate under one GPU lease
-shared by all workers; the holder evicts the others before loading. State is published to Redis
+out, or another worker needs the GPU. Non-standby models load and generate under one lease per GPU,
+shared by the workers placed on it; the holder evicts the others on that GPU before loading. State is published to Redis
 for the API.
 
 Usage (inside a Celery task):
@@ -25,7 +25,7 @@ from datetime import UTC, datetime
 import redis
 
 from app.core.config import settings
-from app.core.registry import get_registry
+from app.core.registry import get_registry, gpu_for
 from app.gpu import memory
 from app.gpu.control import evict_other_workers
 from app.gpu.lease import GpuLease, redis_lock_factory
@@ -41,6 +41,11 @@ def _exit_for_restart() -> None:
     """Warm shutdown; Compose restarts the worker with a clean GPU."""
     logger.warning("Exiting the worker to give back its VRAM")
     threading.Timer(1.0, os.kill, (os.getpid(), signal.SIGTERM)).start()
+
+
+def _kill_process() -> None:
+    """A hung generation blocks a warm shutdown, so leave at once; Compose restarts the worker."""
+    os._exit(1)
 
 
 def _installed_classes() -> dict[str, type[TTSModelBase]]:
@@ -64,7 +69,7 @@ class ModelManager:
         *,
         store: ModelStateStore | None = None,
         lease: GpuLease | None = None,
-        evict_others: Callable[[str], None] = evict_other_workers,
+        evict_others: Callable[[str, int], None] | None = None,
         wait_for_vram: Callable[[float], None] = memory.wait_for_free_vram,
         exit_process: Callable[[], None] = _exit_for_restart,
         idle_timeout: int | None = None,
@@ -74,10 +79,11 @@ class ModelManager:
         self._classes = _installed_classes() if classes is None else classes
         self._specs = get_registry()
         self._store = store or get_state_store()
-        self._lease = lease or GpuLease(
-            redis_lock_factory(redis.Redis.from_url(settings.CELERY_BROKER_URL))
-        )
+        self._lease_override = lease
+        self._leases: dict[int, GpuLease] = {}
         self._evict_others = evict_others
+        self._kill_process = _kill_process
+        self.max_session_seconds = settings.MAX_GENERATION_SECONDS
         self._wait_for_vram = wait_for_vram
         self._exit_process = exit_process
         self._idle_timeout = settings.MODEL_IDLE_TIMEOUT if idle_timeout is None else idle_timeout
@@ -87,7 +93,11 @@ class ModelManager:
         self.current_model_id: str | None = None
         self.current_model: TTSModelBase | None = None
         self.loading_model_id: str | None = None
+        self._state_lock = threading.RLock()  # published state; never held during a load
         self._in_use = 0  # >0 while a session is open: nothing may unload
+        self._session_started: float | None = None
+        self._on_timeout: Callable[[], None] | None = None
+        self._since: dict[str, tuple[str, int]] = {}  # model id -> (state, epoch seconds)
         self._last_used = clock()
         self._last_used_at: str | None = None
         self._keep_until: float | None = None  # keep_alive deadline; None = idle timeout
@@ -111,23 +121,39 @@ class ModelManager:
     def registered_ids(self) -> list[str]:
         return list(self._classes)
 
+    def _lease_for(self, gpu: int) -> GpuLease:
+        if self._lease_override:
+            return self._lease_override
+        if gpu not in self._leases:
+            client = redis.Redis.from_url(settings.CELERY_BROKER_URL)
+            self._leases[gpu] = GpuLease(redis_lock_factory(client, gpu))
+        return self._leases[gpu]
+
     # -- Sessions -------------------------------------------------------------
 
     @contextlib.contextmanager
     def session(
-        self, model_id: str, *, hostname: str = "", keep_alive: int | None = None
+        self,
+        model_id: str,
+        *,
+        hostname: str = "",
+        keep_alive: int | None = None,
+        on_timeout: Callable[[], None] | None = None,
     ) -> Iterator[TTSModelBase]:
         """Load ``model_id`` and keep the GPU for the duration of the block.
 
         keep_alive (Ollama semantics): None = idle timeout, 0 = unload afterwards,
         -1 = keep until evicted, >0 = keep for that many seconds.
+        on_timeout runs before the worker is killed for exceeding max_session_seconds.
         """
         if model_id not in self._classes:
             raise ValueError(f"Unknown model: {model_id!r}. Available: {list(self._classes)}")
-        standby = self._specs[model_id].standby
-        with contextlib.nullcontext() if standby else self._lease.hold():
+        spec = self._specs[model_id]
+        lease = contextlib.nullcontext() if spec.standby else self._lease_for(gpu_for(spec)).hold()
+        with lease:
             with self._load_lock:
                 self._in_use += 1
+                self._session_started, self._on_timeout = self._clock(), on_timeout
             failed = True
             try:
                 yield self._load(model_id, hostname)
@@ -138,6 +164,7 @@ class ModelManager:
     def _end_session(self, model_id: str, keep_alive: int | None, failed: bool) -> None:
         with self._load_lock:
             self._in_use -= 1
+            self._session_started = self._on_timeout = None
             self._touch()
             if self.current_model_id != model_id:
                 return
@@ -168,7 +195,10 @@ class ModelManager:
         spec = self._specs[model_id]
         if not spec.standby:
             # Outside the lock: the other workers answer while we wait.
-            self._evict_others(hostname)
+            if self._evict_others:
+                self._evict_others(hostname, gpu_for(spec))
+            else:
+                evict_other_workers(hostname, gpu_for(spec))
         with self._load_lock:
             self._unload_current()
             self.loading_model_id = model_id
@@ -200,8 +230,10 @@ class ModelManager:
             logger.exception("Error unloading model %s", model_id)
         finally:
             memory.release_cache()
-            self._published.pop(model_id, None)
-            self._store.clear(model_id)
+            with self._state_lock:
+                self._published.pop(model_id, None)
+                self._since.pop(model_id, None)
+                self._store.clear(model_id)
             if self._specs[model_id].exit_on_unload:
                 self._exit_process()
 
@@ -222,8 +254,17 @@ class ModelManager:
             self._unload_current()
             return True
 
-    def evict(self) -> str | None:
-        """Give the GPU to another worker. Standby and busy models stay."""
+    def evict(self, gpu: int | None = None) -> str | None:
+        """Give ``gpu`` (None = any) to another worker. Standby and busy models stay.
+
+        Runs on the worker's control thread, so it must not wait for a load it will not undo.
+        """
+        model_id = self.loading_model_id or self.current_model_id
+        if model_id is None:
+            return None
+        spec = self._specs[model_id]
+        if spec.standby or (gpu is not None and gpu_for(spec) != gpu):
+            return None
         with self._load_lock:
             model_id = self.current_model_id
             if model_id is None or self._in_use or self._specs[model_id].standby:
@@ -247,29 +288,49 @@ class ModelManager:
     # -- Published state ------------------------------------------------------
 
     def _publish(self, model_id: str, state: str) -> None:
-        self._published[model_id] = state
-        keep = self._keep_until
-        if keep is not None:
-            keep = -1 if keep == math.inf else max(0.0, keep - self._clock())
-        self._store.publish(
-            model_id,
-            {
-                "state": state,
-                "vram_used_gb": memory.reserved_gb(),
-                "last_used_at": self._last_used_at,
-                "keep_alive_seconds_remaining": keep,
-            },
-        )
+        with self._state_lock:
+            self._published[model_id] = state
+            if self._since.get(model_id, ("",))[0] != state:
+                self._since[model_id] = (state, int(time.time()))
+            keep = self._keep_until
+            if keep is not None:
+                keep = -1 if keep == math.inf else max(0.0, keep - self._clock())
+            self._store.publish(
+                model_id,
+                {
+                    "state": state,
+                    "gpu": gpu_for(self._specs[model_id]),
+                    "busy": self._in_use > 0,
+                    "since": self._since[model_id][1],
+                    "vram_used_gb": memory.reserved_gb(),
+                    "last_used_at": self._last_used_at,
+                    "keep_alive_seconds_remaining": keep,
+                },
+            )
 
     def publish_heartbeat(self) -> None:
         # No load lock: a load can take minutes and its "loading" state must not expire.
-        for model_id, state in list(self._published.items()):
-            self._publish(model_id, state)
+        with self._state_lock:
+            for model_id, state in list(self._published.items()):
+                self._publish(model_id, state)
+
+    def check_hung(self) -> None:
+        started, on_timeout = self._session_started, self._on_timeout
+        if started is None or self._clock() - started <= self.max_session_seconds:
+            return
+        logger.critical("A session ran over %s s; killing the worker", self.max_session_seconds)
+        self._session_started = None
+        try:
+            if on_timeout:
+                on_timeout()
+        finally:
+            self._kill_process()
 
     def _tick(self) -> None:
         while True:
             time.sleep(_TICK_SECONDS)
             try:
+                self.check_hung()
                 self.publish_heartbeat()
                 self.unload_idle()
             except Exception:
