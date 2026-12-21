@@ -220,3 +220,52 @@ def test_dia_passes_the_length_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     model.generate(GenerateRequest(text="hi", extra={"max_tokens": 1000}))
 
     assert seen["max_tokens"] == 1000
+
+
+def _dia_clone(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, text: str, output: np.ndarray):
+    """Run one cloning request against a fake Dia; returns (text it was given, result)."""
+    import soundfile as sf
+
+    from app.models import _ref_audio
+    from app.models.dia_tts import DiaTTSModel
+
+    seen: list[str] = []
+
+    def speak(full_text, **_kwargs):
+        seen.append(full_text)
+        return output
+
+    reference = tmp_path / "ref.wav"
+    sf.write(reference, np.zeros(44100 * 2, dtype=np.float32), 44100)
+    monkeypatch.setattr(_ref_audio, "prepare_reference_to_file", lambda path, *_a, **_k: path)
+    _Torch(monkeypatch)
+    model = DiaTTSModel()
+    model._model, model._loaded = types.SimpleNamespace(generate=speak), True
+    result = model.generate(
+        GenerateRequest(text=text, voice_id=str(reference), extra={"ref_text": "Old words."})
+    )
+    return seen[0], result
+
+
+def test_dia_clone_keeps_all_the_new_speech(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Dia already leaves the reference out of what it returns.
+    _, result = _dia_clone(monkeypatch, tmp_path, "New words.", np.zeros(441000, dtype=np.float32))
+
+    assert result.duration_seconds == pytest.approx(10.0)
+
+
+@pytest.mark.parametrize(
+    ("text", "sent"),
+    [
+        ("New words.", "[S1] Old words. [S1] New words. [S2]"),
+        ("[S1] Hi. [S2] Yes.", "[S1] Old words. [S1] Hi. [S2] Yes. [S1]"),
+    ],
+)
+def test_dia_clone_ends_with_the_other_speakers_tag(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, text: str, sent: str
+) -> None:
+    given, _ = _dia_clone(monkeypatch, tmp_path, text, np.zeros(441, dtype=np.float32))
+
+    assert given == sent

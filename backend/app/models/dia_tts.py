@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 import wave
 from dataclasses import replace
 
@@ -133,7 +134,6 @@ class DiaTTSModel(TTSModelBase):
         from pathlib import Path
 
         import numpy as np
-        import soundfile as sf
 
         from app.models._ref_audio import prepare_reference_to_file
 
@@ -162,14 +162,8 @@ class DiaTTSModel(TTSModelBase):
                     "Edit the voice profile and add 'reference_text'."
                 )
 
-            # Clean the reference clip and grab its actual duration so we can
-            # head-trim the re-synth from the model's output later. Use a
-            # cheap header read on the cached clean WAV instead of a second
-            # full preprocessing pass. max_seconds=10 matches upstream's
-            # "best results with 5-10s of reference audio" guidance.
+            # Upstream: 5-10 s of reference audio gives the best results.
             cleaned_path = prepare_reference_to_file(voice_id, SAMPLE_RATE, max_seconds=10)
-            ref_info = sf.info(str(cleaned_path))
-            ref_duration_s = ref_info.frames / float(ref_info.samplerate)
 
             # Per upstream example/voice_clone.py: prepend the transcript of the
             # reference audio (with speaker tag) before the new text, and pass
@@ -178,7 +172,10 @@ class DiaTTSModel(TTSModelBase):
             gen_text = (
                 request.text if request.text.strip().startswith("[S") else f"[S1] {request.text}"
             )
-            full_text = prefix + " " + gen_text
+            # Upstream README: end on the second-to-last speaker's tag, or the end suffers.
+            last_tag = re.findall(r"\[S[12]\]", gen_text)[-1]
+            closing_tag = "[S2]" if last_tag == "[S1]" else "[S1]"
+            full_text = f"{prefix} {gen_text} {closing_tag}"
 
             audio = self._model.generate(
                 full_text,
@@ -192,7 +189,6 @@ class DiaTTSModel(TTSModelBase):
                 cfg_filter_top_k=cfg_filter_top_k,
             )
         else:
-            ref_duration_s = 0.0
             text = request.text
             if not text.strip().startswith("[S"):
                 text = f"[S1] {text}"
@@ -211,31 +207,8 @@ class DiaTTSModel(TTSModelBase):
         if hasattr(audio, "numpy"):
             audio = audio.numpy()
 
+        # Upstream returns only the new speech, never the reference: nothing to cut off.
         sr = SAMPLE_RATE
-
-        # Head-trim the reference re-synth from the output for cloning requests.
-        # Dia regenerates audio for the prepended reference transcript along with
-        # the new text; we drop that portion plus a 100 ms safety margin and apply
-        # a 50 ms cosine fade-in on the cut to avoid a click.
-        if is_cloning and ref_duration_s > 0:
-            # Work in float for the fade math; we'll quantize to int16 below.
-            audio_f = np.asarray(audio, dtype=np.float32)
-            trim_samples = int((ref_duration_s + 0.1) * sr)
-            if trim_samples < len(audio_f) - int(0.5 * sr):
-                fade_n = int(0.05 * sr)
-                audio_f = audio_f[trim_samples:]
-                if len(audio_f) > fade_n:
-                    fade_in = 0.5 * (1 - np.cos(np.linspace(0, np.pi, fade_n))).astype(np.float32)
-                    audio_f[:fade_n] = audio_f[:fade_n] * fade_in
-                audio = audio_f
-            else:
-                logger.warning(
-                    "Dia output (%.2fs) shorter than reference (%.2fs) — returning full "
-                    "output without head-trim.",
-                    len(audio_f) / sr,
-                    ref_duration_s,
-                )
-                audio = audio_f
 
         if audio.dtype != np.int16:
             audio = (audio * 32767).astype(np.int16)

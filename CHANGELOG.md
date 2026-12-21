@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   jobs got no score.
 - `scripts/test_all_models.py --cloning` sent a field the API ignores, so it generated with the
   default voice instead of the clone.
+- Dia voice cloning cut the reference's length off the start of the new speech, although Dia never
+  returns the reference. The prompt now also ends on a speaker tag, as Dia's README advises.
 
 ## [0.2.0] — 2026-04-29
 
