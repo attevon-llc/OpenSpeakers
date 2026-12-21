@@ -175,6 +175,9 @@ class DiaTTSModel(TTSModelBase):
             # Upstream README: end on the second-to-last speaker's tag, or the end suffers.
             last_tag = re.findall(r"\[S[12]\]", gen_text)[-1]
             closing_tag = "[S2]" if last_tag == "[S1]" else "[S1]"
+            # Upstream README: tags must alternate. When the reference's speaker carries on,
+            # repeating the tag loses the cloned voice in some calls.
+            gen_text = gen_text.strip().removeprefix(re.findall(r"\[S[12]\]", prefix)[-1]).lstrip()
             full_text = f"{prefix} {gen_text} {closing_tag}"
 
             audio = self._model.generate(

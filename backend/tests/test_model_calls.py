@@ -262,8 +262,9 @@ def test_dia_clone_keeps_all_the_new_speech(
 @pytest.mark.parametrize(
     ("text", "sent"),
     [
-        ("New words.", "[S1] Old words. [S1] New words. [S2]"),
-        ("[S1] Hi. [S2] Yes.", "[S1] Old words. [S1] Hi. [S2] Yes. [S1]"),
+        ("New words.", "[S1] Old words. New words. [S2]"),
+        ("[S1] Hi. [S2] Yes.", "[S1] Old words. Hi. [S2] Yes. [S1]"),
+        ("[S2] Hi.", "[S1] Old words. [S2] Hi. [S1]"),
     ],
 )
 def test_dia_clone_ends_with_the_other_speakers_tag(
