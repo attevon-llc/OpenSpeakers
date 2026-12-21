@@ -22,11 +22,13 @@ x-env: &env
   GPU_MEMORY_LIMIT_GB: ${GPU_MEMORY_LIMIT_GB:-}
   MODEL_IDLE_TIMEOUT: ${MODEL_IDLE_TIMEOUT:-300}
   API_TOKEN: ${API_TOKEN:-}
+  # How long /v1 holds a request open while a model loads and generates.
+  OPENAI_WAIT_SECONDS: ${OPENAI_WAIT_SECONDS:-300}
   CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:5173,http://localhost:5200,http://localhost:3000,http://frontend:5173}
   # Optional remote speech-to-text service for reference transcripts; empty = the local worker-asr.
   ASR_BASE_URL: ${ASR_BASE_URL:-}
   ASR_API_KEY: ${ASR_API_KEY:-}
-  ASR_MODEL: ${ASR_MODEL:-}
+  ASR_MODEL: ${ASR_MODEL:-whisper-1}
   WHISPER_MODEL: ${WHISPER_MODEL:-large-v3-turbo}
   HF_HOME: /models/open_speakers/huggingface
   HF_HUB_OFFLINE: "1"
@@ -263,7 +265,6 @@ services:
   # CPU-only by default; see docker-compose.gpu.yml to move Whisper onto the GPU.
   worker-asr:
     <<: *worker
-    restart: unless-stopped
     container_name: open_speakers-worker-asr
     image: open_speakers-worker-asr:latest
     build:
