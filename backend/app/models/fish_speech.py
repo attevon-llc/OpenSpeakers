@@ -39,6 +39,14 @@ _DECODER_CANDIDATES = [
 ]
 
 
+# https://huggingface.co/fishaudio/s2-pro
+_LANGUAGE_CODES = (
+    "en zh ja ko es pt ar ru fr de sv it tr no nl cy eu ca da gl ta hu fi pl et hi la ur th "
+    "vi jw bn yo xsl cs sw nn he ms uk id kk bg lv my tl sk ne fa af el bo hr ro sn mi yi am "
+    "be km is az sd br sq ps mn ht ml sr sa te ka bs pa lt kn si hy mr as gu fo"
+)
+
+
 class FishSpeechModel(TTSModelBase):
     """Fish Speech — zero-shot voice cloning TTS (v2.0 API)."""
 
@@ -48,11 +56,11 @@ class FishSpeechModel(TTSModelBase):
     supports_voice_cloning = True
     supports_streaming = False
     supports_speed = True  # post-processed via librosa.effects.time_stretch
-    supported_languages = ["en", "zh", "ja", "ko", "fr", "de", "ar", "es", "ru", "nl"]
+    supported_languages = _LANGUAGE_CODES.split()
     hf_repo = "fishaudio/s2-pro"
     vram_gb_estimate = 22.0
     help_text = (
-        "High-quality multilingual TTS (80+ languages). Emotion tags like [happy], [sad]. "
+        "High-quality multilingual TTS (80+ languages). Free-form tags such as [whisper]. "
         "Zero-shot voice cloning. Large model (~22 GB VRAM). Non-commercial license."
     )
 
@@ -283,9 +291,9 @@ class FishSpeechModel(TTSModelBase):
             "references": references,
             "chunk_length": int(request.extra.get("chunk_length", 300)),
             "max_new_tokens": int(request.extra.get("max_new_tokens", 1024)),
-            "temperature": request.extra.get("temperature", 0.8),
-            "top_p": request.extra.get("top_p", 0.8),
-            "repetition_penalty": request.extra.get("repetition_penalty", 1.1),
+            "temperature": float(request.extra.get("temperature", 0.8)),
+            "top_p": float(request.extra.get("top_p", 0.8)),
+            "repetition_penalty": float(request.extra.get("repetition_penalty", 1.1)),
             "format": "wav",
             "streaming": False,
             "use_memory_cache": "on",

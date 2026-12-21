@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import logging
+import tempfile
 import wave
 from pathlib import Path
 
@@ -25,12 +26,12 @@ class F5TTSModel(TTSModelBase):
     supports_voice_cloning = True
     supports_streaming = False
     supports_speed = True
-    supported_languages = ["en", "zh", "de", "fr", "es", "pt", "hi", "ar", "ru", "ja", "ko", "nl"]
+    supported_languages = ["en", "zh"]  # what the F5TTS_v1_Base checkpoint was trained on
     hf_repo = "SWivid/F5-TTS"
     vram_gb_estimate = 3.0
     help_text = (
         "Fast flow-matching TTS (15x realtime). Reference-audio voice cloning. "
-        "MIT license. English focused. Requires reference audio for best results."
+        "English and Chinese. Requires reference audio for best results."
     )
 
     def __init__(self) -> None:
@@ -103,19 +104,29 @@ class F5TTSModel(TTSModelBase):
         # loudness, ≤12s) — F5-TTS hard-clips at 12s anyway.
         cleaned_path = prepare_reference_to_file(ref_file, 24000, max_seconds=12)
 
-        wav, sr, _ = self._model.infer(
-            ref_file=str(cleaned_path),
-            ref_text=ref_text,
-            gen_text=request.text,
-            nfe_step=int(request.extra.get("nfe_step", 32)),
-            cfg_strength=float(request.extra.get("cfg_strength", 2.0)),
-            sway_sampling_coef=float(request.extra.get("sway_sampling_coef", -1.0)),
-            speed=request.speed,
-            target_rms=float(request.extra.get("target_rms", 0.1)),
-            cross_fade_duration=float(request.extra.get("cross_fade_duration", 0.15)),
-            remove_silence=bool(request.extra.get("remove_silence", False)),
-            seed=request.extra.get("seed"),
-        )
+        remove_silence = bool(request.extra.get("remove_silence", False))
+        with tempfile.TemporaryDirectory() as folder:
+            # Upstream removes silence only from the file it writes itself.
+            # https://github.com/SWivid/F5-TTS/blob/1.2.0/src/f5_tts/api.py
+            output = Path(folder) / "out.wav" if remove_silence else None
+            wav, sr, _ = self._model.infer(
+                ref_file=str(cleaned_path),
+                ref_text=ref_text,
+                gen_text=request.text,
+                nfe_step=int(request.extra.get("nfe_step", 32)),
+                cfg_strength=float(request.extra.get("cfg_strength", 2.0)),
+                sway_sampling_coef=float(request.extra.get("sway_sampling_coef", -1.0)),
+                speed=request.speed,
+                target_rms=float(request.extra.get("target_rms", 0.1)),
+                cross_fade_duration=float(request.extra.get("cross_fade_duration", 0.15)),
+                remove_silence=remove_silence,
+                file_wave=str(output) if output else None,
+                seed=request.extra.get("seed"),
+            )
+            if output:
+                import soundfile as sf
+
+                wav, sr = sf.read(output, dtype="float32")
 
         duration = len(wav) / sr if hasattr(wav, "__len__") else 0.0
 
@@ -139,7 +150,7 @@ class F5TTSModel(TTSModelBase):
             format="wav",
         )
 
-    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002
+    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002  # base class signature
         """F5-TTS uses direct reference audio — no separate embedding step needed."""
         if not Path(audio_path).exists():
             raise FileNotFoundError(f"Reference audio not found: {audio_path}")

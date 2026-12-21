@@ -87,6 +87,7 @@ class BuiltinVoice(BaseModel):
     language: str
     gender: str | None = None
     model_id: str
+    description: str | None = None
 
 
 class SimilarityTestResponse(BaseModel):

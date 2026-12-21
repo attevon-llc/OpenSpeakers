@@ -8,6 +8,7 @@ import uuid
 
 from sqlalchemy.orm import Session
 
+from app.core.params import extra_error
 from app.core.registry import ModelSpec, queue_for
 from app.db.models import JobStatus, TTSJob, VoiceProfile
 from app.services.jobs import move_job
@@ -59,6 +60,9 @@ def new_job(
     parameters: dict,
     batch_id: uuid.UUID | None = None,
 ) -> TTSJob:
+    problem = extra_error(spec.params, parameters.get("extra") or {})
+    if problem:
+        raise SpeechError(400, problem)
     return TTSJob(
         model_id=spec.id,
         text=text,

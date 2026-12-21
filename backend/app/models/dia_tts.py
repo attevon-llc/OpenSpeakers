@@ -1,7 +1,7 @@
 """Dia 1.6B — multi-speaker dialogue TTS with [S1]/[S2] tags.
 
 Unique capability: dialogue generation with alternating speakers.
-Supports nonverbal sounds: (laughs), (sighs), (coughs), (clears throat), (whispers)
+Nonverbal sounds are listed in configs/models.yaml.
 Install: pip install dia-tts  (or from git: nari-labs/dia)
 HuggingFace: nari-labs/Dia-1.6B
 """
@@ -35,8 +35,8 @@ class DiaTTSModel(TTSModelBase):
     supports_dialogue = True
     dialogue_format = "dia"
     help_text = (
-        "Multi-speaker dialogue with [S1]/[S2] tags. Supports nonverbal sounds: "
-        "(laughs), (sighs), (coughs), (clears throat), (whispers). "
+        "Two-speaker dialogue with [S1]/[S2] tags and nonverbal sounds such as (laughs) and "
+        "(sighs). "
         "Voice cloning requires a transcript of the reference audio. "
         "Slow generation (~30s). English only. ~10 GB VRAM."
     )
@@ -141,6 +141,7 @@ class DiaTTSModel(TTSModelBase):
         top_p = float(request.extra.get("top_p", 0.90))
         cfg_filter_top_k = int(request.extra.get("cfg_filter_top_k", 50))
         use_torch_compile = bool(request.extra.get("use_torch_compile", False))
+        max_tokens = int(request.extra.get("max_tokens", 3072))
         # Without a seed an unprompted call invents new voices each time.
         if "seed" in request.extra:
             import torch
@@ -176,6 +177,7 @@ class DiaTTSModel(TTSModelBase):
             audio = self._model.generate(
                 full_text,
                 audio_prompt=str(cleaned_path),
+                max_tokens=max_tokens,
                 use_torch_compile=use_torch_compile,
                 verbose=False,
                 cfg_scale=cfg_scale,
@@ -191,6 +193,7 @@ class DiaTTSModel(TTSModelBase):
 
             audio = self._model.generate(
                 text,
+                max_tokens=max_tokens,
                 use_torch_compile=use_torch_compile,
                 verbose=False,
                 cfg_scale=cfg_scale,

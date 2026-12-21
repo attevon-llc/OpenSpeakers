@@ -1,0 +1,222 @@
+"""What each model class hands to its library, with the library faked."""
+
+from __future__ import annotations
+
+import sys
+import types
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from app.models import cosyvoice, f5_tts, qwen3_tts
+from app.models.base import GenerateRequest
+
+
+def _module(monkeypatch: pytest.MonkeyPatch, name: str, **attrs) -> None:
+    module = types.ModuleType(name)
+    module.__dict__.update(attrs)
+    monkeypatch.setitem(sys.modules, name, module)
+
+
+class _Torch:
+    """The few torch calls the classes make."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.seeds: list[int] = []
+        _module(
+            monkeypatch,
+            "torch",
+            manual_seed=self.seeds.append,
+            cuda=types.SimpleNamespace(is_available=lambda: False),
+            cat=lambda parts, dim: np.concatenate(parts, axis=dim),
+            Tensor=type("Tensor", (), {}),
+        )
+
+
+class _Wave:
+    """A tensor as far as saving it goes."""
+
+    def __init__(self, samples: np.ndarray) -> None:
+        self.shape = samples.shape
+
+    def cpu(self):
+        return self
+
+
+def test_f5_remove_silence_goes_through_the_library(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import soundfile as sf
+
+    calls: list[dict] = []
+
+    class Engine:
+        def infer(self, **kwargs):
+            calls.append(kwargs)
+            samples = np.zeros(24000, dtype=np.float32)
+            if kwargs.get("file_wave"):
+                # Upstream writes the file and cuts the silence out of it, not out of ``samples``.
+                sf.write(kwargs["file_wave"], samples[:2400], 24000)
+            return samples, 24000, None
+
+    reference = tmp_path / "ref.wav"
+    reference.write_bytes(b"x")
+    monkeypatch.setattr(f5_tts, "prepare_reference_to_file", lambda path, *_a, **_k: path)
+    model = f5_tts.F5TTSModel()
+    model._model, model._loaded = Engine(), True
+
+    result = model.generate(
+        GenerateRequest(text="hi", voice_id=str(reference), extra={"remove_silence": True})
+    )
+
+    assert result.duration_seconds == pytest.approx(0.1)
+    assert calls[0]["remove_silence"] is True
+
+
+def _cosyvoice(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    calls: list[tuple[str, tuple, dict]] = []
+
+    class Engine:
+        sample_rate = 24000
+
+        def __getattr__(self, name: str):
+            def call(*args, **kwargs):
+                calls.append((name, args, kwargs))
+                yield {"tts_speech": np.zeros((1, 240), dtype=np.float32)}
+
+            return call
+
+    _Torch(monkeypatch)
+    _module(monkeypatch, "torch", cat=lambda _parts, **_kwargs: _Wave(np.zeros((1, 240))))
+    _module(monkeypatch, "torchaudio", save=lambda *_a, **_k: None)
+    reference = tmp_path / "ref.wav"
+    reference.write_bytes(b"x")
+    monkeypatch.setattr(cosyvoice, "prepare_reference_to_file", lambda path, *_a, **_k: path)
+    model = cosyvoice.CosyVoice2Model()
+    model._model, model._loaded = Engine(), True
+    return model, str(reference), calls
+
+
+def test_cosyvoice_instruction_ends_the_prompt_and_speed_is_passed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    model, reference, calls = _cosyvoice(monkeypatch, tmp_path)
+
+    model.generate(
+        GenerateRequest(text="hi", voice_id=reference, speed=1.5, extra={"instruct": "softly"})
+    )
+
+    name, args, kwargs = calls[0]
+    assert (name, args[1], kwargs["speed"]) == ("inference_instruct2", "softly<|endofprompt|>", 1.5)
+
+
+def test_cosyvoice_cross_lingual_needs_no_transcript(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    model, reference, calls = _cosyvoice(monkeypatch, tmp_path)
+    extra = {"cross_lingual": True, "ref_text": "words"}
+
+    model.generate(GenerateRequest(text="hi", voice_id=reference, extra=extra))
+
+    assert [name for name, _, _ in calls] == ["inference_cross_lingual"]
+
+
+def test_qwen3_passes_sampling_settings_and_seed(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict = {}
+
+    def speak(**kwargs):
+        seen.update(kwargs)
+        return [np.zeros(240, dtype=np.float32)], 24000
+
+    torch = _Torch(monkeypatch)
+    model = qwen3_tts.Qwen3TTSModel()
+    model._custom_voice_model = types.SimpleNamespace(generate_custom_voice=speak)
+    model._loaded = True
+    extra = {"temperature": 0.5, "top_p": 0.9, "top_k": 20, "auto_language": True, "seed": 7}
+
+    model.generate(GenerateRequest(text="hi", voice_id="Ryan", extra=extra))
+
+    assert (seen["temperature"], seen["top_p"], seen["top_k"]) == (0.5, 0.9, 20)
+    assert seen["language"] == "Auto"
+    assert "max_new_tokens" not in seen  # unset settings keep the model's own
+    assert torch.seeds == [7]
+
+
+def test_orpheus_speaks_tara_with_the_chosen_limits() -> None:
+    from app.models.orpheus import OrpheusTTSModel
+
+    seen: dict = {}
+
+    def speak(**kwargs):
+        seen.update(kwargs)
+        return [b"\0\0" * 240]
+
+    model = OrpheusTTSModel()
+    model._model, model._loaded = types.SimpleNamespace(generate_speech=speak), True
+    extra = {"repetition_penalty": 1.5, "max_tokens": 600}
+
+    model.generate(GenerateRequest(text="hi", voice_id="tara", extra=extra))
+
+    assert (seen["voice"], seen["repetition_penalty"], seen["max_tokens"]) == ("tara", 1.5, 600)
+    assert seen["top_p"] == 0.8
+
+
+@pytest.mark.parametrize(
+    ("voice", "extra", "lang_code", "spoken"),
+    [
+        ("bm_george", {}, "b", "bm_george"),
+        ("en-female-2", {}, "b", "bf_emma"),
+        ("af_heart", {"blend_voice": "af_bella"}, "a", "af_heart,af_bella"),
+    ],
+)
+def test_kokoro_accent_and_blend(
+    monkeypatch: pytest.MonkeyPatch, voice: str, extra: dict, lang_code: str, spoken: str
+) -> None:
+    from app.models.kokoro import KokoroModel
+
+    used: list[tuple[str, str]] = []
+
+    class Pipeline:
+        model = None
+
+        def __init__(self, lang_code: str, **_kwargs) -> None:
+            self.lang_code = lang_code
+
+        def __call__(self, _text, voice: str, **_kwargs):
+            used.append((self.lang_code, voice))
+            yield "", "", np.zeros(240, dtype=np.float32)
+
+    _module(monkeypatch, "kokoro", KPipeline=Pipeline)
+    model = KokoroModel()
+    model._pipelines, model._loaded = {"a": Pipeline("a")}, True
+
+    model.generate(GenerateRequest(text="hi", voice_id=voice, extra=extra))
+
+    assert used == [(lang_code, spoken)]
+
+
+def test_parler_named_speaker_becomes_its_description() -> None:
+    from app.models.parler_tts import describe_voice
+
+    assert describe_voice("Jon").startswith("Jon's voice")
+    assert describe_voice("warm-female").startswith("A warm")
+    assert describe_voice("a gruff old sailor") == "a gruff old sailor"
+
+
+def test_dia_passes_the_length_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.models.dia_tts import DiaTTSModel
+
+    seen: dict = {}
+
+    def speak(_text, **kwargs):
+        seen.update(kwargs)
+        return np.zeros(441, dtype=np.float32)
+
+    _Torch(monkeypatch)
+    model = DiaTTSModel()
+    model._model, model._loaded = types.SimpleNamespace(generate=speak), True
+
+    model.generate(GenerateRequest(text="hi", extra={"max_tokens": 1000}))
+
+    assert seen["max_tokens"] == 1000

@@ -5,6 +5,25 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
+class ModelParam(BaseModel):
+    """One setting of a model, sent in a request's ``extra`` under ``key``."""
+
+    key: str
+    label: str
+    type: Literal["range", "text", "toggle", "voice"]
+    min: float | None = None
+    max: float | None = None
+    step: float | None = None
+    default: float | bool | None = None
+    max_length: int | None = None
+    placeholder: str | None = None
+    hint: str | None = None
+    examples: list[str] | None = None
+    applies: Literal["preset", "clone"] | None = Field(
+        None, description="Only used with a built-in voice, or only with a saved one"
+    )
+
+
 class ModelInfo(BaseModel):
     id: str
     name: str
@@ -34,6 +53,11 @@ class ModelInfo(BaseModel):
     max_text_chars: int
     requires_voice: bool
     speaker_note: str  # this model's rule for speakers' voices, empty if none
+    params: list[ModelParam] = []
+    tags: list[str] = []
+    tag_hint: str = ""
+    seed: bool = True
+    reference_max_seconds: float | None = None
     keep_alive_seconds_remaining: float | None = None  # None = no TTL set; -1 or inf = indefinite
 
 

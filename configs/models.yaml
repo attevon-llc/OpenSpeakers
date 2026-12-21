@@ -7,11 +7,16 @@
 # supports_*       what the model class actually implements
 # load_seconds     cold load time; null until measured
 # aliases          extra names accepted by the OpenAI-compatible API
-# voices           built-in voice ids
+# voices           built-in voices: id, name, language, gender, description; hidden ones are
+#                  accepted but not listed
 # default_voice    used when a request names no voice of its own
 # openai_voices    OpenAI voice name -> built-in voice (others fall back to default_voice)
 # voice_pattern    regex of further accepted voice names
 # free_voice       any text is accepted as a voice (description-driven models)
+# params           settings sent in `extra`: the UI draws them and the API checks them;
+#                  type range|text|toggle|voice, applies preset|clone
+# tags             inline markers the model reads; tag_hint explains them
+# seed             false when a seed has no effect
 # requires_voice   the OpenAI API refuses it without a cloned voice
 # reference_max_seconds  longer reference clips are cut at a sentence end
 # max_chunk_chars  longest text of one call (default 500); longer text is split at sentence ends
@@ -30,16 +35,15 @@ models:
     tier: live
     supports_cloning: false
     supports_streaming: false
-    languages: [en, fr, ja, ko, zh, hi, pt, it, es, pl]
+    languages: ["en", "fr", "ja", "zh", "hi", "pt", "it", "es"]
     license: Apache-2.0
     vram_gb: 0.5
     load_seconds: null
     max_chunk_chars: 2000
     standby: true
     aliases: [tts-1]
-    voices: [en-female-1, en-male-1, en-female-2, en-male-2, fr-female-1, ja-female-1, zh-female-1]
     default_voice: en-female-1
-    voice_pattern: "^[abefhijpz][fm]_[a-z]+$"
+    voice_pattern: "^[abefhijpz][fm]_[a-z]+(,[abefhijpz][fm]_[a-z]+){0,3}$"
     openai_voices:
       alloy: en-female-1
       echo: en-male-1
@@ -48,6 +52,71 @@ models:
       nova: en-female-2
       shimmer: en-female-1
     description: Kokoro 82M — fast, lightweight, 50+ preset voices
+    seed: false
+    voices:
+      - {id: "af_heart", name: "Heart", language: "en", gender: "female", description: "American"}
+      - {id: "af_alloy", name: "Alloy", language: "en", gender: "female", description: "American"}
+      - {id: "af_aoede", name: "Aoede", language: "en", gender: "female", description: "American"}
+      - {id: "af_bella", name: "Bella", language: "en", gender: "female", description: "American"}
+      - {id: "af_jessica", name: "Jessica", language: "en", gender: "female", description: "American"}
+      - {id: "af_kore", name: "Kore", language: "en", gender: "female", description: "American"}
+      - {id: "af_nicole", name: "Nicole", language: "en", gender: "female", description: "American"}
+      - {id: "af_nova", name: "Nova", language: "en", gender: "female", description: "American"}
+      - {id: "af_river", name: "River", language: "en", gender: "female", description: "American"}
+      - {id: "af_sarah", name: "Sarah", language: "en", gender: "female", description: "American"}
+      - {id: "af_sky", name: "Sky", language: "en", gender: "female", description: "American"}
+      - {id: "am_adam", name: "Adam", language: "en", gender: "male", description: "American"}
+      - {id: "am_echo", name: "Echo", language: "en", gender: "male", description: "American"}
+      - {id: "am_eric", name: "Eric", language: "en", gender: "male", description: "American"}
+      - {id: "am_fenrir", name: "Fenrir", language: "en", gender: "male", description: "American"}
+      - {id: "am_liam", name: "Liam", language: "en", gender: "male", description: "American"}
+      - {id: "am_michael", name: "Michael", language: "en", gender: "male", description: "American"}
+      - {id: "am_onyx", name: "Onyx", language: "en", gender: "male", description: "American"}
+      - {id: "am_puck", name: "Puck", language: "en", gender: "male", description: "American"}
+      - {id: "am_santa", name: "Santa", language: "en", gender: "male", description: "American"}
+      - {id: "bf_alice", name: "Alice", language: "en", gender: "female", description: "British"}
+      - {id: "bf_emma", name: "Emma", language: "en", gender: "female", description: "British"}
+      - {id: "bf_isabella", name: "Isabella", language: "en", gender: "female", description: "British"}
+      - {id: "bf_lily", name: "Lily", language: "en", gender: "female", description: "British"}
+      - {id: "bm_daniel", name: "Daniel", language: "en", gender: "male", description: "British"}
+      - {id: "bm_fable", name: "Fable", language: "en", gender: "male", description: "British"}
+      - {id: "bm_george", name: "George", language: "en", gender: "male", description: "British"}
+      - {id: "bm_lewis", name: "Lewis", language: "en", gender: "male", description: "British"}
+      - {id: "jf_alpha", name: "Alpha", language: "ja", gender: "female"}
+      - {id: "jf_gongitsune", name: "Gongitsune", language: "ja", gender: "female"}
+      - {id: "jf_nezumi", name: "Nezumi", language: "ja", gender: "female"}
+      - {id: "jf_tebukuro", name: "Tebukuro", language: "ja", gender: "female"}
+      - {id: "jm_kumo", name: "Kumo", language: "ja", gender: "male"}
+      - {id: "zf_xiaobei", name: "Xiaobei", language: "zh", gender: "female"}
+      - {id: "zf_xiaoni", name: "Xiaoni", language: "zh", gender: "female"}
+      - {id: "zf_xiaoxiao", name: "Xiaoxiao", language: "zh", gender: "female"}
+      - {id: "zf_xiaoyi", name: "Xiaoyi", language: "zh", gender: "female"}
+      - {id: "zm_yunjian", name: "Yunjian", language: "zh", gender: "male"}
+      - {id: "zm_yunxi", name: "Yunxi", language: "zh", gender: "male"}
+      - {id: "zm_yunxia", name: "Yunxia", language: "zh", gender: "male"}
+      - {id: "zm_yunyang", name: "Yunyang", language: "zh", gender: "male"}
+      - {id: "ef_dora", name: "Dora", language: "es", gender: "female"}
+      - {id: "em_alex", name: "Alex", language: "es", gender: "male"}
+      - {id: "em_santa", name: "Santa", language: "es", gender: "male"}
+      - {id: "ff_siwis", name: "Siwis", language: "fr", gender: "female"}
+      - {id: "hf_alpha", name: "Alpha", language: "hi", gender: "female"}
+      - {id: "hf_beta", name: "Beta", language: "hi", gender: "female"}
+      - {id: "hm_omega", name: "Omega", language: "hi", gender: "male"}
+      - {id: "hm_psi", name: "Psi", language: "hi", gender: "male"}
+      - {id: "if_sara", name: "Sara", language: "it", gender: "female"}
+      - {id: "im_nicola", name: "Nicola", language: "it", gender: "male"}
+      - {id: "pf_dora", name: "Dora", language: "pt", gender: "female", description: "Brazilian"}
+      - {id: "pm_alex", name: "Alex", language: "pt", gender: "male", description: "Brazilian"}
+      - {id: "pm_santa", name: "Santa", language: "pt", gender: "male", description: "Brazilian"}
+      - {id: "en-female-1", name: "en-female-1", language: "en", hidden: true}
+      - {id: "en-male-1", name: "en-male-1", language: "en", hidden: true}
+      - {id: "en-female-2", name: "en-female-2", language: "en", hidden: true}
+      - {id: "en-male-2", name: "en-male-2", language: "en", hidden: true}
+      - {id: "fr-female-1", name: "fr-female-1", language: "fr", hidden: true}
+      - {id: "ja-female-1", name: "ja-female-1", language: "ja", hidden: true}
+      - {id: "zh-female-1", name: "zh-female-1", language: "zh", hidden: true}
+    params:
+      - {key: "blend_voice", label: "Blend with a second voice", type: "voice", hint: "The two voices are averaged"}
 
   vibevoice:
     enabled: true
@@ -58,26 +127,42 @@ models:
     tier: live
     supports_cloning: false
     supports_streaming: true
-    languages: [en, de, fr, es, it, pt, nl, pl, ja, ko, zh, in]
+    languages: ["en", "de", "fr", "es", "it", "pt", "nl", "pl", "ja", "ko"]
     license: MIT
     vram_gb: 4.5
     load_seconds: null
     max_chunk_chars: 1000
-    voices:
-      - en-Carter
-      - en-Davis
-      - en-Emma
-      - en-Frank
-      - en-Grace
-      - en-Mike
-      - de-Spk0
-      - de-Spk1
-      - fr-Spk0
-      - fr-Spk1
-      - es-Spk0
-      - es-Spk1
     default_voice: en-Emma
     description: Microsoft VibeVoice real-time streaming TTS with 12 built-in voices
+    voices:
+      - {id: "en-Carter", name: "Carter", language: "en", gender: "male"}
+      - {id: "en-Davis", name: "Davis", language: "en", gender: "male"}
+      - {id: "en-Emma", name: "Emma", language: "en", gender: "female"}
+      - {id: "en-Frank", name: "Frank", language: "en", gender: "male"}
+      - {id: "en-Grace", name: "Grace", language: "en", gender: "female"}
+      - {id: "en-Mike", name: "Mike", language: "en", gender: "male"}
+      - {id: "de-Spk0", name: "Speaker 0", language: "de", gender: "male"}
+      - {id: "de-Spk1", name: "Speaker 1", language: "de", gender: "female"}
+      - {id: "fr-Spk0", name: "Speaker 0", language: "fr", gender: "male"}
+      - {id: "fr-Spk1", name: "Speaker 1", language: "fr", gender: "female"}
+      - {id: "es-Spk0", name: "Speaker 0", language: "es", gender: "female"}
+      - {id: "es-Spk1", name: "Speaker 1", language: "es", gender: "male"}
+      - {id: "it-Spk0", name: "Speaker 0", language: "it", gender: "female"}
+      - {id: "it-Spk1", name: "Speaker 1", language: "it", gender: "male"}
+      - {id: "ja-Spk0", name: "Speaker 0", language: "ja", gender: "male"}
+      - {id: "ja-Spk1", name: "Speaker 1", language: "ja", gender: "female"}
+      - {id: "ko-Spk0", name: "Speaker 0", language: "ko", gender: "female"}
+      - {id: "ko-Spk1", name: "Speaker 1", language: "ko", gender: "male"}
+      - {id: "nl-Spk0", name: "Speaker 0", language: "nl", gender: "male"}
+      - {id: "nl-Spk1", name: "Speaker 1", language: "nl", gender: "female"}
+      - {id: "pl-Spk0", name: "Speaker 0", language: "pl", gender: "male"}
+      - {id: "pl-Spk1", name: "Speaker 1", language: "pl", gender: "female"}
+      - {id: "pt-Spk0", name: "Speaker 0", language: "pt", gender: "female"}
+      - {id: "pt-Spk1", name: "Speaker 1", language: "pt", gender: "male"}
+      - {id: "in-Samuel", name: "Samuel", language: "en", gender: "male", description: "Indian English"}
+    params:
+      - {key: "cfg_scale", label: "Voice clarity", type: "range", min: 1, max: 3, step: 0.1, default: 1.5, hint: "Higher follows the preset more closely"}
+      - {key: "ddpm_steps", label: "Quality steps", type: "range", min: 3, max: 20, step: 1, default: 5, hint: "More is better and slower"}
 
   vibevoice-1.5b:
     enabled: true
@@ -88,7 +173,7 @@ models:
     tier: quality
     supports_cloning: true
     supports_streaming: false
-    languages: [en, zh, de, fr, es, it, pt, nl, ja, ko]
+    languages: ["en", "zh"]
     license: MIT
     vram_gb: 12.0
     reference_max_seconds: 60
@@ -97,6 +182,9 @@ models:
     native_speakers: 4
     native_voices: true
     description: Microsoft VibeVoice 1.5B — zero-shot voice cloning, multi-speaker, long-form TTS
+    params:
+      - {key: "cfg_scale", label: "Voice clarity", type: "range", min: 1, max: 3, step: 0.1, default: 1.3, hint: "Much above 1.3 loses the speaker's voice"}
+      - {key: "ddpm_steps", label: "Quality steps", type: "range", min: 1, max: 50, step: 1, default: 10, hint: "More is slower"}
 
   fish-speech-s2:
     enabled: true
@@ -107,7 +195,7 @@ models:
     tier: quality
     supports_cloning: true
     supports_streaming: false
-    languages: [en, zh, ja, ko, fr, de, ar, es, ru, nl]
+    languages: ["en", "zh", "ja", "ko", "es", "pt", "ar", "ru", "fr", "de", "sv", "it", "tr", "no", "nl", "cy", "eu", "ca", "da", "gl", "ta", "hu", "fi", "pl", "et", "hi", "la", "ur", "th", "vi", "jw", "bn", "yo", "xsl", "cs", "sw", "nn", "he", "ms", "uk", "id", "kk", "bg", "lv", "my", "tl", "sk", "ne", "fa", "af", "el", "bo", "hr", "ro", "sn", "mi", "yi", "am", "be", "km", "is", "az", "sd", "br", "sq", "ps", "mn", "ht", "ml", "sr", "sa", "te", "ka", "bs", "pa", "lt", "kn", "si", "hy", "mr", "as", "gu", "fo"]
     license: FISH_AUDIO_RESEARCH  # Non-commercial: https://github.com/fishaudio/fish-speech/blob/main/LICENSE
     vram_gb: 8.0
     reference_max_seconds: 15
@@ -116,6 +204,14 @@ models:
     native_speakers: 4
     native_voices: true
     description: Fish Audio S2-Pro — zero-shot voice cloning, emotion tags, 80+ languages
+    params:
+      - {key: "temperature", label: "Expressiveness", type: "range", min: 0.1, max: 1.0, step: 0.05, default: 0.8}
+      - {key: "top_p", label: "Variation", type: "range", min: 0.1, max: 1.0, step: 0.05, default: 0.8}
+      - {key: "repetition_penalty", label: "Anti-repetition", type: "range", min: 0.9, max: 2.0, step: 0.05, default: 1.1}
+      - {key: "chunk_length", label: "Chunk length", type: "range", min: 100, max: 400, step: 10, default: 300, hint: "Text handled per step"}
+      - {key: "max_new_tokens", label: "Length limit (tokens)", type: "range", min: 256, max: 2048, step: 64, default: 1024}
+    tags: ["[pause]", "[short pause]", "[emphasis]", "[whisper]", "[excited]", "[angry]", "[sad]", "[surprised]", "[shocked]", "[delight]", "[laughing]", "[chuckle]", "[sigh]", "[inhale]", "[exhale]", "[panting]", "[moaning]", "[tsk]", "[clearing throat]", "[singing]", "[shouting]", "[screaming]", "[loud]", "[low voice]", "[low volume]", "[volume up]", "[volume down]", "[echo]", "[interrupting]", "[audience laughter]", "[with strong accent]"]
+    tag_hint: "Any description in square brackets works, for example [professional broadcast tone]."
 
   qwen3-tts:
     enabled: true
@@ -132,9 +228,27 @@ models:
     reference_max_seconds: 30
     load_seconds: null
     max_chunk_chars: 600
-    voices: [Ryan, Aiden, Vivian, Serena, Uncle_Fu, Dylan, Eric, Ono_Anna, Sohee]
     default_voice: Ryan
     description: Qwen3 TTS — large multilingual model
+    voices:
+      - {id: "Ryan", name: "Ryan", language: "en", gender: "male", description: "Dynamic voice with strong rhythmic drive"}
+      - {id: "Aiden", name: "Aiden", language: "en", gender: "male", description: "Sunny American voice with a clear midrange"}
+      - {id: "Vivian", name: "Vivian", language: "zh", gender: "female", description: "Bright, slightly edgy young voice"}
+      - {id: "Serena", name: "Serena", language: "zh", gender: "female", description: "Warm, gentle young voice"}
+      - {id: "Uncle_Fu", name: "Uncle Fu", language: "zh", gender: "male", description: "Seasoned voice with a low, mellow timbre"}
+      - {id: "Dylan", name: "Dylan", language: "zh", gender: "male", description: "Youthful Beijing dialect voice, clear and natural"}
+      - {id: "Eric", name: "Eric", language: "zh", gender: "male", description: "Lively Chengdu (Sichuan dialect) voice, slightly husky"}
+      - {id: "Ono_Anna", name: "Ono Anna", language: "ja", gender: "female", description: "Playful voice with a light, nimble timbre"}
+      - {id: "Sohee", name: "Sohee", language: "ko", gender: "female", description: "Warm voice with rich emotion"}
+    params:
+      - {key: "instruct", label: "Speaking style", type: "text", max_length: 300, placeholder: "Speak in a warm, friendly tone", hint: "Built-in speakers only", examples: ["Speak in a warm, friendly tone", "Speak excitedly with high energy", "Speak slowly and clearly, with careful enunciation", "Speak softly and gently, almost whispering", "Speak with a serious, authoritative tone"], applies: "preset"}
+      - {key: "auto_language", label: "Detect the language from the text", type: "toggle", default: false}
+      - {key: "x_vector_only", label: "Copy the timbre only, ignore the transcript", type: "toggle", default: false, applies: "clone"}
+      - {key: "temperature", label: "Temperature", type: "range", min: 0.1, max: 1.5, step: 0.05, default: 0.9}
+      - {key: "top_p", label: "Top-p", type: "range", min: 0.1, max: 1.0, step: 0.05, default: 1.0}
+      - {key: "top_k", label: "Top-k", type: "range", min: 1, max: 100, step: 1, default: 50}
+      - {key: "repetition_penalty", label: "Anti-repetition", type: "range", min: 1.0, max: 1.5, step: 0.05, default: 1.05}
+      - {key: "max_new_tokens", label: "Length limit (tokens)", type: "range", min: 256, max: 8192, step: 128, default: 8192}
 
   f5-tts:
     enabled: true
@@ -145,7 +259,7 @@ models:
     tier: quality
     supports_cloning: true
     supports_streaming: false
-    languages: [en, zh, de, fr, es, pt, hi, ar, ru, ja, ko, nl]
+    languages: ["en", "zh"]
     license: CC-BY-NC-4.0
     vram_gb: 3.0
     reference_max_seconds: 12
@@ -153,6 +267,14 @@ models:
     max_chunk_chars: 1000
     aliases: [tts-1-nano]
     description: F5-TTS — flow matching, zero-shot cloning, 15x realtime speed
+    params:
+      - {key: "ref_text", label: "Reference transcript override", type: "text", max_length: 300, placeholder: "Uses the voice's transcript if empty", applies: "clone"}
+      - {key: "nfe_step", label: "Quality steps", type: "range", min: 4, max: 64, step: 1, default: 32}
+      - {key: "cfg_strength", label: "Reference strength", type: "range", min: 0.5, max: 4, step: 0.1, default: 2}
+      - {key: "sway_sampling_coef", label: "Sway sampling", type: "range", min: -1, max: 1, step: 0.1, default: -1}
+      - {key: "target_rms", label: "Loudness (RMS)", type: "range", min: 0.05, max: 0.3, step: 0.01, default: 0.1}
+      - {key: "cross_fade_duration", label: "Cross-fade between parts (s)", type: "range", min: 0, max: 1, step: 0.05, default: 0.15}
+      - {key: "remove_silence", label: "Remove long silences", type: "toggle", default: false}
 
   chatterbox:
     enabled: true
@@ -170,6 +292,13 @@ models:
     load_seconds: null
     max_chunk_chars: 300
     description: Resemble AI Chatterbox — emotion exaggeration control, zero-shot cloning
+    params:
+      - {key: "exaggeration", label: "Exaggeration", type: "range", min: 0.25, max: 2, step: 0.05, default: 0.5, hint: "0.5 is neutral"}
+      - {key: "cfg_weight", label: "Pacing control", type: "range", min: 0, max: 1, step: 0.05, default: 0.5, hint: "Lower is slower and steadier"}
+      - {key: "temperature", label: "Temperature", type: "range", min: 0.05, max: 5, step: 0.05, default: 0.8}
+      - {key: "top_p", label: "Top-p", type: "range", min: 0, max: 1, step: 0.05, default: 1.0}
+      - {key: "min_p", label: "Min-p", type: "range", min: 0, max: 1, step: 0.01, default: 0.05}
+      - {key: "repetition_penalty", label: "Anti-repetition", type: "range", min: 1, max: 2, step: 0.05, default: 1.2}
 
   orpheus-3b:
     enabled: true
@@ -187,9 +316,25 @@ models:
     max_chunk_chars: 200  # upstream stops at 1200 audio tokens, about 14 s
     exit_on_unload: true
     aliases: [tts-1-hd]
-    voices: [zoe, zac, jess, leo, mia, julia, leah]
     default_voice: zoe
     description: Canopy Labs Orpheus 3B — Llama-based, emotion/intonation tags, streaming
+    seed: false
+    voices:
+      - {id: "tara", name: "Tara", language: "en", gender: "female"}
+      - {id: "leah", name: "Leah", language: "en", gender: "female"}
+      - {id: "jess", name: "Jess", language: "en", gender: "female"}
+      - {id: "leo", name: "Leo", language: "en", gender: "male"}
+      - {id: "dan", name: "Dan", language: "en", gender: "male"}
+      - {id: "mia", name: "Mia", language: "en", gender: "female"}
+      - {id: "zac", name: "Zac", language: "en", gender: "male"}
+      - {id: "zoe", name: "Zoe", language: "en", gender: "female"}
+      - {id: "julia", name: "Julia", language: "en", gender: "female"}
+    params:
+      - {key: "temperature", label: "Temperature", type: "range", min: 0.1, max: 1.5, step: 0.05, default: 0.6}
+      - {key: "top_p", label: "Top-p", type: "range", min: 0.05, max: 1, step: 0.05, default: 0.8}
+      - {key: "repetition_penalty", label: "Anti-repetition", type: "range", min: 1.1, max: 2, step: 0.05, default: 1.3, hint: "Higher also speaks faster"}
+      - {key: "max_tokens", label: "Length limit (tokens)", type: "range", min: 200, max: 2400, step: 100, default: 1200}
+    tags: ["<laugh>", "<chuckle>", "<sigh>", "<cough>", "<sniffle>", "<groan>", "<yawn>", "<gasp>"]
 
   cosyvoice-2:
     enabled: true
@@ -201,13 +346,18 @@ models:
     supports_cloning: true
     supports_streaming: false
     requires_voice: true
-    languages: [en, zh, ja, ko, fr, de, es, pt, ar, ru]
+    languages: ["en", "zh", "ja", "ko", "fr", "de", "es", "it", "ru"]
     license: Apache-2.0
     vram_gb: 5.0
     reference_max_seconds: 30
     load_seconds: null
     max_chunk_chars: 500
-    description: FunAudioLLM CosyVoice 2.0 — zero-shot cloning, voice design via text
+    description: "FunAudioLLM CosyVoice 2.0 — zero-shot cloning, style instructions"
+    params:
+      - {key: "ref_text", label: "Reference transcript override", type: "text", max_length: 300, placeholder: "Uses the voice's transcript if empty", applies: "clone"}
+      - {key: "instruct", label: "Speaking style", type: "text", max_length: 200, placeholder: "Speak softly and gently", hint: "Shapes the cloned voice", examples: ["Speak in a warm, friendly tone", "Speak excitedly with high energy", "Speak slowly and clearly, with careful enunciation", "Speak softly and gently, almost whispering", "Speak with a serious, authoritative tone"]}
+      - {key: "cross_lingual", label: "Cross-lingual: speak another language than the reference", type: "toggle", default: false, hint: "Ignores the transcript", applies: "clone"}
+    tags: ["[laughter]", "[breath]", "[quick_breath]", "[cough]", "[noise]", "[clucking]", "<strong></strong>", "<laughter></laughter>"]
 
   parler-tts:
     enabled: true
@@ -224,9 +374,52 @@ models:
     vram_gb: 3.0
     load_seconds: null
     max_chunk_chars: 250
-    voices: [default-female, warm-female, authoritative-male, excited, whisper, elderly-male]
     default_voice: default-female
     description: Parler TTS Mini — describe any voice in natural language, no reference audio needed
+    voices:
+      - {id: "default-female", name: "Default female", language: "en", gender: "female"}
+      - {id: "warm-female", name: "Warm female", language: "en", gender: "female"}
+      - {id: "authoritative-male", name: "Authoritative male", language: "en", gender: "male"}
+      - {id: "excited", name: "Excited", language: "en", gender: "female"}
+      - {id: "whisper", name: "Whisper", language: "en", gender: "female"}
+      - {id: "elderly-male", name: "Elderly male", language: "en", gender: "male"}
+      - {id: "Laura", name: "Laura", language: "en", description: "Named speaker"}
+      - {id: "Gary", name: "Gary", language: "en", description: "Named speaker"}
+      - {id: "Jon", name: "Jon", language: "en", description: "Named speaker"}
+      - {id: "Lea", name: "Lea", language: "en", description: "Named speaker"}
+      - {id: "Karen", name: "Karen", language: "en", description: "Named speaker"}
+      - {id: "Rick", name: "Rick", language: "en", description: "Named speaker"}
+      - {id: "Brenda", name: "Brenda", language: "en", description: "Named speaker"}
+      - {id: "David", name: "David", language: "en", description: "Named speaker"}
+      - {id: "Eileen", name: "Eileen", language: "en", description: "Named speaker"}
+      - {id: "Jordan", name: "Jordan", language: "en", description: "Named speaker"}
+      - {id: "Mike", name: "Mike", language: "en", description: "Named speaker"}
+      - {id: "Yann", name: "Yann", language: "en", description: "Named speaker"}
+      - {id: "Joy", name: "Joy", language: "en", description: "Named speaker"}
+      - {id: "James", name: "James", language: "en", description: "Named speaker"}
+      - {id: "Eric", name: "Eric", language: "en", description: "Named speaker"}
+      - {id: "Lauren", name: "Lauren", language: "en", description: "Named speaker"}
+      - {id: "Rose", name: "Rose", language: "en", description: "Named speaker"}
+      - {id: "Will", name: "Will", language: "en", description: "Named speaker"}
+      - {id: "Jason", name: "Jason", language: "en", description: "Named speaker"}
+      - {id: "Aaron", name: "Aaron", language: "en", description: "Named speaker"}
+      - {id: "Naomie", name: "Naomie", language: "en", description: "Named speaker"}
+      - {id: "Alisa", name: "Alisa", language: "en", description: "Named speaker"}
+      - {id: "Patrick", name: "Patrick", language: "en", description: "Named speaker"}
+      - {id: "Jerry", name: "Jerry", language: "en", description: "Named speaker"}
+      - {id: "Tina", name: "Tina", language: "en", description: "Named speaker"}
+      - {id: "Jenna", name: "Jenna", language: "en", description: "Named speaker"}
+      - {id: "Bill", name: "Bill", language: "en", description: "Named speaker"}
+      - {id: "Tom", name: "Tom", language: "en", description: "Named speaker"}
+      - {id: "Carol", name: "Carol", language: "en", description: "Named speaker"}
+      - {id: "Barbara", name: "Barbara", language: "en", description: "Named speaker"}
+      - {id: "Rebecca", name: "Rebecca", language: "en", description: "Named speaker"}
+      - {id: "Anna", name: "Anna", language: "en", description: "Named speaker"}
+      - {id: "Bruce", name: "Bruce", language: "en", description: "Named speaker"}
+      - {id: "Emily", name: "Emily", language: "en", description: "Named speaker"}
+    params:
+      - {key: "description", label: "Voice description (replaces the chosen voice)", type: "text", max_length: 500, placeholder: "A woman speaks clearly at a moderate pace in a quiet room", hint: "Naming a speaker (Jon, Lea) keeps the voice the same between runs", examples: ["Jon's voice is monotone yet slightly fast, with a very close recording and almost no background noise.", "A female speaker with a warm, expressive voice speaks clearly at a moderate pace in a quiet studio.", "A deep male voice, slightly gravelly, speaks slowly in a quiet studio.", "A young energetic female voice speaks fast with excitement."]}
+      - {key: "temperature", label: "Temperature", type: "range", min: 0.1, max: 1.5, step: 0.05, default: 1.0}
 
   dia-1b:
     enabled: true
@@ -245,3 +438,10 @@ models:
     max_chunk_chars: 250  # upstream: over 20 s of audio turns unnaturally fast
     native_speakers: 2
     description: Nari Labs Dia 1.6B — dialogue with [S1]/[S2] speaker tags and nonverbal sounds
+    params:
+      - {key: "cfg_scale", label: "Guidance", type: "range", min: 1, max: 10, step: 0.1, default: 4}
+      - {key: "temperature", label: "Temperature", type: "range", min: 0.1, max: 2.5, step: 0.05, default: 1.8}
+      - {key: "top_p", label: "Top-p", type: "range", min: 0.5, max: 1, step: 0.01, default: 0.9}
+      - {key: "cfg_filter_top_k", label: "Top-k filter", type: "range", min: 10, max: 200, step: 1, default: 50}
+      - {key: "max_tokens", label: "Length limit (tokens)", type: "range", min: 860, max: 3072, step: 4, default: 3072}
+    tags: ["(laughs)", "(clears throat)", "(sighs)", "(gasps)", "(coughs)", "(singing)", "(sings)", "(mumbles)", "(beep)", "(groans)", "(sniffs)", "(claps)", "(screams)", "(inhales)", "(exhales)", "(applause)", "(burps)", "(humming)", "(sneezes)", "(chuckle)", "(whistles)"]

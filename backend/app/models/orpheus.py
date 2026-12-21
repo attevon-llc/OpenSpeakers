@@ -16,7 +16,9 @@ from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
 logger = logging.getLogger(__name__)
 
-ORPHEUS_VOICES = ["zoe", "zac", "jess", "leo", "mia", "julia", "leah"]
+# The README's voices (tara first) plus julia from the 0.1.0 package list, which omits tara and
+# dan. generate_speech does not check the name. https://github.com/canopyai/Orpheus-TTS
+ORPHEUS_VOICES = ["tara", "leah", "jess", "leo", "dan", "mia", "zac", "zoe", "julia"]
 ORPHEUS_EMOTION_TAGS = [
     "<laugh>",
     "<chuckle>",
@@ -43,7 +45,7 @@ class OrpheusTTSModel(TTSModelBase):
     vram_gb_estimate = 7.0
     help_text = (
         "Emotional speech with inline tags: <laugh>, <sigh>, <gasp>, <cough>. "
-        "7 built-in voices (zoe, zac, jess, leo, mia, julia, leah). English only. "
+        "9 built-in voices. English only. "
         "Powered by vLLM — first load is slow but subsequent generations are fast."
     )
 
@@ -93,22 +95,7 @@ class OrpheusTTSModel(TTSModelBase):
         if not self._loaded or self._model is None:
             raise RuntimeError("Orpheus 3B is not loaded")
 
-        voice = request.voice_id or DEFAULT_VOICE
-        if voice not in ORPHEUS_VOICES:
-            voice = DEFAULT_VOICE
-        temperature = float(request.extra.get("temperature", 0.6))
-        top_p = float(request.extra.get("top_p", 0.95))
-
-        all_chunks = []
-        for audio_chunk in self._model.generate_speech(
-            prompt=request.text,
-            voice=voice,
-            temperature=temperature,
-            top_p=top_p,
-        ):
-            all_chunks.append(audio_chunk)
-
-        all_pcm = b"".join(all_chunks)
+        all_pcm = b"".join(self._speak(request))
         num_samples = len(all_pcm) // 2
         duration = num_samples / SAMPLE_RATE
 
@@ -132,15 +119,18 @@ class OrpheusTTSModel(TTSModelBase):
         if not self._loaded or self._model is None:
             raise RuntimeError("Orpheus 3B is not loaded")
 
+        yield from self._speak(request)
+
+    def _speak(self, request: GenerateRequest):
         voice = request.voice_id or DEFAULT_VOICE
         if voice not in ORPHEUS_VOICES:
             voice = DEFAULT_VOICE
-        temperature = float(request.extra.get("temperature", 0.6))
-        top_p = float(request.extra.get("top_p", 0.95))
-
-        yield from self._model.generate_speech(
+        # Defaults of OrpheusModel.generate_tokens_sync in orpheus-speech 0.1.0.
+        return self._model.generate_speech(
             prompt=request.text,
             voice=voice,
-            temperature=temperature,
-            top_p=top_p,
+            temperature=float(request.extra.get("temperature", 0.6)),
+            top_p=float(request.extra.get("top_p", 0.8)),
+            repetition_penalty=float(request.extra.get("repetition_penalty", 1.3)),
+            max_tokens=int(request.extra.get("max_tokens", 1200)),
         )

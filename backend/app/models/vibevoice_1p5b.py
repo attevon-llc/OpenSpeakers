@@ -33,25 +33,14 @@ class VibeVoice1p5BModel(TTSModelBase):
     )
     supports_voice_cloning = True
     supports_streaming = False
-    supported_languages = [
-        "en",
-        "zh",
-        "de",
-        "fr",
-        "es",
-        "it",
-        "pt",
-        "nl",
-        "ja",
-        "ko",
-    ]
+    supported_languages = ["en", "zh"]  # the only training languages (model card)
     hf_repo = "microsoft/VibeVoice-1.5B"
     vram_gb_estimate = 12.0
     supports_dialogue = True
     dialogue_format = "vibevoice"
     help_text = (
-        "High-quality long-form TTS. Multi-speaker dialogue via 'Speaker 0:' / 'Speaker 1:' "
-        "prefixes. Zero-shot voice cloning. 10 languages. Slower generation (~12 GB VRAM)."
+        "High-quality long-form TTS with up to 4 speakers in Script mode. Zero-shot voice "
+        "cloning. English and Chinese. Slower generation (~12 GB VRAM)."
     )
 
     SAMPLE_RATE = 24_000
@@ -134,7 +123,7 @@ class VibeVoice1p5BModel(TTSModelBase):
         if re.search(r"Speaker\s*\d+\s*:", request.text):
             text = request.text
         else:
-            speaker_id = request.extra.get("speaker_id", 0)
+            speaker_id = request.extra.get("speaker_id", 0)  # API clients only
             # The processor reads one line per turn and drops unlabelled ones.
             text = f"Speaker {speaker_id}: {' '.join(request.text.split())}"
 
@@ -188,6 +177,9 @@ class VibeVoice1p5BModel(TTSModelBase):
         ddpm_steps = int(request.extra.get("ddpm_steps", 10))
         ddpm_steps = max(1, min(ddpm_steps, 50))
         self._model.set_ddpm_inference_steps(num_steps=ddpm_steps)
+
+        if "seed" in request.extra:
+            torch.manual_seed(int(request.extra["seed"]))
 
         with torch.no_grad():
             output = self._model.generate(

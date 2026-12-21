@@ -32,19 +32,19 @@ KOKORO_VOICES: dict[str, str] = {
 
 DEFAULT_VOICE = "en-female-1"
 
-# Map our BCP-47 language codes to Kokoro pipeline lang_codes
+# Kokoro's pipeline letters; a voice's first letter names its own.
+# https://github.com/hexgrad/kokoro/blob/main/kokoro/pipeline.py
 LANG_TO_KOKORO: dict[str, str] = {
     "en": "a",
     "fr": "f",
     "ja": "j",
-    "ko": "a",  # not natively supported, fallback to English
     "zh": "z",
     "hi": "h",
     "pt": "p",
     "it": "i",
     "es": "e",
-    "pl": "a",  # not natively supported, fallback to English
 }
+PIPELINE_CODES = {*LANG_TO_KOKORO.values(), "b"}  # b: British English
 
 
 class KokoroModel(TTSModelBase):
@@ -54,12 +54,12 @@ class KokoroModel(TTSModelBase):
     supports_voice_cloning = False
     supports_streaming = False
     supports_speed = True
-    supported_languages = ["en", "fr", "ja", "ko", "zh", "hi", "pt", "it", "es", "pl"]
+    supported_languages = ["en", "fr", "ja", "zh", "hi", "pt", "it", "es"]
     hf_repo = "hexgrad/Kokoro-82M"
     vram_gb_estimate = 0.5
     help_text = (
-        "Fastest model (~1s). 50+ preset voices. English only. No voice cloning. "
-        "Best for quick previews and low-latency applications."
+        "Fastest model (~1s). 54 preset voices in 8 languages; the voice sets the language. "
+        "Two voices can be blended. No voice cloning."
     )
 
     def __init__(self) -> None:
@@ -111,6 +111,11 @@ class KokoroModel(TTSModelBase):
         # Allow raw kokoro voice names (e.g. "af_heart") as well as our slugs
         kokoro_voice = KOKORO_VOICES.get(voice_key, voice_key)
 
+        blend = request.extra.get("blend_voice")
+        if blend:
+            # KPipeline averages a comma-separated list of voices.
+            kokoro_voice = f"{kokoro_voice},{KOKORO_VOICES.get(blend, blend)}"
+
         # Determine the correct language pipeline
         pipeline = self._get_pipeline(kokoro_voice, request.language)
 
@@ -144,9 +149,7 @@ class KokoroModel(TTSModelBase):
         voice_lang = kokoro_voice[0] if kokoro_voice else "a"
         # Use voice language if it looks valid, otherwise fall back to request language
         lang_code = (
-            voice_lang
-            if voice_lang in LANG_TO_KOKORO.values()
-            else LANG_TO_KOKORO.get(language, "a")
+            voice_lang if voice_lang in PIPELINE_CODES else LANG_TO_KOKORO.get(language, "a")
         )
 
         if lang_code in self._pipelines:

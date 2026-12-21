@@ -87,6 +87,10 @@ class OpenAISpeechRequest(BaseModel):
     response_format: Literal["mp3", "wav", "opus", "aac", "flac", "pcm"] = "mp3"
     speed: float = Field(1.0, ge=0.25, le=4.0, description="Limited to 0.5-2.0 by the models")
     stream_format: Literal["audio"] | None = Field(None, description="SSE is not supported")
+    language: str | None = Field(
+        None, description="BCP-47 code; the voice's own language when omitted"
+    )
+    extra: dict = Field(default_factory=dict, description="Model-specific settings (/api/models)")
     keep_alive: str | int | None = Field(
         None,
         description='Ollama-style: -1 keep loaded, 0 unload after, "5m"; null = idle timeout.',
@@ -122,6 +126,12 @@ def _voice_for(
     raise HTTPException(400, detail=f"Unknown voice {voice!r}; see /v1/audio/voices")
 
 
+def _language_of(spec: ModelSpec, voice_id: str | None, profile: VoiceProfile | None) -> str:
+    if profile:
+        return profile.reference_language or "en"
+    return spec.voice_meta.get(voice_id or "", {}).get("language", "en")
+
+
 def _create_job(db: Session, req: OpenAISpeechRequest) -> uuid.UUID:
     spec = resolve_model(req.model)
     if spec is None:
@@ -132,9 +142,9 @@ def _create_job(db: Session, req: OpenAISpeechRequest) -> uuid.UUID:
         raise HTTPException(400, detail=f"Model {spec.id} needs a cloned voice")
     parameters = {
         "speed": max(0.5, min(2.0, req.speed)),
-        "language": "en",
+        "language": req.language or _language_of(spec, voice_id, profile),
         "output_format": "wav",  # converted on the way out
-        "extra": {},
+        "extra": req.extra,
         "keep_alive": req.keep_alive,
     }
     job = new_job(spec, req.input, voice_id, profile, parameters)
