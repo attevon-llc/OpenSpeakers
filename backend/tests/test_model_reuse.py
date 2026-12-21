@@ -27,6 +27,9 @@ class _Wav:
     def cpu(self):
         return self
 
+    def numpy(self) -> np.ndarray:
+        return np.zeros(self.shape, dtype=np.float32)
+
 
 class _Chatterbox:
     sr = 24000

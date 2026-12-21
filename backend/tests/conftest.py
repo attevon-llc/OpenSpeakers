@@ -32,6 +32,15 @@ def _default_model_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(inventory, "visible_gpus", lambda *_args: [])
 
 
+@pytest.fixture(autouse=True)
+def _default_gpu_placement(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stack's own GPU_DEVICE_ID* and ALLOWED_GPUS must not decide what a test expects."""
+    for name in [n for n in os.environ if n.startswith("GPU_DEVICE_ID")]:
+        monkeypatch.delenv(name)
+    monkeypatch.setattr(settings, "GPU_DEVICE_ID", 0)
+    monkeypatch.setattr(settings, "ALLOWED_GPUS", "")
+
+
 @pytest.fixture(scope="session")
 def client() -> TestClient:
     """FastAPI TestClient bound to the app — shares the same DB + Celery config."""

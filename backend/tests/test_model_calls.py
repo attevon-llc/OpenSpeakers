@@ -43,6 +43,9 @@ class _Wave:
     def cpu(self):
         return self
 
+    def numpy(self) -> np.ndarray:
+        return np.zeros(self.shape, dtype=np.float32)
+
 
 def test_f5_remove_silence_goes_through_the_library(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path

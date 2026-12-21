@@ -22,10 +22,9 @@ import pytest
 import soundfile as sf
 from fastapi.testclient import TestClient
 
-# Default model to attach the test profile to. Kokoro is always registered
-# (standby model) and the upload endpoint doesn't actually validate that the
-# model supports cloning — it just stores the audio + dispatches tasks.
-DEFAULT_MODEL_ID = "kokoro"
+# Default model to attach the test profile to: the upload endpoint refuses models
+# that cannot clone, and F5-TTS takes a short reference.
+DEFAULT_MODEL_ID = "f5-tts"
 
 
 @pytest.fixture

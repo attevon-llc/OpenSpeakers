@@ -9,6 +9,9 @@ services:
     volumes:
       - ./backend/app:/app/app
       - ./backend/tests:/app/tests
+      # test_version.py compares the app version with the project files
+      - ./pyproject.toml:/pyproject.toml:ro
+      - ./VERSION:/VERSION:ro
       - ./backend/alembic:/app/alembic
 
   worker:
