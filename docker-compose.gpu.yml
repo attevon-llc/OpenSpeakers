@@ -1,4 +1,6 @@
-# NVIDIA overlay. Every GPU container sees only GPU_DEVICE_ID (default 0).
+# NVIDIA overlay. Every GPU container sees only ALLOWED_GPUS (default GPU_DEVICE_ID, default 0).
+# device_ids takes one card per list entry and a variable cannot expand into a list, so with more
+# than one card also add docker-compose.multigpu.yml (without it the containers do not start).
 
 x-gpu: &gpu
   runtime: nvidia
@@ -8,16 +10,16 @@ x-gpu: &gpu
         devices:
           - driver: nvidia
             capabilities: [gpu]
-            device_ids: ["${GPU_DEVICE_ID:-0}"]
+            device_ids: ["${ALLOWED_GPUS:-${GPU_DEVICE_ID:-0}}"]
   environment:
-    NVIDIA_VISIBLE_DEVICES: ${GPU_DEVICE_ID:-0}
+    NVIDIA_VISIBLE_DEVICES: ${ALLOWED_GPUS:-${GPU_DEVICE_ID:-0}}
 
 services:
   # NVML only (GPU statistics): no compute access.
   backend:
     runtime: nvidia
     environment:
-      NVIDIA_VISIBLE_DEVICES: ${GPU_DEVICE_ID:-0}
+      NVIDIA_VISIBLE_DEVICES: ${ALLOWED_GPUS:-${GPU_DEVICE_ID:-0}}
       NVIDIA_DRIVER_CAPABILITIES: utility
 
   worker: *gpu
