@@ -21,11 +21,15 @@ from typing import Any
 
 from _baseline import Spec, read_text, run, tracked
 
-TEST_PATH = re.compile(r"(^|/)([Tt]ests?|__tests__|e2e|spec)/|(^|/)test_[^/]*$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$")
+TEST_PATH = re.compile(
+    r"(^|/)([Tt]ests?|__tests__|e2e|spec)/|(^|/)test_[^/]*$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$"
+)
 RULES = [
     (
         re.compile(r"\.py$"),
-        re.compile(r"mark\.(skip|skipif|xfail)\b|pytest\.(skip|xfail)\(|unittest\.(skip|expectedFailure)"),
+        re.compile(
+            r"mark\.(skip|skipif|xfail)\b|pytest\.(skip|xfail)\(|unittest\.(skip|expectedFailure)"
+        ),
     ),
     (re.compile(r"\.rs$"), re.compile(r"#\[ignore\b")),
     (re.compile(r"\.(ts|tsx|js|jsx|mjs)$"), re.compile(r"\.skip\(|\bxit\(|\bxdescribe\(|\.todo\(")),

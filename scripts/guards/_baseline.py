@@ -48,7 +48,9 @@ class Entry:
 
 
 def repo_root() -> Path:
-    out = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False)
+    out = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False
+    )
     if out.returncode != 0:
         sys.stderr.write("ERROR: not inside a git repository\n")
         raise SystemExit(2)
@@ -64,9 +66,9 @@ def load_config(root: Path) -> dict:
 
 def tracked(root: Path, cfg: dict | None = None) -> list[str]:
     """Tracked files that exist on disk and are not excluded by ``[scope] exclude``."""
-    out = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True, check=True).stdout.decode(
-        "utf-8", "surrogateescape"
-    )
+    out = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z"], capture_output=True, check=True
+    ).stdout.decode("utf-8", "surrogateescape")
     skip = [re.compile(p) for p in ((cfg or {}).get("scope", {}).get("exclude", []))]
     files = []
     for rel in out.split("\0"):
@@ -147,7 +149,9 @@ def tighten(path: Path, current: dict[str, int], baseline: dict[str, Entry]) -> 
 
 
 def init_baseline(path: Path, current: dict[str, int]) -> None:
-    header = "# key<TAB>value<TAB>reason. May only shrink: fix, then run the guard with --tighten.\n"
+    header = (
+        "# key<TAB>value<TAB>reason. May only shrink: fix, then run the guard with --tighten.\n"
+    )
     body = "".join(f"{k}\t{v}\t{ADOPTED_REASON}\n" for k, v in sorted(current.items()))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(header + body, encoding="utf-8")
@@ -162,17 +166,26 @@ def run(
     """The shared ``main``. ``scan(root, cfg)`` returns ``({spec name: {key: value}}, broken files)``."""
     parser = argparse.ArgumentParser(description=doc.strip().splitlines()[0])
     parser.add_argument("--root", type=Path, default=None, help="repository root (default: git)")
-    parser.add_argument("--baseline-dir", type=Path, default=None, help="default: scripts/guards/baselines")
+    parser.add_argument(
+        "--baseline-dir", type=Path, default=None, help="default: scripts/guards/baselines"
+    )
     parser.add_argument("--tighten", action="store_true", help="lower values, drop stale lines")
-    parser.add_argument("--init-baseline", action="store_true", help="write today's findings (adoption)")
-    parser.add_argument("--empty", action="store_true", help="ignore the baselines (audit the true state)")
+    parser.add_argument(
+        "--init-baseline", action="store_true", help="write today's findings (adoption)"
+    )
+    parser.add_argument(
+        "--empty", action="store_true", help="ignore the baselines (audit the true state)"
+    )
     args = parser.parse_args(argv)
 
     root = args.root or repo_root()
     cfg = load_config(root)
     base_dir = args.baseline_dir or root / GUARD_DIR / "baselines"
     found, broken = scan(root, cfg)
-    errors = [f"{rel}: could not be read or parsed (a guard that cannot scan fails closed)" for rel in broken]
+    errors = [
+        f"{rel}: could not be read or parsed (a guard that cannot scan fails closed)"
+        for rel in broken
+    ]
 
     for spec in specs:
         path = base_dir / f"{spec.name}.txt"

@@ -24,7 +24,13 @@ RAISERS = {"raises", "warns", "fail", "approx", "deprecated_call"}
 
 def call_name(node: ast.Call) -> str:
     func = node.func
-    return func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+    return (
+        func.attr
+        if isinstance(func, ast.Attribute)
+        else func.id
+        if isinstance(func, ast.Name)
+        else ""
+    )
 
 
 def is_fixture(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
@@ -70,7 +76,9 @@ def scan(root: Path, cfg: dict[str, Any]) -> tuple[dict[str, dict[str, int]], li
             broken.append(rel)
             continue
         for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith(
+                "test"
+            ):
                 if is_fixture(node):
                     continue
                 if not has_assertion(node):

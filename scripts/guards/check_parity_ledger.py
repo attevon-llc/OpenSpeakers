@@ -23,13 +23,17 @@ from pathlib import Path
 
 from _baseline import repo_root
 
-TEST_PATH = re.compile(r"(^|/)([Tt]ests?|__tests__|e2e|spec)/|(^|/)test_[^/]*$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$")
+TEST_PATH = re.compile(
+    r"(^|/)([Tt]ests?|__tests__|e2e|spec)/|(^|/)test_[^/]*$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$"
+)
 RUST_TEST = re.compile(r"#\[(?:tokio::)?test[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:async\s+)?fn\s+(\w+)")
 JS_TEST = re.compile(r"""\b(?:it|test)\(\s*(['"`])(.+?)\1""")
 
 
 def git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False)
+    return subprocess.run(
+        ["git", "-C", str(root), *args], capture_output=True, text=True, check=False
+    )
 
 
 def blob(root: Path, ref: str | None, rel: str) -> str | None:
@@ -45,7 +49,9 @@ def python_ids(rel: str, text: str) -> set[str]:
         for node in body:
             if isinstance(node, ast.ClassDef):
                 walk(node.body, f"{prefix}{node.name}.")
-            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith(
+                "test"
+            ):
                 ids.add(f"{rel}::{prefix}{node.name}")
 
     walk(ast.parse(text).body, "")
@@ -79,7 +85,14 @@ def main() -> int:
     parser.add_argument("--head", default=None, help="a ref; default is the index (staged change)")
     args = parser.parse_args()
     root = repo_root()
-    diff = git(root, "diff", "--no-renames", "--name-only", args.base, *([args.head] if args.head else ["--cached"]))
+    diff = git(
+        root,
+        "diff",
+        "--no-renames",
+        "--name-only",
+        args.base,
+        *([args.head] if args.head else ["--cached"]),
+    )
     if diff.returncode != 0:
         sys.stderr.write(f"ERROR: git diff failed: {diff.stderr.strip()}\n")
         return 2

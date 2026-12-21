@@ -56,16 +56,21 @@ def main() -> int:
     args = parser.parse_args()
     root = repo_root()
     cfg = load_config(root)
-    out_of_scope = tuple(p.rstrip("/") + "/" for p in cfg.get("docs_vs_code", {}).get("out_of_scope", []))
+    out_of_scope = tuple(
+        p.rstrip("/") + "/" for p in cfg.get("docs_vs_code", {}).get("out_of_scope", [])
+    )
     prefixes = args.env_prefix or cfg.get("docs_vs_code", {}).get("env_prefixes", [])
     files = tracked(root, cfg)
     tracked_set = set(files)
-    dirs = {str(Path(f).parent) for f in files} | {p for f in files for p in map(str, Path(f).parents)}
+    dirs = {str(Path(f).parent) for f in files} | {
+        p for f in files for p in map(str, Path(f).parents)
+    }
     scope = [Path(d) for d in (args.docs or [])]
     docs = [
         f
         for f in files
-        if f.endswith(".md") and (not scope or any(Path(f) == s or s in Path(f).parents for s in scope))
+        if f.endswith(".md")
+        and (not scope or any(Path(f) == s or s in Path(f).parents for s in scope))
     ]
     code = "\n".join(t for f in files if not f.endswith(".md") and (t := read_text(root, f)))
     routes = openapi_paths(args.openapi) if args.openapi else None
@@ -82,7 +87,11 @@ def main() -> int:
             if not fenced:
                 for target in LINK.findall(line):
                     target = target.split("#")[0]
-                    if not target or re.match(r"^[a-z][a-z0-9+.-]*:", target) or target.startswith("/"):
+                    if (
+                        not target
+                        or re.match(r"^[a-z][a-z0-9+.-]*:", target)
+                        or target.startswith("/")
+                    ):
                         continue
                     resolved = posixpath.normpath(posixpath.join(posixpath.dirname(rel), target))
                     if (resolved + "/").startswith(out_of_scope):

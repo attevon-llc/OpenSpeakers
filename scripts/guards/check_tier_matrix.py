@@ -25,7 +25,9 @@ from pathlib import Path
 from _baseline import load_config, repo_root, tracked
 
 TEST_CODE = re.compile(r"\.(py|rs|go|ts|tsx|js|jsx|mjs|java|kt|swift)$")
-TEST_PATH = re.compile(r"(^|/)([Tt]ests?|__tests__|e2e|spec)/|(^|/)test_[^/]*$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$")
+TEST_PATH = re.compile(
+    r"(^|/)([Tt]ests?|__tests__|e2e|spec)/|(^|/)test_[^/]*$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$"
+)
 
 
 def glob_re(pattern: str) -> re.Pattern[str]:
@@ -83,7 +85,7 @@ def main() -> int:
             errors.append(f"tier {name}: no `needs` list (use [] when it needs nothing)")
         globs[name] = [glob_re(p) for p in tier.get("paths", [])]
         tier_markers |= set(tier.get("markers", []))
-        for pattern, rx in zip(tier.get("paths", []), globs[name]):
+        for pattern, rx in zip(tier.get("paths", []), globs[name], strict=True):
             if not any(rx.match(f) for f in files):
                 errors.append(f"tier {name}: path {pattern!r} matches no tracked file (stale)")
     errors += [
@@ -93,9 +95,13 @@ def main() -> int:
     ]
     marks = registered_markers(root)
     errors += [
-        f"marker {m!r} is registered in pyproject.toml but no tier names it" for m in sorted(marks - tier_markers)
+        f"marker {m!r} is registered in pyproject.toml but no tier names it"
+        for m in sorted(marks - tier_markers)
     ]
-    errors += [f"tier marker {m!r} is not registered in pyproject.toml" for m in sorted(tier_markers - marks)]
+    errors += [
+        f"tier marker {m!r} is not registered in pyproject.toml"
+        for m in sorted(tier_markers - marks)
+    ]
     if args.ids:
         for line in args.ids.read_text(encoding="utf-8").splitlines():
             path = line.split("::")[0].strip()

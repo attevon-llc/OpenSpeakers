@@ -35,7 +35,13 @@ NAMED_OPS = {
     "create_primary_key",
     "create_index",
 }
-NAMED_SA = {"CheckConstraint", "UniqueConstraint", "ForeignKeyConstraint", "PrimaryKeyConstraint", "Index"}
+NAMED_SA = {
+    "CheckConstraint",
+    "UniqueConstraint",
+    "ForeignKeyConstraint",
+    "PrimaryKeyConstraint",
+    "Index",
+}
 
 
 @pytest.fixture
@@ -81,7 +87,9 @@ def test_revisions_import_no_application_code(cfg: Config) -> None:
                 roots = [a.name.split(".")[0] for a in node.names]
             elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                 roots = [node.module.split(".")[0]]
-            offenders += [f"{path.name}: imports {r}" for r in roots if r not in ALLOWED_IMPORT_ROOTS]
+            offenders += [
+                f"{path.name}: imports {r}" for r in roots if r not in ALLOWED_IMPORT_ROOTS
+            ]
     assert not offenders, offenders
 
 
@@ -94,7 +102,9 @@ def test_explicit_names_use_op_f(cfg: Config) -> None:
             func = node.func
             attr = func.attr if isinstance(func, ast.Attribute) else ""
             if attr in NAMED_OPS and node.args and isinstance(node.args[0], ast.Constant):
-                offenders.append(f"{path.name}:{node.lineno}: {attr} name is a bare string; wrap it in op.f()")
+                offenders.append(
+                    f"{path.name}:{node.lineno}: {attr} name is a bare string; wrap it in op.f()"
+                )
             if attr in NAMED_SA:
                 offenders += [
                     f"{path.name}:{node.lineno}: {attr}(name=...) is a bare string; wrap it in op.f()"

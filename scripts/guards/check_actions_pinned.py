@@ -24,7 +24,9 @@ from pathlib import Path
 SHA_REF = re.compile(r"@[0-9a-f]{40}$")
 DOCKER_DIGEST = re.compile(r"^docker://.+@sha256:[0-9a-f]{64}$")
 VERSION_COMMENT = re.compile(r"#\s*v?\d")
-USES_LINE = re.compile(r"""^\s*(?:-\s*)?["']?uses["']?\s*:\s*["']?(?P<ref>[^\s"'#]+)["']?\s*(?P<comment>#.*)?$""")
+USES_LINE = re.compile(
+    r"""^\s*(?:-\s*)?["']?uses["']?\s*:\s*["']?(?P<ref>[^\s"'#]+)["']?\s*(?P<comment>#.*)?$"""
+)
 
 
 def workflow_files(root: Path) -> list[Path]:
@@ -56,13 +58,19 @@ def findings_in(text: str) -> list[str]:
         ref = m["ref"]
         if not is_pinned(ref):
             out.append(f"line {lineno}: {ref} is not pinned to a full commit SHA")
-        elif not is_local_or_docker(ref) and not (m["comment"] and VERSION_COMMENT.match(m["comment"])):
-            out.append(f"line {lineno}: {ref} has no `# vX.Y.Z` comment (a dependency bot reads it)")
+        elif not is_local_or_docker(ref) and not (
+            m["comment"] and VERSION_COMMENT.match(m["comment"])
+        ):
+            out.append(
+                f"line {lineno}: {ref} has no `# vX.Y.Z` comment (a dependency bot reads it)"
+            )
     return out
 
 
 def repo_root() -> Path:
-    out = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False)
+    out = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False
+    )
     return Path(out.stdout.strip()) if out.returncode == 0 else Path.cwd()
 
 
@@ -76,7 +84,9 @@ def main() -> int:
         try:
             text = path.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
-            errors.append(f"{path.relative_to(root)}: cannot be read (a guard that cannot scan fails closed)")
+            errors.append(
+                f"{path.relative_to(root)}: cannot be read (a guard that cannot scan fails closed)"
+            )
             continue
         errors += [f"{path.relative_to(root).as_posix()}: {f}" for f in findings_in(text)]
     if errors:

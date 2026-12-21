@@ -17,7 +17,9 @@ from pathlib import Path
 from _baseline import Spec, read_text, run, tracked
 
 CODE_EXT = re.compile(r"\.(py|ts|tsx|js|jsx|svelte|rs|go|java|kt|swift|c|cc|cpp|h|hpp)$")
-TEST_PATH = re.compile(r"(^|/)([Tt]ests?|__tests__|e2e|spec)/|(^|/)test_[^/]*$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$")
+TEST_PATH = re.compile(
+    r"(^|/)([Tt]ests?|__tests__|e2e|spec)/|(^|/)test_[^/]*$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$"
+)
 INSTRUCTION = re.compile(r"(^|/)(CLAUDE|AGENTS)\.md$")
 OUT_OF_SCOPE = [r"(^|/)scripts/", r"\.sh$"]
 
@@ -42,7 +44,9 @@ def scan(root: Path, cfg: dict):
         if lines > cap:
             found[rel] = lines
         elif lines > warn and not is_instr:
-            sys.stderr.write(f"warning: {rel} has {lines} lines (warn from {warn}); split by concern\n")
+            sys.stderr.write(
+                f"warning: {rel} has {lines} lines (warn from {warn}); split by concern\n"
+            )
     return {"file_size": found}, broken
 
 

@@ -28,12 +28,27 @@ def ruff_bin(root: Path) -> str | None:
     return shutil.which("ruff")
 
 
-def ruff_json(binary: str, root: Path, select: str, extra: list[str], files: list[str]) -> list[dict]:
+def ruff_json(
+    binary: str, root: Path, select: str, extra: list[str], files: list[str]
+) -> list[dict]:
     out: list[dict] = []
     for i in range(0, len(files), CHUNK):
-        cmd = [binary, "check", "--isolated", "--select", select, "--output-format", "json", "--no-cache"]
+        cmd = [
+            binary,
+            "check",
+            "--isolated",
+            "--select",
+            select,
+            "--output-format",
+            "json",
+            "--no-cache",
+        ]
         proc = subprocess.run(
-            [*cmd, *extra, "--", *files[i : i + CHUNK]], cwd=root, capture_output=True, text=True, check=False
+            [*cmd, *extra, "--", *files[i : i + CHUNK]],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
         )
         if proc.returncode not in (0, 1):
             raise RuntimeError(proc.stderr.strip() or "ruff failed")
@@ -53,7 +68,9 @@ def scan(root: Path, cfg: dict):
         raise SystemExit(2)
     limit = cfg.get("ruff_ratchet", {}).get("max_complexity", 15)
     try:
-        cplx = ruff_json(binary, root, "C901", ["--config", f"lint.mccabe.max-complexity={limit}"], files)
+        cplx = ruff_json(
+            binary, root, "C901", ["--config", f"lint.mccabe.max-complexity={limit}"], files
+        )
         bles = ruff_json(binary, root, "BLE001,S110,S112", [], files)
     except (RuntimeError, json.JSONDecodeError) as exc:
         sys.stderr.write(f"ERROR: {exc}\n")

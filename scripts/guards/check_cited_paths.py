@@ -33,7 +33,9 @@ EXTENSIONS = "py|sh|md|mdx|mjs|yml|yaml|json|toml|ts|js|svelte|rs|txt|csv|tsv"
 
 def citation_pattern(roots: list[str]) -> re.Pattern[str]:
     alternatives = "|".join(map(re.escape, roots))
-    return re.compile(rf"(?<![\w/.\-:~<>{{}}$*])((?:{alternatives})/[\w./\-]*[\w\-]\.(?:{EXTENSIONS}))\b")
+    return re.compile(
+        rf"(?<![\w/.\-:~<>{{}}$*])((?:{alternatives})/[\w./\-]*[\w\-]\.(?:{EXTENSIONS}))\b"
+    )
 
 
 def comment_text(line: str) -> str | None:
