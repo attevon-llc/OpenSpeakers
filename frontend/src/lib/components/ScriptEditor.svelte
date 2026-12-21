@@ -15,7 +15,9 @@
   import { announce } from '#lib/announce.svelte.js';
   import type { BuiltinVoice, VoiceProfile } from '#lib/api/voices.js';
   import { MAX_TURNS, move, parseScript, removeSpeaker, rotate } from '#lib/script.js';
+  import TagChips from './TagChips.svelte';
   import Icon from './ui/Icon.svelte';
+  import VoiceSelect from './VoiceSelect.svelte';
 
   let {
     speakers = $bindable(),
@@ -24,6 +26,8 @@
     saved,
     maxSpeakers,
     note = '',
+    tags = [],
+    tagHint = '',
     disabled = false,
   }: {
     /** One voice id per speaker; '' is the model's default. */
@@ -33,6 +37,8 @@
     saved: VoiceProfile[];
     maxSpeakers: number;
     note?: string;
+    tags?: string[];
+    tagHint?: string;
     disabled?: boolean;
   } = $props();
 
@@ -92,6 +98,16 @@
     else focus(`#turn-${id}`);
   }
 
+  /** The turn last typed in; tags go there. */
+  let current = $state(0);
+
+  function insertTag(tag: string) {
+    const line = lines.find((l) => l.id === current) ?? lines.at(-1);
+    if (!line) return;
+    line.text = line.text ? `${line.text} ${tag}` : tag;
+    announce(`${tag} added to turn ${lines.indexOf(line) + 1}`);
+  }
+
   function rotateLines() {
     grow(Math.min(2, maxSpeakers));
     lines = rotate(lines, speakers.length).slice(0, MAX_TURNS).map(toLine);
@@ -125,29 +141,13 @@
         <label class="w-20 shrink-0 text-meta text-fg-2" for="speaker-voice-{i}">
           Speaker {i + 1}
         </label>
-        <select
+        <VoiceSelect
           id="speaker-voice-{i}"
-          class="select"
-          value={voice}
-          onchange={(e) => (speakers[i] = e.currentTarget.value)}
+          {builtin}
+          {saved}
           {disabled}
-        >
-          <option value="">Default voice</option>
-          {#if saved.length}
-            <optgroup label="My voices">
-              {#each saved as v (v.id)}
-                <option value={v.id}>{v.name}</option>
-              {/each}
-            </optgroup>
-          {/if}
-          {#if builtin.length}
-            <optgroup label="Built-in voices">
-              {#each builtin as v (v.id)}
-                <option value={v.id}>{v.name}</option>
-              {/each}
-            </optgroup>
-          {/if}
-        </select>
+          bind:value={() => voice, (v) => (speakers[i] = v)}
+        />
         <button
           type="button"
           class="btn btn-ghost btn-icon"
@@ -198,6 +198,8 @@
       {#if pasteError}<p class="text-meta text-danger-text" role="alert">{pasteError}</p>{/if}
     </div>
   </details>
+
+  <TagChips {tags} hint={tagHint} oninsert={insertTag} />
 
   <ol class="space-y-2" aria-label="Turns">
     {#each lines as line, i (line.id)}
@@ -250,6 +252,7 @@
           class="input"
           rows="2"
           aria-label="Turn {i + 1}"
+          onfocus={() => (current = line.id)}
           bind:value={line.text}
           {disabled}></textarea>
       </li>

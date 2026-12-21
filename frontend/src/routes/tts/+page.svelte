@@ -17,7 +17,8 @@
     type VoiceProfile,
   } from '#lib/api/voices.js';
   import { Generation } from '#lib/generation.svelte.js';
-  import { buildExtra, defaultValues, MODEL_TAGS, type ParamValues } from '#lib/params.js';
+  import { buildExtra, defaultValues, type ParamValues, type VoiceKind } from '#lib/params.js';
+  import { saveFormat, savedFormat, type Format } from '#lib/prefs.js';
   import { modelStore } from '#lib/stores/models.svelte.js';
   import { parseScript, scriptText } from '#lib/script.js';
   import { toast } from '#lib/stores/toast.svelte.js';
@@ -28,6 +29,9 @@
   import ModelState from '#lib/components/ModelState.svelte';
   import ParamFields from '#lib/components/ParamFields.svelte';
   import ScriptEditor, { toLine, type Line } from '#lib/components/ScriptEditor.svelte';
+  import TagChips from '#lib/components/TagChips.svelte';
+  import VoiceHint from '#lib/components/VoiceHint.svelte';
+  import VoiceSelect from '#lib/components/VoiceSelect.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import PageHeader from '#lib/components/ui/PageHeader.svelte';
   import PageShell from '#lib/components/ui/PageShell.svelte';
@@ -43,7 +47,7 @@
   let language = $state('en');
   let speed = $state(1);
   let pitch = $state(0);
-  let format = $state<'wav' | 'mp3' | 'ogg'>('wav');
+  let format = $state<Format>(savedFormat());
   let seed = $state('');
   let values = $state<ParamValues>({});
   let mode = $state<'short' | 'script'>('short');
@@ -67,6 +71,20 @@
   );
   let generateButton = $state<HTMLButtonElement>();
   const job = $derived(run.phase === 'complete' ? run.job : null);
+
+  const kinds = $derived.by<VoiceKind[]>(() => {
+    const chosen = script ? speakers : [voiceId];
+    const cloned = (voice: string) => saved.some((v) => v.id === voice);
+    return [...new Set(chosen.map((v): VoiceKind => (cloned(v) ? 'clone' : 'preset')))];
+  });
+
+  /** The GPU size when the model cannot fit on it; other models are unloaded to make room. */
+  const shortfall = $derived.by(() => {
+    const total = modelStore.gpu?.vram_total_gb;
+    return model && total != null && model.vramGb > total ? total : null;
+  });
+
+  $effect(() => saveFormat(format));
 
   onMount(() => {
     if (localStorage.getItem(MODE_KEY) === 'script') mode = 'script';
@@ -118,7 +136,7 @@
   function choose(id: string, voice = '', keepSpeakers = false) {
     modelId = id;
     voiceId = voice;
-    values = defaultValues(id);
+    values = defaultValues(modelStore.get(id)?.params ?? []);
     builtin = [];
     saved = [];
     const next = modelStore.get(id);
@@ -178,7 +196,7 @@
       speed,
       pitch,
       output_format: format,
-      extra: buildExtra(values, seed),
+      extra: buildExtra(model.params, values, model.seed ? seed : '', kinds),
     };
     const done = await run.start(
       script
@@ -262,6 +280,8 @@
             {saved}
             maxSpeakers={model?.maxSpeakers ?? 4}
             note={model?.speakerNote}
+            tags={model?.tags}
+            tagHint={model?.tagHint}
             disabled={run.busy}
           />
         {:else}
@@ -274,13 +294,7 @@
             placeholder="What should be said?"
             bind:this={textarea}
             bind:value={text}></textarea>
-          {#if MODEL_TAGS[modelId]}
-            <div class="flex flex-wrap gap-1">
-              {#each MODEL_TAGS[modelId] as tag (tag)}
-                <button type="button" class="chip" onclick={() => insert(tag)}>{tag}</button>
-              {/each}
-            </div>
-          {/if}
+          <TagChips tags={model?.tags ?? []} hint={model?.tagHint} oninsert={insert} />
         {/if}
         <div class="flex items-center justify-between gap-2">
           <span
@@ -316,7 +330,12 @@
               </p>
             {/if}
             {#if job.voice_profile_id}
-              <VoiceMatch voiceId={job.voice_profile_id} score={job.speaker_similarity} />
+              <VoiceMatch
+                voiceId={job.voice_profile_id}
+                score={job.speaker_similarity}
+                generated={getAudioUrl(job.id)}
+                modelId={job.model_id}
+              />
             {/if}
           {/if}
         </section>
@@ -334,27 +353,17 @@
         {#if model}
           <ModelState {model} />
           <p class="text-meta text-fg-2">{model.help || model.description}</p>
+          {#if shortfall != null}
+            <p class="text-meta text-danger-text">
+              Needs about {model.vramGb} GB of GPU memory; this GPU has {shortfall.toFixed(0)} GB.
+            </p>
+          {/if}
         {/if}
 
         {#if !script}
           <label class="label mb-0" for="voice">Voice</label>
-          <select id="voice" class="select" bind:value={voiceId} disabled={run.busy}>
-            <option value="">Default voice</option>
-            {#if saved.length}
-              <optgroup label="My voices">
-                {#each saved as v (v.id)}
-                  <option value={v.id}>{v.name}</option>
-                {/each}
-              </optgroup>
-            {/if}
-            {#if builtin.length}
-              <optgroup label="Built-in voices">
-                {#each builtin as v (v.id)}
-                  <option value={v.id}>{v.name}</option>
-                {/each}
-              </optgroup>
-            {/if}
-          </select>
+          <VoiceSelect id="voice" bind:value={voiceId} {builtin} {saved} disabled={run.busy} />
+          <VoiceHint voice={voiceId} {builtin} {saved} />
           {#if model?.cloning && !saved.length}
             <p class="text-meta text-fg-2">
               No saved voice for this model yet. <a class="underline" href="/clone">Clone one</a>.
@@ -373,6 +382,8 @@
           <div class="mt-3">
             <ParamFields
               {model}
+              {builtin}
+              {kinds}
               bind:values
               bind:language
               bind:speed

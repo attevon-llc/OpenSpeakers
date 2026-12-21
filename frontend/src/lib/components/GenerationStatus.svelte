@@ -55,6 +55,11 @@
         {/if}
       </span>
       <span class="text-meta text-fg-3 tabular-nums">{run.elapsed.toFixed(0)} s</span>
+      {#if run.streaming}
+        <button type="button" class="btn-sm" aria-pressed={run.paused} onclick={() => run.togglePause()}>
+          {run.paused ? 'Resume' : 'Pause'}
+        </button>
+      {/if}
       <button type="button" class="btn-sm" onclick={cancel}>Cancel</button>
     </div>
     <div class="grid grid-cols-3 gap-1" aria-hidden="true">

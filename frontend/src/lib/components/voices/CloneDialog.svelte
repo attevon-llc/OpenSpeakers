@@ -28,6 +28,8 @@
     if (!modelId && models.length) modelId = models[0].id;
   });
 
+  const maxSeconds = $derived(models.find((m) => m.id === modelId)?.referenceMaxSeconds);
+
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     if (!file) return void (problem = 'Add the reference audio first.');
@@ -48,7 +50,10 @@
 <Modal title="Clone a voice" {onclose}>
   <form class="space-y-3" onsubmit={submit}>
     <AudioInput bind:file />
-    <p class="text-meta text-fg-3">10 to 30 seconds of clean speech from one person works best.</p>
+    <p class="text-meta text-fg-3">
+      Clean speech from one person works best, without music or noise.
+      {#if maxSeconds}This model uses up to {maxSeconds} seconds of it.{/if}
+    </p>
     <label class="label">
       Name
       <input class="input mt-1" bind:value={name} required maxlength="128" />

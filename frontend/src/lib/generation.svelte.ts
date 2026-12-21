@@ -37,6 +37,7 @@ export class Generation {
   part = $state('');
   elapsed = $state(0);
   streaming = $state(false);
+  paused = $state(false);
   #jobId = '';
   #socket: JobProgressSocket | null = null;
   #player: StreamPlayer | null = null;
@@ -106,6 +107,11 @@ export class Generation {
     }
   }
 
+  /** Pauses or resumes audio that is playing as it arrives. */
+  togglePause(): void {
+    if (this.#player) this.paused = this.#player.togglePause();
+  }
+
   async cancel(): Promise<void> {
     const id = this.#jobId;
     if (this.job && isFinished(this.job.status)) return;
@@ -133,5 +139,6 @@ export class Generation {
     this.part = '';
     this.elapsed = 0;
     this.streaming = false;
+    this.paused = false;
   }
 }

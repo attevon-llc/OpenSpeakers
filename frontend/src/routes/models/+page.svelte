@@ -10,6 +10,21 @@
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
 
   const idle = $derived(modelStore.idleSeconds);
+
+  const CAPABILITIES = [
+    ['cloning', 'Cloning'],
+    ['streaming', 'Streaming'],
+    ['dialogue', 'Dialogue'],
+  ] as const;
+  let search = $state('');
+  let wanted = $state<(typeof CAPABILITIES)[number][0][]>([]);
+  const shown = $derived(
+    modelStore.list.filter(
+      (m) =>
+        `${m.name} ${m.description}`.toLowerCase().includes(search.trim().toLowerCase()) &&
+        wanted.every((key) => m[key])
+    )
+  );
 </script>
 
 <PageShell title="Models">
@@ -20,6 +35,25 @@
       : ''}."
   />
 
+  <div class="mb-4 flex flex-wrap items-center gap-4">
+    <input
+      class="input max-w-xs"
+      type="search"
+      aria-label="Search models"
+      placeholder="Search models"
+      bind:value={search}
+    />
+    <fieldset class="flex flex-wrap gap-3">
+      <legend class="sr-only">Show only models with</legend>
+      {#each CAPABILITIES as [key, label] (key)}
+        <label class="flex items-center gap-2 text-body">
+          <input type="checkbox" value={key} bind:group={wanted} />
+          {label}
+        </label>
+      {/each}
+    </fieldset>
+  </div>
+
   {#if modelStore.error}
     <ErrorState message={modelStore.error} onretry={() => modelStore.refresh()} />
   {/if}
@@ -27,9 +61,11 @@
     <Skeleton count={6} />
   {:else if !modelStore.list.length}
     <EmptyState icon="cpu" title="No models registered" />
+  {:else if !shown.length}
+    <EmptyState icon="cpu" title="No model matches the filters" />
   {/if}
 
-  {#each groupByTier(modelStore.list) as group (group.label)}
+  {#each groupByTier(shown) as group (group.label)}
     <section class="mb-6">
       <h2 class="mb-2 text-title font-semibold">{group.label}</h2>
       <div class="card-grid">
@@ -47,6 +83,14 @@
                 .filter(Boolean)
                 .join(' · ')}
             </p>
+            {#if m.hfRepo}
+              <a
+                class="text-meta break-all text-accent-text underline"
+                href="https://huggingface.co/{m.hfRepo}"
+                target="_blank"
+                rel="noopener noreferrer">{m.hfRepo}</a
+              >
+            {/if}
             <div class="mt-auto"><ModelState model={m} /></div>
             <a class="btn-sm" href="/tts?model={m.id}">
               Use in Speech<span class="sr-only">: {m.name}</span>

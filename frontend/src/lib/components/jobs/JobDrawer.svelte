@@ -52,7 +52,12 @@
       {/each}
     </dl>
     {#if job.voice_profile_id}
-      <VoiceMatch voiceId={job.voice_profile_id} score={job.speaker_similarity} />
+      <VoiceMatch
+        voiceId={job.voice_profile_id}
+        score={job.speaker_similarity}
+        generated={job.status === 'complete' ? getAudioUrl(job.id) : undefined}
+        modelId={job.model_id}
+      />
     {/if}
   </div>
 </Modal>

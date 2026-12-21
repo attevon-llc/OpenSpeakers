@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getAudioUrl, type TTSJob } from '#lib/api/tts.js';
-  import { formatDate, formatTime } from '#lib/format.js';
+  import { formatDate, formatTime, matchTier } from '#lib/format.js';
   import JobStatusChip from './JobStatusChip.svelte';
 
   let {
@@ -34,6 +34,11 @@
   <div class="flex flex-wrap items-center gap-1.5 text-meta text-fg-3">
     <JobStatusChip status={job.status} />
     <span>{modelName}</span>
+    {#if job.speaker_similarity != null}
+      <span class="chip {matchTier(job.speaker_similarity).chip}">
+        Match {job.speaker_similarity.toFixed(2)}
+      </span>
+    {/if}
     {#if job.duration_seconds}<span>{formatTime(job.duration_seconds)}</span>{/if}
     <span>{formatDate(job.created_at)}</span>
   </div>

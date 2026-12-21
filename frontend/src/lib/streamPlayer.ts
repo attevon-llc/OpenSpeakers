@@ -38,6 +38,12 @@ export class StreamPlayer {
     this.#last = source;
   }
 
+  togglePause(): boolean {
+    const pause = this.#ctx.state === 'running';
+    void (pause ? this.#ctx.suspend() : this.#ctx.resume());
+    return pause;
+  }
+
   /** No more chunks: play what is left, then release the audio device. */
   finish(): void {
     this.flush();
