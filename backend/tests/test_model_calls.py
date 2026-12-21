@@ -174,9 +174,12 @@ def test_orpheus_engine_fits_under_a_memory_cap(monkeypatch: pytest.MonkeyPatch)
         def __init__(self, **_kwargs) -> None:
             self.model_name, self.dtype = "m", "bfloat16"
             self._setup_engine()
+            self.engine = types.SimpleNamespace(generate=None)
 
     moved: list[str] = []
-    decoder = types.SimpleNamespace(model=types.SimpleNamespace(to=moved.append))
+    decoder = types.SimpleNamespace(
+        model=types.SimpleNamespace(to=moved.append), tokens_decoder=None
+    )
     cuda = types.SimpleNamespace(
         is_available=lambda: True, current_device=lambda: 1, mem_get_info=lambda: (0, 1)
     )

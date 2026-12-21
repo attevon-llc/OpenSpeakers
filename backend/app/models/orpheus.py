@@ -13,6 +13,7 @@ import wave
 
 from app.gpu.inventory import explicit_device
 from app.gpu.memory import memory_fraction
+from app.models._threads import ending_on_error
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
 logger = logging.getLogger(__name__)
@@ -55,6 +56,7 @@ class OrpheusTTSModel(TTSModelBase):
 
     def __init__(self) -> None:
         self._model = None
+        self._stream_errors: list[BaseException] = []
 
     def load(self, device: str = "cuda") -> None:
         logger.info("Loading Orpheus 3B on %s", device)
@@ -81,6 +83,11 @@ class OrpheusTTSModel(TTSModelBase):
         decoder.model.to(decoder.snac_device)
 
         self._model = OrpheusModel(model_name=self.hf_repo)
+        # generate_speech runs the engine and the decoder on threads that never end their
+        # streams on an error, which would leave the job hanging with the GPU lease.
+        engine = self._model.engine
+        engine.generate = ending_on_error(engine.generate, self._stream_errors)
+        decoder.tokens_decoder = ending_on_error(decoder.tokens_decoder, self._stream_errors)
         self._loaded = True
         logger.info("Orpheus 3B loaded (~24GB VRAM with 50%% gpu_memory_utilization)")
 
@@ -136,8 +143,9 @@ class OrpheusTTSModel(TTSModelBase):
 
     def _speak(self, request: GenerateRequest):
         voice = self._voice(request)
+        self._stream_errors.clear()
         # Defaults of OrpheusModel.generate_tokens_sync in orpheus-speech 0.1.0.
-        return self._model.generate_speech(
+        yield from self._model.generate_speech(
             prompt=request.text,
             voice=voice,
             temperature=float(request.extra.get("temperature", 0.6)),
@@ -145,3 +153,5 @@ class OrpheusTTSModel(TTSModelBase):
             repetition_penalty=float(request.extra.get("repetition_penalty", 1.3)),
             max_tokens=int(request.extra.get("max_tokens", 1200)),
         )
+        if self._stream_errors:
+            raise self._stream_errors[0]

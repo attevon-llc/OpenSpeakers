@@ -38,6 +38,7 @@ class CosyVoice2Model(TTSModelBase):
         # profile when no ref_text is available. Keyed by stable id (the
         # voice_id path is effectively the profile id). Cleared on unload().
         self._zero_shot_spk_cache: dict[str, bool] = {}
+        self._llm_errors: list[Exception] = []
 
     _HF_MODEL_ID = "FunAudioLLM/CosyVoice2-0.5B"
 
@@ -74,8 +75,24 @@ class CosyVoice2Model(TTSModelBase):
         from cosyvoice.cli.cosyvoice import CosyVoice2
 
         self._model = CosyVoice2(model_path)
+        self._end_stream_on_llm_error(self._model.model)
         self._loaded = True
         logger.info("CosyVoice 2.0 loaded from %s", model_path)
+
+    def _end_stream_on_llm_error(self, core) -> None:
+        """Upstream runs the LLM on a thread and polls until that sets the end flag, which an
+        error skips: the streaming loop would then spin forever with the GPU lease held."""
+        llm_job = core.llm_job
+
+        def guarded(*args, **kwargs) -> None:
+            try:
+                llm_job(*args, **kwargs)
+            except Exception as exc:
+                self._llm_errors.append(exc)
+                core.llm_end_dict[args[-1]] = True  # the job's uuid comes last
+                raise
+
+        core.llm_job = guarded
 
     def unload(self) -> None:
         self._model = None
@@ -138,9 +155,15 @@ class CosyVoice2Model(TTSModelBase):
 
         if "seed" in request.extra:
             torch.manual_seed(int(request.extra["seed"]))
-        yield from self._infer(
-            request, ref_text, instruct_text, prompt_wav_path, ref_audio, stream=stream
-        )
+        self._llm_errors.clear()
+        try:
+            yield from self._infer(
+                request, ref_text, instruct_text, prompt_wav_path, ref_audio, stream=stream
+            )
+        finally:
+            # Also over whatever upstream made of the tokens the failed thread left.
+            if self._llm_errors:
+                raise self._llm_errors[0]
 
     def _result(self, chunks: list) -> GenerateResult:
         import soundfile as sf
