@@ -1,31 +1,14 @@
-# Orpheus 3B worker — Llama-based TTS with emotion tags
-# Listens on the `tts.orpheus` Celery queue.
-#
-# Build base first:
-#   docker build -t open_speakers-gpu-base:latest \
-#     -f Dockerfile.base-gpu .
-
+# Orpheus 3B on in-process vLLM.
+# Dependencies are locked: scripts/lock-worker-requirements.sh.
 FROM open_speakers-gpu-base:latest
 
+USER root
 WORKDIR /app
 
-# Orpheus TTS — orpheus-speech provides local inference with OrpheusModel
-# (orpheus-tts is just the cloud API client)
-RUN pip install --no-cache-dir orpheus-speech
+COPY requirements-worker-orpheus.lock /tmp/requirements.lock
+RUN pip install --no-cache-dir --no-deps -r /tmp/requirements.lock
 
-# OpenSpeakers backend deps
-RUN pip install --no-cache-dir \
-    "celery>=5.4.0" \
-    "redis>=5.0.0" \
-    "sqlalchemy>=2.0.30" \
-    "alembic>=1.13.0" \
-    "psycopg2-binary>=2.9.9" \
-    "pydantic>=2.6.0" \
-    "pydantic-settings>=2.3.0" \
-    "python-dotenv>=1.0.0" \
-    "fastapi>=0.115.0"
+COPY --chown=appuser:appuser . .
+RUN --mount=type=bind,from=configs,target=/tmp/configs cp -R /tmp/configs /app/configs
 
-# Application code
-COPY . .
-
-RUN mkdir -p /app/audio_output
+USER 1000

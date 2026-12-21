@@ -1,35 +1,20 @@
-# open_speakers backend
-# Multi-stage build: API-only image by default.
-# The worker uses the same image but installs ML deps at runtime via MODEL_INSTALL.
+# API image: no ML stack, the API never loads a model.
+FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
 
-FROM python:3.12-slim AS base
-
-# Non-root user (UID 1000 matches host volume ownership convention)
-RUN groupadd -g 1000 appuser && useradd -u 1000 -g 1000 -m appuser
-
+ENV PYTHONUNBUFFERED=1
 WORKDIR /app
 
-# System deps for psycopg2, soundfile, and ffmpeg
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    gcc \
-    libpq-dev \
-    libsndfile1 \
-    ffmpeg \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends curl ffmpeg libsndfile1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 1000 --user-group appuser
 
-# Install Python deps
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy application code
-COPY . .
+COPY --chown=appuser:appuser . .
+RUN --mount=type=bind,from=configs,target=/tmp/configs cp -R /tmp/configs /app/configs
+RUN mkdir -p /app/audio_output && chown appuser:appuser /app /app/audio_output
 
-# Ensure audio output dir exists and is writable
-RUN mkdir -p /app/audio_output && chown -R appuser:appuser /app/audio_output
-
-USER appuser
-
+USER 1000
 EXPOSE 8080
-
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
