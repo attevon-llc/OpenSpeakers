@@ -64,6 +64,16 @@ def _upload_and_transcribe(
         time.sleep(api.POLL_INTERVAL)
 
 
+def _transcribe(clip: Path) -> str:
+    """Plain transcription: saving the clone as a voice would be refused when it is too short."""
+    body = api.api_post_multipart(
+        "/transcriptions",
+        data={},
+        files={"file": (clip.name, clip.read_bytes(), "audio/wav")},
+    )
+    return body["text"]
+
+
 def make_sources(work: Path, timeout: int) -> dict:
     """Kokoro clips per speaker. A failure here ends the run: nothing can be calibrated."""
     sources = {}
@@ -120,9 +130,7 @@ def make_clone(
         clone.update(source_transcript=transcript, source_transcript_status=status)
         _speak(model_id, text, voice_id, clip, timeout)
         clone["audio"] = clip.name
-        _, clone["transcript"], clone["transcript_status"] = _upload_and_transcribe(
-            model_id, clip, asr_timeout, voices
-        )
+        clone["transcript"] = _transcribe(clip)
     except API_ERRORS as exc:
         clone["error"] = f"{type(exc).__name__}: {exc}"
         print(f"  [ERROR] {model_id}/{speaker}: {clone['error']}")

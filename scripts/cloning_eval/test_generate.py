@@ -28,6 +28,8 @@ def test_a_model_with_a_minimum_clones_a_longer_reference(
     monkeypatch.setattr(generate, "_speak", speak)
     monkeypatch.setattr(generate, "_upload_and_transcribe", upload)
 
+    monkeypatch.setattr(generate, "_transcribe", lambda _clip: "words")
+
     manifest = generate.generate(tmp_path, ["turbo", "dia-1b"], 1, 1)
 
     assert uploaded["turbo"] == pytest.approx(9.2)
@@ -35,3 +37,5 @@ def test_a_model_with_a_minimum_clones_a_longer_reference(
     texts = {c["model"]: c["reference_text"] for c in manifest["clones"]}
     assert texts["turbo"].endswith(generate.EXTRA_REFERENCE_TEXT)
     assert texts["dia-1b"] == generate.SOURCE_TEXTS[0]
+    # The clone itself is transcribed, not saved as a voice (it can be under the minimum).
+    assert all(c["transcript"] == "words" and "error" not in c for c in manifest["clones"])
