@@ -74,7 +74,20 @@ while IFS= read -r image; do
 done <<< "$images"
 
 if [[ "$copy_models" == true ]]; then
-    run rsync -a --info=progress2 --exclude='*.lock' "$store/" "$output/model_store/"
+    # Only what the containers load: the store may hold many other models.
+    paths=()
+    for path in open_speakers fish-speech/s2-pro vibevoice/VibeVoice-Realtime-0.5B vibevoice/VibeVoice-1.5B; do
+        if [[ -e "$store/$path" ]]; then
+            paths+=("$store/./$path")
+        else
+            echo "Not in the model store, left out: $path" >&2
+        fi
+    done
+    [[ ${#paths[@]} -gt 0 ]] || {
+        echo "No models in $store" >&2; exit 1
+    }
+    run rsync -a --relative --info=progress2 --exclude='*.lock' --exclude=optimizer.bin \
+        --exclude=pytorch_model_fsdp.bin --exclude='rng_state_*' "${paths[@]}" "$output/model_store/"
 fi
 # demo/ holds the built-in VibeVoice voice presets.
 run rsync -a --exclude=.git --exclude=__pycache__ --exclude='*.egg-info' "$vibevoice/" "$output/vibevoice-repo/"

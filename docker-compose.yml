@@ -81,6 +81,7 @@ services:
   postgres:
     <<: *service
     container_name: open_speakers-postgres
+    # Stays on 17: a new major needs a dump and restore of the existing volume.
     image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-openspeakers}
@@ -99,7 +100,7 @@ services:
   redis:
     <<: *service
     container_name: open_speakers-redis
-    image: redis:8.2.13-alpine@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3
+    image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
