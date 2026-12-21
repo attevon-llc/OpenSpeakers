@@ -25,6 +25,8 @@
 # best_for         one line on what the model is the right choice for
 # requires         globs under the model store; the model is listed only when all are present
 # voice_design     invents a voice from a written description
+# supports_conversion  says an uploaded recording in a saved voice
+# supports_editing     re-speaks a marked part of an uploaded recording
 # standby          stays loaded, is never evicted and never waits for the GPU lease
 # exit_on_unload   unloading does not return the VRAM, so the worker process exits instead
 
@@ -260,6 +262,7 @@ models:
 
   f5-tts:
     enabled: true
+    supports_editing: true
     best_for: "Fast, close voice clones in English and Chinese"
     class: app.models.f5_tts.F5TTSModel
     hf_repo: SWivid/F5-TTS
@@ -287,6 +290,7 @@ models:
 
   chatterbox:
     enabled: true
+    supports_conversion: true
     best_for: "Close English clones with emotion control"
     class: app.models.chatterbox.ChatterboxModel
     hf_repo: ResembleAI/chatterbox
@@ -349,6 +353,7 @@ models:
 
   cosyvoice-2:
     enabled: true
+    supports_conversion: true
     best_for: "Cloning with a spoken style instruction"
     class: app.models.cosyvoice.CosyVoice2Model
     hf_repo: FunAudioLLM/CosyVoice2-0.5B

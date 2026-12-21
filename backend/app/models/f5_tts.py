@@ -13,10 +13,24 @@ import wave
 from pathlib import Path
 
 from app.core.config import settings
-from app.models._ref_audio import prepare_reference_to_file
+from app.models._ref_audio import check_length, prepare_reference_to_file
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
 logger = logging.getLogger(__name__)
+
+
+def edit_plan(
+    total: int, spans: list[tuple[float, float]], durations: list[float], rate: float
+) -> list[tuple]:
+    """Mel frames of an edited recording: ("keep", from, to) of the original, ("new", count)."""
+    plan: list[tuple] = []
+    done = 0
+    for (start, end), seconds in zip(spans, durations, strict=True):
+        plan.append(("keep", done, min(round(start * rate), total)))
+        plan.append(("new", max(1, round(seconds * rate))))
+        done = min(round(end * rate), total)
+    plan.append(("keep", done, total))
+    return plan
 
 
 class F5TTSModel(TTSModelBase):
@@ -149,6 +163,65 @@ class F5TTSModel(TTSModelBase):
             duration_seconds=duration,
             format="wav",
         )
+
+    def edit(
+        self,
+        source: str,
+        request: GenerateRequest,
+        spans: list[tuple[float, float]],
+        durations: list[float],
+    ) -> GenerateResult:
+        """The library's speech editing, as in its speech_edit.py: the model fills masked frames.
+        https://github.com/SWivid/F5-TTS/blob/1.2.0/src/f5_tts/infer/speech_edit.py
+        """
+        if not self._loaded or self._model is None:
+            raise RuntimeError("F5-TTS is not loaded")
+
+        import soundfile as sf
+        import torch
+        from f5_tts.model.utils import convert_char_to_pinyin
+
+        engine = self._model
+        model = engine.ema_model
+        rate = engine.target_sample_rate
+        path = prepare_reference_to_file(source, rate, trim_silence=False, normalize_loudness=False)
+        check_length(str(path))
+        audio = torch.from_numpy(sf.read(path, dtype="float32")[0]).unsqueeze(0)
+        target_rms = float(request.extra.get("target_rms", 0.1))
+        rms = float(torch.sqrt(torch.mean(torch.square(audio))))
+        if 0 < rms < target_rms:
+            audio = audio * target_rms / rms
+
+        with torch.inference_mode():
+            mel = model.mel_spec(audio.to(engine.device)).permute(0, 2, 1)
+            frames, mask = [], []
+            per_second = rate / model.mel_spec.hop_length
+            for part in edit_plan(mel.shape[1], spans, durations, per_second):
+                kept = part[0] == "keep"
+                piece = (
+                    mel[:, part[1] : part[2]] if kept else mel.new_zeros(1, part[1], mel.shape[2])
+                )
+                frames.append(piece)
+                mask.append(torch.full((1, piece.shape[1]), kept, device=engine.device))
+            cond = torch.cat(frames, dim=1)
+            generated, _ = model.sample(
+                cond=cond,
+                text=convert_char_to_pinyin([request.text]),
+                duration=cond.shape[1],
+                steps=int(request.extra.get("nfe_step", 32)),
+                cfg_strength=float(request.extra.get("cfg_strength", 2.0)),
+                sway_sampling_coef=float(request.extra.get("sway_sampling_coef", -1.0)),
+                seed=request.extra.get("seed"),
+                edit_mask=torch.cat(mask, dim=-1),
+            )
+            wave_out = engine.vocoder.decode(generated.float().permute(0, 2, 1)).cpu()
+        if 0 < rms < target_rms:
+            wave_out = wave_out * rms / target_rms
+
+        samples = wave_out.squeeze(0).numpy()
+        buf = io.BytesIO()
+        sf.write(buf, samples, rate, format="WAV")
+        return GenerateResult(buf.getvalue(), rate, len(samples) / rate, "wav")
 
     def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002  # base class signature
         """F5-TTS uses direct reference audio — no separate embedding step needed."""

@@ -112,6 +112,20 @@ class TTSModelBase(ABC):
         """
         raise NotImplementedError(f"{self.model_id} does not support streaming generation")
 
+    def convert(self, source: str, target: str, request: GenerateRequest) -> GenerateResult:
+        """Say the recording ``source`` in the voice of the clip ``target``."""
+        raise NotImplementedError(f"{self.model_id} does not support voice conversion")
+
+    def edit(
+        self,
+        source: str,
+        request: GenerateRequest,
+        spans: list[tuple[float, float]],
+        durations: list[float],
+    ) -> GenerateResult:
+        """Re-speak ``spans`` (seconds) of ``source`` so that it says ``request.text``."""
+        raise NotImplementedError(f"{self.model_id} does not support speech editing")
+
     def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002  # base class signature
         """Create a voice profile from reference audio.
 

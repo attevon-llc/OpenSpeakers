@@ -10,7 +10,7 @@ import io
 import logging
 from pathlib import Path
 
-from app.models._ref_audio import prepare_reference_to_file
+from app.models._ref_audio import check_length, prepare_reference_to_file
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
 logger = logging.getLogger(__name__)
@@ -98,7 +98,6 @@ class CosyVoice2Model(TTSModelBase):
             raise RuntimeError("CosyVoice 2.0 is not loaded")
 
         import torch
-        import torchaudio
 
         ref_audio = None
         if request.voice_id and Path(request.voice_id).exists():
@@ -134,22 +133,29 @@ class CosyVoice2Model(TTSModelBase):
             for chunk in self._infer(request, ref_text, instruct_text, prompt_wav_path, ref_audio)
         ]
 
-        audio = torch.cat(all_audio, dim=-1)
+        return self._result(all_audio)
+
+    def _result(self, chunks: list) -> GenerateResult:
+        import torch
+        import torchaudio
+
+        audio = torch.cat(chunks, dim=-1)
         # CosyVoice 2.0 emits at 24 kHz — read the model's own property rather
         # than hardcoding 22050 (was a ~9% pitch-shift bug).
         sr = int(self._model.sample_rate)
-        duration = audio.shape[-1] / sr
-
         buf = io.BytesIO()
         torchaudio.save(buf, audio.cpu(), sr, format="wav")
-        buf.seek(0)
+        return GenerateResult(buf.getvalue(), sr, audio.shape[-1] / sr, "wav")
 
-        return GenerateResult(
-            audio_bytes=buf.getvalue(),
-            sample_rate=sr,
-            duration_seconds=duration,
-            format="wav",
-        )
+    def convert(self, source: str, target: str, request: GenerateRequest) -> GenerateResult:
+        """Upstream's inference_vc: the recording's words and timing, the target's voice."""
+        if not self._loaded or self._model is None:
+            raise RuntimeError("CosyVoice 2.0 is not loaded")
+        source = str(prepare_reference_to_file(source, 24000, trim_silence=False))
+        check_length(source)  # the speech tokenizer stops at 30 s
+        target = str(prepare_reference_to_file(target, 24000, max_seconds=30))
+        chunks = self._model.inference_vc(source, target, stream=False, speed=request.speed)
+        return self._result([chunk["tts_speech"] for chunk in chunks])
 
     def _infer(
         self,

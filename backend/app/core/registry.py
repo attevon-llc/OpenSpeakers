@@ -62,6 +62,8 @@ class ModelSpec:
     requires: list[str] = field(default_factory=list)  # globs under MODEL_STORE_ROOT
     best_for: str = ""
     voice_design: bool = False  # speaks in a voice invented from a written description
+    supports_conversion: bool = False  # says a recording in another voice
+    supports_editing: bool = False  # re-speaks part of a recording
 
     def load_class(self) -> type:
         module, _, name = self.class_path.rpartition(".")
@@ -141,6 +143,8 @@ def capabilities(spec: ModelSpec) -> list[str]:
         "streaming": spec.supports_streaming,
         "multi_speaker": spec.native_speakers > 1,
         "voice_design": spec.voice_design,
+        "voice_conversion": spec.supports_conversion,
+        "speech_editing": spec.supports_editing,
     }
     return [name for name, on in flags.items() if on]
 

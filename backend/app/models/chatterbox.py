@@ -10,6 +10,7 @@ import io
 import logging
 from pathlib import Path
 
+from app.models._ref_audio import ReferenceAudioError, check_length, prepare_reference_to_file
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
 logger = logging.getLogger(__name__)
@@ -85,14 +86,25 @@ class ChatterboxModel(TTSModelBase):
 
         return self._result(wav)
 
+    def convert(self, source: str, target: str, request: GenerateRequest) -> GenerateResult:
+        """Upstream's ChatterboxVC on the already loaded decoder."""
+        del request  # upstream's conversion has no settings
+        if not self._loaded or self._model is None:
+            raise RuntimeError("Chatterbox is not loaded")
+        from chatterbox.vc import ChatterboxVC
+
+        source = str(prepare_reference_to_file(source, 24000, trim_silence=False))
+        check_length(source)
+        target = str(prepare_reference_to_file(target, 24000, max_seconds=30))
+        converter = ChatterboxVC(self._model.s3gen, self._device)
+        return self._result(converter.generate(source, target_voice_path=target))
+
     def _reference(self, request: GenerateRequest, min_seconds: float = 1.0) -> Path | None:
         """The cleaned reference clip, or None for the model's own voice.
 
         Mono, 24 kHz, silence-trimmed, RMS-normalized, at most 30 s. Upstream's example uses
         10 s; a longer clip gives the speaker encoder more material.
         """
-        from app.models._ref_audio import ReferenceAudioError, prepare_reference_to_file
-
         if not request.voice_id:
             return None
         if not Path(request.voice_id).exists():

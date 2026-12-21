@@ -156,6 +156,18 @@ def _plan(db, job: TTSJob, model) -> list[synthesis.Call]:
     return calls
 
 
+def _audio_task(db, job: TTSJob, model) -> tuple[bytes, float, str]:
+    """A job made from a recording (voice conversion or speech editing)."""
+    params = job.parameters or {}
+    request = _build_request(db, job)
+    if params["task"] == "convert":
+        result = model.convert(params["source"], request.voice_id, request)
+    else:
+        start, end = params["span"]
+        result = model.edit(params["source"], request, [(start, end)], [params["duration"]])
+    return result.audio_bytes, result.duration_seconds, result.format
+
+
 def _save_audio(job_id: str, audio: bytes, audio_format: str, output_format: str) -> Path:
     """Write the audio, transcoding when another format was asked for."""
     output_dir = Path(settings.AUDIO_OUTPUT_DIR)
@@ -249,7 +261,6 @@ def generate_tts(self: TTSTask, job_id: str) -> dict:
             if job.status == JobStatus.CANCELLED:
                 return _cancelled(job_id)
             _progress(job_id, "model_loading", 100, f"{model_id} loaded, starting synthesis…")
-            calls = _plan(db, job, model)
             _progress(job_id, "generating", 0, f"Generating {len(job.text)} characters…")
 
             def part_done(done: int, total: int) -> None:
@@ -263,9 +274,15 @@ def generate_tts(self: TTSTask, job_id: str) -> dict:
 
             # Returning here keeps the model loaded: a cancel is not a model failure.
             try:
-                audio_bytes, duration_seconds, audio_format = synthesis.run(
-                    model, calls, publish=lambda event: _pub(job_id, event), part_done=part_done
-                )
+                if params.get("task"):
+                    audio_bytes, duration_seconds, audio_format = _audio_task(db, job, model)
+                else:
+                    audio_bytes, duration_seconds, audio_format = synthesis.run(
+                        model,
+                        _plan(db, job, model),
+                        publish=lambda event: _pub(job_id, event),
+                        part_done=part_done,
+                    )
             except synthesis.Cancelled:
                 return _cancelled(job_id)
 

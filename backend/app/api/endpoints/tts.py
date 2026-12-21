@@ -7,7 +7,7 @@ import uuid
 import zipfile
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -28,6 +28,7 @@ from app.schemas.tts import (
     JobResponse,
     ScriptRequest,
 )
+from app.services.audio_jobs import create_audio_job
 from app.services.events import publish_progress
 from app.services.jobs import delete_finished_jobs, move_job
 from app.services.speech import new_job, resolve_voice, script_job, submit
@@ -79,6 +80,50 @@ def create_script_job(request: ScriptRequest, db: Session = Depends(get_db)) -> 
     )
     submit(db, [job])
     return GenerateResponse(job_id=job.id, status=JobStatus.PENDING)
+
+
+@router.post("/convert", response_model=GenerateResponse, status_code=202)
+def convert_voice(
+    file: UploadFile = File(..., description="Recording to convert, at most 30 s"),
+    model_id: str = Form(..., description="A model with the voice_conversion capability"),
+    voice_id: str = Form(..., max_length=128, description="Saved voice id or name"),
+    speed: float = Form(1.0, ge=0.5, le=2.0),
+    db: Session = Depends(get_db),
+) -> GenerateResponse:
+    """Say an uploaded recording in a saved voice."""
+    spec = _spec_or_404(model_id)
+    if not spec.supports_conversion:
+        raise HTTPException(400, detail=f"Model {spec.id} cannot convert voices")
+    voice = resolve_voice(db, spec, voice_id)
+    if voice[1] is None:
+        raise HTTPException(404, detail="Voice profile not found")
+    text = f"Voice conversion of {Path(file.filename or 'a recording').name}"
+    parameters = {"task": "convert", "speed": speed}
+    job_id = create_audio_job(db, spec, file, text, voice, parameters)
+    return GenerateResponse(job_id=job_id, status=JobStatus.PENDING)
+
+
+@router.post("/edit", response_model=GenerateResponse, status_code=202)
+def edit_speech(
+    file: UploadFile = File(..., description="Recording to edit, at most 30 s"),
+    model_id: str = Form(..., description="A model with the speech_editing capability"),
+    text: str = Form(..., min_length=1, max_length=1000, description="The whole edited transcript"),
+    start: float = Form(..., ge=0, description="Start of the replaced part, seconds"),
+    end: float = Form(..., gt=0, description="End of the replaced part, seconds"),
+    duration: float | None = Form(
+        None, gt=0, le=30, description="Seconds for the new words; default: as long as before"
+    ),
+    db: Session = Depends(get_db),
+) -> GenerateResponse:
+    """Replace some words of a recording, in the same voice."""
+    spec = _spec_or_404(model_id)
+    if not spec.supports_editing:
+        raise HTTPException(400, detail=f"Model {spec.id} cannot edit speech")
+    if end <= start:
+        raise HTTPException(400, detail="end must be after start")
+    parameters = {"task": "edit", "span": [start, end], "duration": duration or end - start}
+    job_id = create_audio_job(db, spec, file, text, (None, None), parameters)
+    return GenerateResponse(job_id=job_id, status=JobStatus.PENDING)
 
 
 @router.get("/jobs/{job_id}", response_model=JobResponse)
