@@ -11,6 +11,7 @@ import io
 import logging
 import wave
 
+from app.gpu.inventory import explicit_device
 from app.gpu.memory import memory_fraction
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
@@ -31,6 +32,9 @@ ORPHEUS_EMOTION_TAGS = [
 ]
 DEFAULT_VOICE = "zoe"
 SAMPLE_RATE = 24000
+
+
+MAX_MODEL_LEN = 8192  # prompt plus max_tokens of audio codes
 
 
 class OrpheusTTSModel(TTSModelBase):
@@ -54,7 +58,7 @@ class OrpheusTTSModel(TTSModelBase):
 
     def load(self, device: str = "cuda") -> None:
         logger.info("Loading Orpheus 3B on %s", device)
-        from orpheus_tts import OrpheusModel
+        from orpheus_tts import OrpheusModel, decoder
         from orpheus_tts.engine_class import OrpheusModel as _OModel
         from vllm import AsyncEngineArgs, AsyncLLMEngine
 
@@ -65,11 +69,16 @@ class OrpheusTTSModel(TTSModelBase):
             engine_args = AsyncEngineArgs(
                 model=self_inner.model_name,
                 dtype=self_inner.dtype,
+                # The model's own 131k window needs ~14 GiB of KV cache; speech uses a fraction.
+                max_model_len=MAX_MODEL_LEN,
                 gpu_memory_utilization=memory_fraction() or 0.5,
             )
             return AsyncLLMEngine.from_engine_args(engine_args)
 
         _OModel._setup_engine = _patched_setup_engine
+        # The audio decoder runs on a thread of the library's own, where "cuda" is card 0.
+        decoder.snac_device = explicit_device("cuda")
+        decoder.model.to(decoder.snac_device)
 
         self._model = OrpheusModel(model_name=self.hf_repo)
         self._loaded = True

@@ -165,6 +165,38 @@ def test_orpheus_speaks_tara_with_the_chosen_limits() -> None:
     assert seen["top_p"] == 0.8
 
 
+def test_orpheus_engine_fits_under_a_memory_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.models.orpheus import MAX_MODEL_LEN, OrpheusTTSModel
+
+    seen: dict = {}
+
+    class Engine:
+        def __init__(self, **_kwargs) -> None:
+            self.model_name, self.dtype = "m", "bfloat16"
+            self._setup_engine()
+
+    moved: list[str] = []
+    decoder = types.SimpleNamespace(model=types.SimpleNamespace(to=moved.append))
+    cuda = types.SimpleNamespace(
+        is_available=lambda: True, current_device=lambda: 1, mem_get_info=lambda: (0, 1)
+    )
+    _module(monkeypatch, "torch", cuda=cuda)
+    _module(monkeypatch, "orpheus_tts", OrpheusModel=Engine, decoder=decoder)
+    _module(monkeypatch, "orpheus_tts.engine_class", OrpheusModel=Engine)
+    _module(
+        monkeypatch,
+        "vllm",
+        AsyncEngineArgs=lambda **kwargs: seen.update(kwargs),
+        AsyncLLMEngine=types.SimpleNamespace(from_engine_args=lambda _args: None),
+    )
+
+    OrpheusTTSModel().load()
+
+    assert seen["max_model_len"] == MAX_MODEL_LEN == 8192
+    # The decoder thread must be told the card by number: "cuda" there means card 0.
+    assert moved == [decoder.snac_device] == ["cuda:1"]
+
+
 @pytest.mark.parametrize(
     ("voice", "extra", "lang_code", "spoken"),
     [
