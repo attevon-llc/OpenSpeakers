@@ -27,8 +27,7 @@ Builds and paths
 - `backend/Dockerfile.worker:8` is `FROM vibevoice-timestamps:latest`, a local image that nothing in
   this repo builds and that is not on the dev server. `worker` and `worker-kokoro` (the default model)
   cannot be built.
-- Weights moved from `/mnt/nas/models` to `/mnt/nas/ai/models/speech/` (same subpaths; see
-  `/mnt/nas/ai/models/README.md`). The old paths are gone, but `docker-compose.yml:244,281,317` and
+- The host's weights folder moved (same subpaths). The old paths are gone, but `docker-compose.yml:244,281,317` and
   `docker-compose.override.yml` still mount them. The HF cache defaults to an empty `./model_cache`.
 - The override mounts a host-specific VibeVoice checkout by default (`VIBEVOICE_REPO_PATH`).
 - `open_speakers-gpu-base` must be built by hand first; base compose has no `build:` for most workers.
@@ -208,7 +207,7 @@ Owns: `docker-compose*.yml`, `backend/Dockerfile*`, `backend/.dockerignore`,
 7. Prod, offline and install scripts follow the same names; remove whichever script duplicates another.
 
 Checks: `docker compose config -q` for each file combination (the Open WebUI overlay with a dummy
-network name), shellcheck, hadolint, and `rg -n "mnt/nas/models"` finds nothing in owned files.
+network name), shellcheck, hadolint, and `rg -n "<old store path>"` finds nothing in owned files.
 
 ### Lane C: UI, modelled on the Cropwright v0.8.0 library gallery
 
@@ -311,8 +310,8 @@ reject, do not force.
 
 1. `.venv/bin/pre-commit run --all-files`; `npm ci && npm run check && npm run build && npm test`.
 2. Build base, then all images; Trivy HIGH/CRITICAL on each.
-3. `nvidia-smi`; go on only if GPU 0 is free. Never touch GPUs 1 and 2; check `relay inbox`.
-4. `GPU_DEVICE_ID=0`, `MODEL_STORE_DIR=/mnt/nas/ai/models/speech` in the local env (owner or
+3. `nvidia-smi`; go on only if GPU 0 is free. Use no other GPU.
+4. `GPU_DEVICE_ID=0`, `MODEL_STORE_DIR=<model store>` in the local env (owner or
    coordinator sets it; no lane reads `.env`). `docker compose up -d`; all healthchecks green.
 5. Test upgrade of an existing database and an empty one; `docker compose exec backend pytest tests/ -v`.
 6. `scripts/test_all_models.py`, one model at a time: all 11 ids, then a swap A, B, A. Record VRAM,
@@ -485,5 +484,5 @@ Ordered work list (each with a unit test; paths under `backend/app/` or `fronten
 6. Newer and unused models (sections 8 and 9).
 7. README, CLAUDE.md, CHANGELOG, `docs/MODELS.md`.
 
-Later, not now: move speech-to-text to the OpenTranscribe project's Rust engine for speed, once this
+Later, not now: move speech-to-text to a Rust engine for speed, once this
 backend works over the network.

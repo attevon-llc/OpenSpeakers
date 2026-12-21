@@ -1,23 +1,23 @@
-# Models on the dev server: where they are, what they do, what they are for
+# Models: where they go, what they do, what is verified
 
-> Written 2026-12-20. Market context and the app comparison are in `docs/MARKET_RESEARCH.md`. This file is the inventory of what is actually on disk (weights, code, licences, verification) so work on OpenSpeakers can resume without re-researching.
-> Nothing here was listened to or benchmarked yet. Capability notes come from each model's own card or README; "not yet measured" means exactly that.
+> Inventory written 2026-12-20, verification updated 2026-12-21. Market context and the app comparison are in `docs/MARKET_RESEARCH.md`. This file is the inventory of what is actually on disk (weights, code, licences, verification) so work on OpenSpeakers can resume without re-researching.
+> Nothing here was judged by ear. Section 7 says what was run through the app; capability notes for unregistered models come from their cards. Capability notes come from each model's own card or README; "not yet measured" means exactly that.
 
 ## 1. Where things live
 
-| What | Path | Notes |
+All weights are under one store folder, set by `MODEL_STORE_DIR` (default `./model_store`) and mounted read-only at `/models`. The Settings page shows it. Paths below are relative to the store.
+
+| What | Path under `$MODEL_STORE_DIR` | Notes |
 | --- | --- | --- |
-| VibeVoice weights (all variants) | `/mnt/nas/models/vibevoice/` | `MANIFEST.md` there covers the first four folders (2026-03-15) |
-| Models the app loads today | `/mnt/nas/models/open_speakers/huggingface/hub/` | HF cache layout: Kokoro, Qwen3-TTS 1.7B Base and CustomVoice, Orpheus 3B, Chatterbox, F5-TTS, CosyVoice2, Parler, Dia, VibeVoice-Realtime, helper models |
-| Fish Speech | `/mnt/nas/models/fish-speech/` | `s2-pro`, `fish-speech-1.5` |
-| Candidate models for comparison | `/mnt/nas/models/tts-candidates/` | Plain folders (`hf download --local-dir`), added 2026-12-20 |
-| VibeVoice code, our fork | `/mnt/nvm/repos/VibeVoice` | Mounted into the workers (`docker-compose.override.yml`) |
-| VibeVoice code, community fork | `/mnt/nvm/repos/VibeVoice-community` | Clone of `vibevoice-community/VibeVoice` (the original TTS code, preserved) |
-| Reference code for candidates and competitors | `/mnt/nvm/repos/tts-reference/` | Full-history clones (so a later takedown does not lose them). Models: VoxCPM, Zonos, index-tts, Qwen3-TTS, MOSS-TTS, fish-speech. Competing apps: voicebox, TTS-WebUI, alltalk_tts, speaches, Kokoro-FastAPI. Microsoft's current `VibeVoice` repo |
+| Hugging Face cache | `open_speakers/huggingface/hub/` | Most of the app's models and helper models |
+| Fish Speech | `fish-speech/s2-pro` | |
+| VibeVoice weights | `vibevoice/` | Plain folders |
+| Optional and candidate models | `tts-candidates/` | Plain folders (`hf download --local-dir`) |
+| Dia's audio codec | `open_speakers/dac/` | |
 
-The compose files mount `/mnt/nas/models` at `/models` in the workers. Nothing in this table is inside the git repo.
+`scripts/download-models.sh` fills the store for every registered model and clones the VibeVoice code (community fork) into `VIBEVOICE_REPO_PATH`. Candidate models that are not registered are fetched by hand: `hf download <repo-id> --local-dir "$MODEL_STORE_DIR/tts-candidates/<name>"`. Gated repos need an `HF_TOKEN` in the environment.
 
-To fetch any of them again: `hf download <repo-id> --local-dir /mnt/nas/models/tts-candidates/<name>` (the `hf` CLI is installed for the user). Gated or licence-click-through repos need an `HF_TOKEN` in the environment.
+The inventory and hash check below describe the maintainer's store on 2026-12-20; your store holds what you downloaded. `<repos>` stands for a folder of local source clones outside this repository.
 
 ## 2. VibeVoice
 
@@ -25,13 +25,13 @@ To fetch any of them again: `hf download <repo-id> --local-dir /mnt/nas/models/t
 
 Microsoft's README (entry dated 2025-09-05) says they found the tool used "in ways inconsistent with the stated intent" and "removed the VibeVoice-TTS code from this repository". Its model table now marks the TTS-1.5B demo "Disabled". The 1.5B weights stayed on HuggingFace with a research-only statement. The 7B ("Large") repo was taken down; community mirrors kept it, uploaded the day of the takedown (`vibevoice/VibeVoice-7B`, dated 2025-09-05). The community code fork began on 2025-08-25, the release day, so it holds the original code.
 
-Microsoft's own repo does not: a full clone (`/mnt/nvm/repos/tts-reference/VibeVoice`, 161 commits) starts at the 2025-09-05 "statement" commit, so the removed TTS code is not recoverable from its history. The community fork (`/mnt/nvm/repos/VibeVoice-community`, 129 commits, full history) and the weights mirrors are the only preserved originals found. Keep both local copies; they are on one disk each, with no second backup.
+Microsoft's own repo does not: a full clone (`<repos>/tts-reference/VibeVoice`, 161 commits) starts at the 2025-09-05 "statement" commit, so the removed TTS code is not recoverable from its history. The community fork (`<repos>/VibeVoice-community`, 129 commits, full history) and the weights mirrors are the only preserved originals found. Keep both local copies; they are on one disk each, with no second backup.
 
 Voice cloning is in the weights, not in the removed code. A reference clip goes through the acoustic tokenizer and conditions generation. Both the 1.5B and the 7B clone from a clip.
 
 The 1.5B model card lists safeguards in Microsoft's own pipeline: an audible "This segment was generated by AI" disclaimer, an imperceptible watermark, and hashed request logging. A text search finds no disclaimer, watermark or request-logging code in the original release either (commit `6065c52`, 2025-09-02, the last Microsoft-authored commit before the community backup), nor in the community fork today. Where Microsoft applied them (their hosted demo, a separate service, or only the card's wording) cannot be told from the released code, so output from the released code carries none of them. If this app ever serves other people, add our own disclosure or watermark.
 
-**Original vs community code, diffed 2026-12-20** (`git diff 6065c52 HEAD` in `/mnt/nvm/repos/VibeVoice-community`): the model and the sampling path are the same. Nothing that affects voice accuracy was removed from or added to the TTS path. Differences:
+**Original vs community code, diffed 2026-12-20** (`git diff 6065c52 HEAD` in `<repos>/VibeVoice-community`): the model and the sampling path are the same. Nothing that affects voice accuracy was removed from or added to the TTS path. Differences:
 
 - `is_prefill` made configurable, an optional progress-bar class and optional speech tensors in `generate()` (these make LoRA inference and generation without a voice prompt work).
 - The processor accepts a dict with `array` or `audio` as the reference audio.
@@ -44,7 +44,7 @@ What sets output quality in the code: `cfg_scale` (how closely generation follow
 
 ### 2.2 What Microsoft did and did not prevent
 
-Technically nothing: the weights and the community code are on local disk and run offline (`/mnt/nvm/repos/VibeVoice` already runs 1.5B cloning). Microsoft withdrew distribution (deleted the TTS code from its repo, disabled the demo, took the 7B repo down) and left wording: the 1.5B card says the model is for research and development, and "we do not recommend using VibeVoice in commercial or real-world applications without further testing and development". The repo's licence file says MIT, which sits uneasily with that wording; this was not resolved and is not legal advice. For anything commercial, prefer the Apache-2.0 models in section 3.
+Technically nothing: the weights and the community code are on local disk and run offline (`<repos>/VibeVoice` already runs 1.5B cloning). Microsoft withdrew distribution (deleted the TTS code from its repo, disabled the demo, took the 7B repo down) and left wording: the 1.5B card says the model is for research and development, and "we do not recommend using VibeVoice in commercial or real-world applications without further testing and development". The repo's licence file says MIT, which sits uneasily with that wording; this was not resolved and is not legal advice. For anything commercial, prefer the Apache-2.0 models in section 3.
 
 The stated concern is fake audio of real people. If this app serves other users, plan for per-voice consent records, an audible or hidden marker on output, and a usage log. Microsoft's released code had none of them.
 
@@ -52,11 +52,11 @@ The stated concern is fake audio of real people. If this app serves other users,
 
 Summarised from papers, competitor tables, blogs and GitHub issues in `docs/MARKET_RESEARCH.md` section 9.8, with evidence quality marked there. Short version: strong for long multi-speaker audio (the authors' report and a competitor's table both put the 7B level with or ahead of Gemini 2.5 and ElevenLabs); on short-clip cloning Chatterbox and F5-TTS are rated at least as well; known problems are random background music, English and Chinese only, no overlapping speech. No Reddit or leaderboard data was found.
 
-Our own measurement, ECAPA-TDNN cosine similarity against a clean 5.3 s human reference with a 12 s generation, end to end through Celery (v0.2.0 baseline, noise about ±0.05; above 0.5 is the usual same-speaker threshold): F5-TTS 0.80, Chatterbox 0.75, CosyVoice 2 0.70, **VibeVoice 1.5B 0.70**, Qwen3-TTS 0.62, Fish S2 0.51, Dia 0.43. One reference clip and one text; no 7B or new-model scores yet. Re-run with `scripts/cloning_eval/run.sh`, which clones four Kokoro voices per model and takes its pass threshold from the other-speaker scores (synthetic references, so not comparable with the numbers above).
+Our own measurement, ECAPA-TDNN cosine similarity against a clean 5.3 s human reference with a 12 s generation, end to end through Celery (v0.2.0 baseline, noise about ±0.05; above 0.5 is the usual same-speaker threshold): F5-TTS 0.80, Chatterbox 0.75, CosyVoice 2 0.70, **VibeVoice 1.5B 0.70**, Qwen3-TTS 0.62, Fish S2 0.51, Dia 0.43. One reference clip and one text. Current per-model results, including the 7B, are in section 7. Re-run with `scripts/cloning_eval/run.sh`, which clones four Kokoro voices per model and takes its pass threshold from the other-speaker scores (synthetic references, so not comparable with the numbers above).
 
 ### 2.4 What is on disk
 
-| Folder in `/mnt/nas/models/vibevoice/` | Repo it matches | Size | Role | Licence note |
+| Folder in `$MODEL_STORE_DIR/vibevoice/` | Repo it matches | Size | Role | Licence note |
 | --- | --- | --- | --- | --- |
 | `VibeVoice-1.5B` | `microsoft/VibeVoice-1.5B` (also identical to `vibevoice/VibeVoice-1.5B`) | 5.1 GB | Long-form multi-speaker TTS and cloning, up to 4 speakers, about 90 minutes, 64K context | MIT file; the card limits use to research |
 | `VibeVoice-Large` | `vibevoice/VibeVoice-7B` (community mirror of the removed 7B) | 18 GB | Same, larger; benchmarks higher in a paper found in search; 32K context, about 45 minutes | Same as above |
@@ -66,9 +66,9 @@ Our own measurement, ECAPA-TDNN cosine similarity against a clean 5.3 s human re
 | `VibeVoice-ASR` | `microsoft/VibeVoice-ASR` | 17 GB | Speech recognition with speakers, timestamps, hotwords, 60-minute audio | Active, supported |
 | `VibeVoice-ASR-Streaming-7B` | `microsoft/VibeVoice-ASR-Streaming-7B` | 17 GB | Streaming variant of the ASR | Active, supported |
 
-`configs/models.yaml` currently registers only the 0.5B and the 1.5B. There is no 7B entry or class yet.
+`configs/models.yaml` registers the 0.5B, the 1.5B and the 7B (`vibevoice-7b`, listed once `vibevoice/VibeVoice-Large` is in the store).
 
-## 3. Candidate models in `/mnt/nas/models/tts-candidates/`
+## 3. Candidate models in `$MODEL_STORE_DIR/tts-candidates/`
 
 Licences are what the model card or licence file says; "other" means read the file before commercial use.
 
@@ -92,7 +92,7 @@ Not downloaded and why: Fish S2-Pro is already local (research licence; commerci
 
 ## 4. Quick comparison, by what each is for
 
-Columns marked "listen test" are open: no audio quality or speaker-similarity numbers exist for the new models yet.
+No audio quality or speaker-similarity numbers exist for the unregistered candidates.
 
 | Need | First choices on disk | Why |
 | --- | --- | --- |
@@ -104,8 +104,6 @@ Columns marked "listen test" are open: no audio quality or speaker-similarity nu
 | Highest quality regardless of licence | Fish S2-Pro, IndexTTS-2, Voxtral | Non-commercial or restricted; for comparison only |
 | Many languages | VoxCPM2 (30), MOSS-TTSD (20), XTTS-v2 (17) | By the numbers in each card |
 | Speech recognition and diarisation | VibeVoice-ASR and ASR-Streaming-7B | 60-minute audio with speaker labels |
-
-Running the existing evaluation (`scripts/test_all_models.py` and the ECAPA speaker-similarity baseline in the project memory, `cloning_scores_v020`) on the new models would fill the "listen test" gap. The first four to run: VibeVoice-7B, VoxCPM2, Zonos, MOSS-TTSD.
 
 ## 5. Licence rules to keep in mind
 
@@ -148,14 +146,52 @@ Not in this table: the models in the app's HF cache and `fish-speech/`, which pr
 
 Every folder has its model card (`README.md`) and config next to the weights. Pin the revision above when re-downloading (`hf download <repo> --revision <sha>`) so a later upstream change cannot slip in.
 
-## 7. Open items
+## 7. Verification through the app
 
-Nothing below has been done as of 2026-12-20.
+Runs of 2026-12-20 and 2026-12-21 on RTX-class hardware through the API and the Celery workers. Later commits were not re-run against these.
 
-1. Register the 7B (`VibeVoice-Large`, or the `-hf` conversion) in `configs/models.yaml` with a model class and queue, following "Adding a model" in `CLAUDE.md`.
-2. Run the cloning evaluation on the 7B, VoxCPM2, Zonos, MOSS-TTSD and Qwen3-TTS 0.6B with several reference clips and texts, adding word error rate from the ASR workers. Store scores in the database so the compare page can show them.
-3. Run the same text and reference through the original code (`git checkout 6065c52` in `/mnt/nvm/repos/VibeVoice-community`) and today's code, and compare outputs with the ECAPA scorer, to confirm the code diff in section 2.1 has no audible effect.
-4. Add voice design (Qwen3-TTS VoiceDesign, VoxCPM2, MOSS-VoiceGenerator are on disk), long-text chunking with crossfade, takes with seeds, and effects through `pedalboard`. See `docs/MARKET_RESEARCH.md` sections 9.4 and 9.6.
-5. Add users, API keys and per-user voice libraries (the main gap versus every competitor found).
-6. A second copy of `/mnt/nas/models/vibevoice`, `/mnt/nas/models/tts-candidates`, `/mnt/nvm/repos/VibeVoice-community` and `/mnt/nvm/repos/tts-reference`: each exists once, on one disk.
-7. Re-check the models in the app's HF cache and `fish-speech/` against HuggingFace hashes (not covered by the table in section 6).
+### 7.1 Generation smoke test (`scripts/test_all_models.py`, built-in or default voice)
+
+| Result | Models |
+| --- | --- |
+| Produced audio | `kokoro`, `vibevoice`, `vibevoice-1.5b`, `vibevoice-7b`, `fish-speech-s2`, `qwen3-tts`, `qwen3-voice-design`, `f5-tts`, `chatterbox`, `chatterbox-turbo`, `chatterbox-multilingual`, `orpheus-3b`, `parler-tts`, `dia-1b` |
+| Refused by the smoke test, which sent no voice to a clone-only model | `qwen3-tts-0.6b` (cloned fine in 7.2), `f5-tts-fr`, `-de`, `-es`, `-it`, `-ru`, `-ja` |
+
+`cosyvoice-2` is clone-only; see 7.2.
+
+### 7.2 Cloning (`scripts/cloning_eval/run.sh`)
+
+Four synthetic Kokoro references per model (US and GB, female and male), one text. A clone passes when its similarity beats a threshold taken from other-speaker scores (about 0.31 to 0.33 ECAPA, 0.41 to 0.47 WeSpeaker, per run) and its own source is the nearest reference. The ranges are lowest to highest over the four. Synthetic references are easier or harder than human ones in unknown ways, so do not read these as quality rankings.
+
+| Model | Passed | ECAPA | WeSpeaker | Word error rate |
+| --- | --- | --- | --- | --- |
+| `fish-speech-s2` | 4/4 | 0.61 to 0.80 | 0.70 to 0.78 | 0.00 to 0.06 |
+| `vibevoice-1.5b` | 4/4 | 0.62 to 0.72 | 0.66 to 0.79 | 0.00 to 0.13 |
+| `vibevoice-7b` | 4/4 | 0.64 to 0.77 | 0.74 to 0.84 | 0.00 to 0.06 |
+| `qwen3-tts` | 4/4 | 0.62 to 0.81 | 0.81 to 0.87 | 0.00 to 0.06 |
+| `qwen3-tts-0.6b` | 4/4 | 0.60 to 0.85 | 0.77 to 0.88 | 0.00 to 0.06 |
+| `f5-tts` | 4/4 | 0.70 to 0.88 | 0.77 to 0.86 | 0.00 to 0.06 |
+| `chatterbox` | 4/4 | 0.73 to 0.83 | 0.78 to 0.84 | 0.00 to 0.06 |
+| `chatterbox-multilingual` | 4/4 | 0.67 to 0.85 | 0.78 to 0.85 | 0.00 to 0.06 |
+| `cosyvoice-2` | 4/4 | 0.64 to 0.86 | 0.82 to 0.86 | 0.00 to 0.06 |
+| `dia-1b` (after the Dia prompt fixes) | 4/4 | 0.41 to 0.73 | 0.62 to 0.80 | 0.00 to 0.06 |
+| `chatterbox-turbo` | **not verified** | | | |
+
+`chatterbox-turbo` cloning failed in its only run (references shorter than its 5.5 s minimum, and a float type error). Both were fixed in code and the run was not repeated.
+
+### 7.3 Not verified live
+
+- Cloning with `chatterbox-turbo`, and anything with the F5-TTS language checkpoints.
+- The Orpheus language checkpoints (not downloaded).
+- Change voice (conversion and word editing), Fish multi-clip voices, Dia two-speaker cloning.
+- No human listening test.
+
+## 8. Open items
+
+1. Run the cloning evaluation on the unrun models in 7.3, with human references and several texts.
+2. Add VoxCPM2, Zonos and MOSS-TTSD to the registry and evaluate them.
+3. Run the same text and reference through the original VibeVoice code (`git checkout 6065c52` in the community fork) and today's code, to confirm the diff in section 2.1 has no audible effect.
+4. Takes with seeds and effects (`pedalboard`); see `docs/MARKET_RESEARCH.md` sections 9.4 and 9.6.
+5. Users, API keys and per-user voice libraries.
+6. Keep a second copy of the weights and source clones whose upstream was withdrawn.
+7. Re-check the Hugging Face cache and `fish-speech/` against upstream hashes (not covered by section 6).

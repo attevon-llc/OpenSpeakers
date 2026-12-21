@@ -5,7 +5,7 @@ Model: microsoft/VibeVoice-Realtime-0.5B
   - Supports real-time streaming synthesis
   - Voice cloning via reference speaker cached-prompt .pt files
 
-Reference: /mnt/nvm/repos/VibeVoice/demo/realtime_model_inference_from_file.py
+Reference (VibeVoice repo): demo/realtime_model_inference_from_file.py
 """
 
 from __future__ import annotations

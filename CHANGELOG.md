@@ -9,19 +9,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Automated cloning evaluation (`scripts/cloning_eval/run.sh`, with the stack up): clones Kokoro
-  preset voices with every cloning model and scores them on the CPU with ECAPA and pyannote
-  WeSpeaker against a threshold taken from the other-speaker scores, with word error rates from the
-  app's transcription. The report is `.claude/work/clone-eval/report.md`; `--score-only` rescores.
+- Script mode on the Speech page and `POST /api/tts/script`: long text or up to four speakers,
+  joined into one file.
+- A Transcribe page, `POST /v1/audio/transcriptions`, and `/v1/models`, `/v1/audio/voices` and
+  `/v1/status` with each model's abilities and load state, for other apps (`docs/API.md`).
+- A "Change voice" page: say a recording in a saved voice, or replace some of its words.
+- Saving a result as a voice, further clips for Fish Audio voices, and Dia two-speaker cloning.
+- Optional models: Chatterbox Turbo and Multilingual, Qwen3 0.6B and Voice Design, VibeVoice 7B,
+  and F5-TTS and Orpheus language checkpoints. They are listed once their weights are downloaded.
+- GPU and model settings in the UI, applied without a restart: card, enabled, keep loaded, idle
+  timeout and memory cap. `ALLOWED_GPUS` and `docker-compose.multigpu.yml` for several cards.
+- `API_TOKEN` for `/v1`, and `docker-compose.openwebui.yml` to share a network with Open WebUI.
+- Deleting finished jobs in bulk.
+- Automated cloning evaluation (`scripts/cloning_eval/run.sh`): clones preset voices with each
+  cloning model and scores them on the CPU with ECAPA and pyannote WeSpeaker against a threshold
+  taken from the other-speaker scores, with word error rates.
+
+### Changed
+
+- The UI is rebuilt around the voice library and speech flows.
+- `configs/models.yaml` is the one model registry; voices, settings and tags are served from it.
+- Weights come from one folder, `MODEL_STORE_DIR`, mounted read-only and filled by
+  `scripts/download-models.sh`; containers no longer download models on first use. This replaces
+  `MODEL_CACHE_DIR`.
+- Images are pinned and run as non-root, each worker's Python environment is locked, and the
+  frontend runs on SvelteKit 3, Vite 8 and Tailwind 4.
+- Idle models unload after 300 seconds by default.
 
 ### Fixed
 
+- GPU handling: one lease per card, no stuck lease or load state, cards mapped by PCI bus order,
+  and model threads kept on the chosen card.
+- Jobs end correctly, including those a stopped worker left running.
+- `/v1` routing, voice resolution and audio encoding.
+- A cloned voice could carry into the next job.
+- Uploads are accepted up to the 50 MB the UI names.
+- The Settings page showed a folder that was not the model folder.
 - Speaker-similarity scoring failed on torchaudio 2.10 (TorchCodec not installed), so cloned-voice
   jobs got no score.
 - `scripts/test_all_models.py --cloning` sent a field the API ignores, so it generated with the
   default voice instead of the clone.
-- Dia voice cloning cut the reference's length off the start of the new speech, although Dia never
-  returns the reference. The prompt now also ends on a speaker tag, as Dia's README advises.
+- Dia voice cloning cut the reference's length off the start of the new speech. The prompt now also
+  ends on a speaker tag, and speaker tags alternate after the reference transcript.
+- Chatterbox cloning with references in double precision, and short references are refused up front.
+- The CosyVoice and Chatterbox workers could not save audio; Fish and Dia failed to load
+  tensorboard with a mismatched protobuf.
 
 ## [0.2.0] — 2026-04-29
 
@@ -333,4 +365,6 @@ streaming, and a SvelteKit UI.
 - Kokoro end-to-end generation test
 - Full-matrix parametrized test for all 11 models (TEST_ALL_MODELS=1)
 
+[0.2.0]: https://github.com/davidamacey/OpenSpeakers/releases/tag/v0.2.0
+[0.1.1]: https://github.com/davidamacey/OpenSpeakers/releases/tag/v0.1.1
 [0.1.0]: https://github.com/davidamacey/OpenSpeakers/releases/tag/v0.1.0

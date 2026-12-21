@@ -8,7 +8,7 @@
 ## 1. Complete Open-Source TTS Model Registry (2025–2026)
 
 | Model | Org | HF Model ID | VRAM | Params | Voice Cloning | Streaming | Languages | Quality | RTF | License | Unique Capability |
-|-------|-----|-------------|------|--------|--------------|-----------|-----------|---------|-----|---------|-------------------|
+| ------- | ----- | ------------- | ------ | -------- | -------------- | ----------- | ----------- | --------- | ----- | --------- | ------------------- |
 | **Kokoro 82M** | Hexgrad | hexgrad/Kokoro-82M | 0.5GB | 82M | ✗ | ✓ | 8 | ⭐⭐⭐⭐⭐ | <0.5x | Apache 2.0 | Ultra-light, TTS Arena #1 |
 | **VibeVoice 0.5B** | Microsoft | microsoft/VibeVoice-Realtime-0.5B | 4.5GB | 500M | ✗ | ✓ | 12 | ⭐⭐⭐⭐ | ~1x | Research | Real-time streaming |
 | **VibeVoice 1.5B** | Microsoft | microsoft/VibeVoice-1.5B | 12GB | 1.5B | ✓ zero-shot | Partial | 10 | ⭐⭐⭐⭐⭐ | ~0.8x | Research | 90-min long-form, 4 speakers |
@@ -47,12 +47,14 @@
 ## 2. VRAM Categorization
 
 ### Ultra-Light (<2GB) — Edge / CPU-capable
+
 - Kokoro 82M (0.5GB)
 - MeloTTS (1–2GB)
 - Piper (0.5–2GB)
 - OuteTTS 0.1-350M (<1GB)
 
 ### Light (2–8GB) — Fast, practical deployment
+
 - Chatterbox Turbo (2–3GB) — Best quality in tier
 - F5-TTS (2–4GB) — State-of-the-art speed
 - Parler TTS (2–3GB) — Text description control
@@ -66,6 +68,7 @@
 - LFM2.5-Audio-1.5B (5GB) — unified TTS/ASR/S2S
 
 ### Medium (8–16GB) — Quality/speed balance
+
 - Chatterbox (4–6GB)
 - XTTS v2 (6–8GB)
 - Qwen3-TTS (6–10GB) ✓
@@ -77,6 +80,7 @@
 - Orpheus 3B (6–8GB)
 
 ### Heavy (16–30GB) — Best quality / multi-speaker
+
 - VibeVoice 1.5B (12GB) ✓
 - Bark (10–12GB)
 - Dia 1.6B (10GB)
@@ -87,7 +91,7 @@
 ## 3. Unique Capability Matrix
 
 | Capability | Models |
-|-----------|--------|
+| ----------- | -------- |
 | **Sound effects / music** | Bark, Higgs Audio V2, Fish S2-Pro (limited), MOSS-SoundEffect |
 | **Text description → voice** (no reference audio) | Parler TTS, Qwen3 TTS (instruct mode), Higgs Audio V2 |
 | **Two-speaker dialogue** | Dia 1.6B ([S1]/[S2]), VibeVoice 1.5B (Speaker 0/1), Higgs Audio V2 |
@@ -103,7 +107,7 @@
 ## 4. Competitor Platform Comparison
 
 | Project | Models | Voice Cloning | Streaming | Batch | Waveform | Dark Mode | Mobile | Async Queue | Job History | Model Browser |
-|---------|--------|--------------|-----------|-------|----------|-----------|--------|-------------|-------------|---------------|
+| --------- | -------- | -------------- | ----------- | ------- | ---------- | ----------- | -------- | ------------- | ------------- | --------------- |
 | **AllTalk V2** | 6 | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✓ | ✓ |
 | **GPT-SoVITS** | 1 | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
 | **Kokoro-FastAPI** | 1 | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
@@ -113,6 +117,7 @@
 | **OpenSpeakers v2** | **13** | ✓ | ✓ | **✓** | **✓** | ✓ | ✓ | ✓ | **✓** | **✓** |
 
 ### AllTalk V2 Full Model List
+
 1. F5-TTS — fastest, limited cloning
 2. XTTS v2 — best quality, multilingual cloning
 3. Piper — lightweight/CPU
@@ -125,6 +130,7 @@
 ## 5. Feature Gaps vs. Competitors
 
 ### Already Implemented (OpenSpeakers advantage)
+
 - ✅ Multiple model support with hot-swap GPU management (only project with this)
 - ✅ Streaming audio via WebSocket (only AllTalk has this besides us)
 - ✅ Voice cloning for 3/5 models
@@ -134,6 +140,7 @@
 - ✅ Per-model parameter UI
 
 ### Gaps to Close (this plan)
+
 - 🔲 WaveSurfer.js waveform visualization (no competitor has this)
 - 🔲 Batch generation from text file
 - 🔲 Full job history with search/filter
@@ -146,6 +153,7 @@
 - 🔲 OpenAI-compatible `/v1/audio/speech` API
 
 ### New Models to Add (Phase 5)
+
 Priority 1: F5-TTS, Chatterbox, Orpheus 3B, CosyVoice 2.0
 Priority 2: Parler TTS, Dia 1.6B, XTTS v2, MeloTTS
 Priority 3: Bark, Higgs Audio V2, OpenVoice v2, TADA
@@ -169,13 +177,14 @@ Priority 3: Bark, Higgs Audio V2, OpenVoice v2, TADA
 
 **Model:** `LiquidAI/LFM2.5-Audio-1.5B`
 **Install:** `pip install liquid-audio`
-**HuggingFace:** https://huggingface.co/LiquidAI/LFM2.5-Audio-1.5B
-**GitHub:** https://github.com/Liquid4All/liquid-audio
-**Blog:** https://www.liquid.ai/blog/lfm2-audio-an-end-to-end-audio-foundation-model
+**HuggingFace:** <https://huggingface.co/LiquidAI/LFM2.5-Audio-1.5B>
+**GitHub:** <https://github.com/Liquid4All/liquid-audio>
+**Blog:** <https://www.liquid.ai/blog/lfm2-audio-an-end-to-end-audio-foundation-model>
 
 ### What It Is
 
 LFM2.5-Audio is a **unified end-to-end audio foundation model** — not a dedicated TTS model. A single 1.5B parameter model handles:
+
 - **Text-to-Speech (TTS)**: Natural speech from text with 4 built-in voices
 - **Speech Recognition (ASR)**: ~7.53% WER across 9 benchmark datasets
 - **Speech-to-Speech (S2S)**: Real-time voice conversation with integrated reasoning
@@ -186,7 +195,7 @@ Architecture: 1.2B language model + 115M FastConformer audio encoder. Output sam
 ### Two Generation Modes
 
 | Mode | Input | Output | Use Case |
-|------|-------|--------|----------|
+| ------ | ------- | -------- | ---------- |
 | **Sequential** | Text **or** Speech | Audio (or text for ASR) | TTS / ASR — model decides modality transitions |
 | **Interleaved** | Text or Speech | Interleaved text+audio tokens | Real-time S2S conversation |
 
@@ -216,11 +225,13 @@ audio_pcm = processor.decode_audio(audio_tokens)
 ```
 
 Input can also be an audio file (for S2S or ASR):
+
 ```python
 chat.add_audio("path/to/input.wav")  # speech input instead of text
 ```
 
 **4 built-in voices** (no reference audio needed — selected via system prompt):
+
 - `US Male Voice`
 - `US Female Voice`
 - `UK Male Voice`
@@ -229,7 +240,7 @@ chat.add_audio("path/to/input.wav")  # speech input instead of text
 ### Performance
 
 | Metric | Value |
-|--------|-------|
+| -------- | ------- |
 | VRAM | ~5 GB |
 | Parameters | 1.5B (1.2B LM + 115M audio encoder) |
 | Latency | Sub-100ms end-to-end |
@@ -241,9 +252,10 @@ chat.add_audio("path/to/input.wav")  # speech input instead of text
 ### License
 
 **LFM Open License v1.0** (based on Apache 2.0 with revenue restriction):
+
 - Free for individuals, researchers, nonprofits
 - Free for companies with **< $10M annual revenue**
-- Commercial license required (contact sales@liquid.ai) for larger companies
+- Commercial license required (contact <sales@liquid.ai>) for larger companies
 - No copyleft — proprietary fine-tunes allowed
 - Attribution required
 
@@ -257,7 +269,7 @@ chat.add_audio("path/to/input.wav")  # speech input instead of text
 ### OpenSpeakers Integration Assessment
 
 | Factor | Assessment |
-|--------|-----------|
+| -------- | ----------- |
 | VRAM fit | ✅ 5GB — fits on main worker |
 | Install | ✅ `pip install liquid-audio` |
 | Voice quality | ✅ Excellent (competitive with much larger models) |
@@ -269,6 +281,7 @@ chat.add_audio("path/to/input.wav")  # speech input instead of text
 | Primary use case | ⚠️ Conversational S2S — TTS is a secondary mode (sequential inference) |
 
 **Recommendation:** Good candidate for a future model (`lfm2-audio` model_id). With sequential mode confirmed as a direct text→audio path, the implementation is no more complex than other HuggingFace-based models. The adapter needs to:
+
 1. Build a `ChatState` with the voice system prompt + user text
 2. Call `model.generate_sequential()` → audio tokens
 3. Call `processor.decode_audio()` → PCM array
@@ -276,7 +289,7 @@ chat.add_audio("path/to/input.wav")  # speech input instead of text
 
 The 4-voice-only limitation and English-only support are the main reasons to keep it lower priority versus adding Chatterbox or XTTS v2 first.
 
-> ¹ LFM Open License v1.0 — see https://www.liquid.ai/lfm-license for full terms.
+> ¹ LFM Open License v1.0 — see <https://www.liquid.ai/lfm-license> for full terms.
 
 ---
 
@@ -299,7 +312,7 @@ Section 4 compared apps from early 2026. This refresh uses GitHub API numbers re
 ### 9.1 Competing apps
 
 | Project | Stars | Licence | Last push | Shape | Engines / models | Cloning | API | Deployment | Best for |
-|---|---|---|---|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | **Voicebox** (jamiepine) | 63,231 | MIT | 2026-12-16 | Local desktop "voice studio", Tauri (Rust) + Python backend | 9 engines: Qwen3-TTS (0.6B/1.7B), Qwen CustomVoice, Qwen VoiceDesign, LuxTTS, Chatterbox Multilingual, Chatterbox Turbo, TADA, Kokoro, OmniVoice (non-commercial, opt-in) | Zero-shot, multi-sample profiles, import/export | REST, OpenAI-compatible `/v1/audio/speech` and `/v1/models`, built-in MCP server | macOS (MLX), Windows (CUDA), Linux (CUDA/ROCm) installers, Docker | One person making voices: cloning, voice design, effects, stories timeline, audiobook export, dictation hotkey |
 | **TTS-WebUI** (rsxdalv) | 3,334 | MIT | 2026-12-17 | Gradio + React UI, extension system | Dozens through extensions (VibeVoice, IndexTTS2, VoxCPM, XTTS, MARS5, MegaTTS3, Whisper, music and audio models) | Per extension | Per extension | winget installer and prebuilt binaries (Windows/Linux/macOS), launcher | Tinkerers who want every new model as soon as an extension exists |
 | **AllTalk TTS** (erew123) | 2,479 | AGPL-3.0 | 2026-01-09 | Standalone or text-generation-webui extension | XTTS-centred, plus F5, Piper, Parler, VITS (per section 4) | XTTS cloning and fine-tuning | JSON API suite | Windows/Linux setup scripts, DeepSpeed option | LLM-chat voice for text-generation-webui; XTTS fine-tuning |
@@ -324,7 +337,7 @@ Model-level reference points: Chatterbox has 28,989 stars (MIT, last push 2026-1
 ### 9.3 Comparison by factor
 
 | Factor | Voicebox | TTS-WebUI | Speaches | Kokoro-FastAPI | OpenSpeakers |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | Popularity (stars) | 63k | 3.3k | 3.8k | 5.8k | n/a |
 | Primary user | One creator on a desktop | Hobbyist trying many models | Developer replacing the OpenAI audio API | Developer needing cheap TTS | Team or person with a shared GPU box |
 | Install effort | Download an installer | winget or binary | `docker compose` | one `docker run` | `docker compose` + models on disk (heavy) |
@@ -358,10 +371,10 @@ Not recommended: a global dictation hotkey and native installers, which only mak
 
 ### 9.5 Architecture and deployment patterns
 
-Read from the Voicebox source (`/mnt/nvm/repos/tts-reference/voicebox`) and the other projects' READMEs:
+Read from the Voicebox source (`<repos>/tts-reference/voicebox`) and the other projects' READMEs:
 
 | Pattern | Who | Notes |
-|---|---|---|
+| --- | --- | --- |
 | **Single-user desktop app** | Voicebox (Tauri shell + FastAPI/SQLAlchemy backend in a bundled binary, SQLite) | Listens on `127.0.0.1` by default. Its Docker docs say the API "has no built-in authentication"; to expose it on a network you put nginx or Caddy with basic auth in front. One serial generation queue |
 | **Local web UI with extensions** | TTS-WebUI (Gradio + React), AllTalk | One person, one machine, installed by script or winget; each model is a plugin or extension |
 | **Headless OpenAI-compatible server** | Speaches, Kokoro-FastAPI, chatterbox-tts-api, openedai-speech | One container, one or two models, no UI, no accounts; meant to be called by other software |
@@ -393,7 +406,7 @@ Kokoro-FastAPI's README records a November 2026 takeover of the `hexgrad/Kokoro-
 Evidence quality is marked: **paper** (authors' own report), **third-party paper**, **blog** (secondary, often unsourced), **issue** (GitHub issue tracker). No Reddit or forum threads were returned by the search tool, so there is no community-sentiment data here beyond GitHub issues and review blogs.
 
 | Claim | Source | Evidence |
-|---|---|---|
+| --- | --- | --- |
 | 1.5B on Seed-TTS-eval: English WER 3.04%, speaker similarity 0.689; Chinese CER 1.16%, similarity 0.744. Reference system Seed-TTS scores 2.25% and 0.762 on English, so VibeVoice trails it on short-form cloning | [VibeVoice Technical Report](https://arxiv.org/pdf/2508.19205) | Paper (authors' own). Similarity uses WavLM-large |
 | On Microsoft's long-form podcast evaluation the 7B is reported ahead of Gemini 2.5 Pro and ElevenLabs v3 alpha on subjective scores (MOS 3.71 vs 3.55 vs 3.34), with WER 1.29% and similarity 0.692 | [1kpapers summary](https://www.1kpapers.com/papers/vibevoice-technical-report), [Applied AI Tools](https://appliedai.tools/ai-for-content/microsoft-vibevoice-tts-open-source-explained-with-user-review-analysis/) | Blog summaries of the paper; MOS figures not confirmed against the original |
 | On the MOSS-TTSD dialogue evaluation, VibeVoice-7B English similarity 0.714 and WER 9.46%, level with Gemini 2.5 Pro (0.679, 8.59%) and Flash (0.719, 8.71%) | [OpenMOSS/MOSS-TTS](https://github.com/OpenMOSS/MOSS-TTS) | Competitor's own table (MOSS-TTSD is the model compared against), different dataset and metric |

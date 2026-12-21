@@ -34,6 +34,6 @@ assignees: davidamacey
 
 ## Logs
 
-```
+```text
 # Paste relevant docker compose logs here
 ```

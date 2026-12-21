@@ -6,7 +6,7 @@ Model: microsoft/VibeVoice-1.5B
   - Not real-time (batch generation)
 
 Based on the davidamacey/VibeVoice fork which restores the TTS inference code.
-Reference: /mnt/nvm/repos/VibeVoice/docs/vibevoice-1.5b-inference.md
+Reference (VibeVoice repo): docs/vibevoice-1.5b-inference.md
 """
 
 from __future__ import annotations
