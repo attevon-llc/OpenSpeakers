@@ -46,7 +46,7 @@ for input in requirements-worker-*.txt; do
         # chatterbox-tts 0.1.7 needs transformers 5.2.0, which parler-tts cannot use. 0.1.6 caps numpy
         # below 1.26, the first line with Python 3.12 wheels.
         f5)
-            printf 'transformers==4.46.3\nnumpy==1.26.4\n' >> "$tmp/overrides"
+            printf 'transformers==4.46.3\nnumpy>=2,<2.5\n' >> "$tmp/overrides"
             # CosyVoice's text frontend predates the wetext 0.2 line.
             printf 'wetext<0.2\n' >> "$tmp/constraints"
             ;;
