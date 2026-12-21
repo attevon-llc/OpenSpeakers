@@ -8,6 +8,9 @@
 #   --models     comma-separated model ids (default: all): kokoro, vibevoice, vibevoice-1.5b,
 #                fish-speech-s2, qwen3-tts, f5-tts, chatterbox, cosyvoice-2, parler-tts, orpheus-3b,
 #                dia-1b, asr (reference transcription), scoring (speaker similarity)
+#                Optional (only when named): chatterbox-turbo, chatterbox-multilingual,
+#                qwen3-tts-0.6b, qwen3-voice-design, vibevoice-7b, f5-tts-{fr,de,es,it,ru,ja},
+#                orpheus-3b-{fr,de,es-it,zh,ko,hi} (gated)
 #   --store-dir  default: $MODEL_STORE_DIR, then MODEL_STORE_DIR in .env, then ./model_store
 #
 # Needs the Hugging Face `hf` command, or `uvx` to run it. HF_TOKEN is read from the environment
@@ -95,6 +98,18 @@ local_dir() { # repo, directory under the store
     run "${HF[@]}" download "$1" --local-dir "$store/$2"
 }
 
+f5_language() { # repo, checkpoint, vocabulary
+    cached "$@"
+    cached charactr/vocos-mel-24khz
+}
+
+orpheus_language() { # language part of the repository name
+    cached "canopylabs/3b-$1-ft-research_release" --exclude optimizer.bin \
+        --exclude pytorch_model_fsdp.bin --exclude 'rng_state_*' --exclude scheduler.pt \
+        --exclude training_args.bin
+    cached hubertsiuzdak/snac_24khz
+}
+
 vibevoice_code_clone() {
     if [[ -e "$vibevoice_code/vibevoice" ]]; then
         return
@@ -148,6 +163,34 @@ download() {
             esac
             ;;
         scoring) cached speechbrain/spkrec-ecapa-voxceleb ;;
+        chatterbox-turbo) local_dir ResembleAI/chatterbox-turbo tts-candidates/chatterbox-turbo ;;
+        chatterbox-multilingual)
+            cached ResembleAI/chatterbox t3_mtl23ls_v2.safetensors s3gen.pt ve.pt conds.pt \
+                grapheme_mtl_merged_expanded_v1.json Cangjie5_TC.json
+            ;;
+        qwen3-tts-0.6b)
+            local_dir Qwen/Qwen3-TTS-12Hz-0.6B-Base tts-candidates/Qwen3-TTS-12Hz-0.6B-Base
+            ;;
+        qwen3-voice-design)
+            local_dir Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign tts-candidates/Qwen3-TTS-12Hz-1.7B-VoiceDesign
+            ;;
+        vibevoice-7b)
+            vibevoice_code_clone
+            local_dir vibevoice/VibeVoice-7B vibevoice/VibeVoice-Large
+            cached Qwen/Qwen2.5-7B --include '*.json' --include '*.txt'
+            ;;
+        f5-tts-fr) f5_language RASPIAUDIO/F5-French-MixedSpeakers-reduced model_last_reduced.pt vocab.txt ;;
+        f5-tts-de) f5_language hvoss-techfak/F5-TTS-German model_f5tts_german.pt vocab.txt ;;
+        f5-tts-es) f5_language jpgallegoar/F5-Spanish model_1250000.safetensors vocab.txt ;;
+        f5-tts-it) f5_language alien79/F5-TTS-italian model_159600.safetensors vocab.txt ;;
+        f5-tts-ru) f5_language hotstone228/F5-TTS-Russian model_last.safetensors vocab.txt ;;
+        f5-tts-ja)
+            f5_language Jmica/F5TTS JA_21999120/model_21999120.pt JA_21999120/vocab_japanese.txt
+            ;;
+        orpheus-3b-es-it) orpheus_language es_it ;;
+        orpheus-3b-fr | orpheus-3b-de | orpheus-3b-zh | orpheus-3b-ko | orpheus-3b-hi)
+            orpheus_language "${1##*-}"
+            ;;
         *)
             echo "Unknown model id: $1" >&2; return 1
             ;;

@@ -32,7 +32,12 @@ def delete_finished_jobs(db: Session, job_ids: list[uuid.UUID]) -> None:
     """Remove finished jobs and their audio; unfinished ones are left alone."""
     finished = db.query(TTSJob).filter(TTSJob.id.in_(job_ids), TTSJob.status.in_(_FINISHED))
     audio_root = Path(settings.AUDIO_OUTPUT_DIR).resolve()
-    paths = [Path(job.output_path).resolve() for job in finished if job.output_path]
+    paths = [
+        Path(path).resolve()
+        for job in finished
+        for path in (job.output_path, (job.parameters or {}).get("source"))
+        if path
+    ]
     finished.delete(synchronize_session=False)
     db.commit()
     # Files last, and only ones inside the audio folder.

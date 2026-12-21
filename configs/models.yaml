@@ -22,12 +22,19 @@
 # max_chunk_chars  longest text of one call (default 500); longer text is split at sentence ends
 # native_speakers  speakers one call can voice (0 = a script is generated turn by turn)
 # native_voices    the multi-speaker call takes a reference clip per speaker
+# best_for         one line on what the model is the right choice for
+# requires         globs under the model store; the model is listed only when all are present
+# voice_design     invents a voice from a written description
+# supports_conversion  says an uploaded recording in a saved voice
+# supports_editing     re-speaks a marked part of an uploaded recording
+# multi_reference  clones from several clips of one voice
 # standby          stays loaded, is never evicted and never waits for the GPU lease
 # exit_on_unload   unloading does not return the VRAM, so the worker process exits instead
 
 models:
   kokoro:
     enabled: true
+    best_for: "Live replies with built-in voices"
     class: app.models.kokoro.KokoroModel
     hf_repo: hexgrad/Kokoro-82M
     queue: tts.kokoro
@@ -120,6 +127,7 @@ models:
 
   vibevoice:
     enabled: true
+    best_for: "Low-latency streaming with preset voices"
     class: app.models.vibevoice.VibeVoiceModel
     hf_repo: microsoft/VibeVoice-Realtime-0.5B
     queue: tts
@@ -166,6 +174,7 @@ models:
 
   vibevoice-1.5b:
     enabled: true
+    best_for: "Long multi-speaker audio in cloned voices"
     class: app.models.vibevoice_1p5b.VibeVoice1p5BModel
     hf_repo: microsoft/VibeVoice-1.5B
     queue: tts
@@ -188,13 +197,15 @@ models:
 
   fish-speech-s2:
     enabled: true
+    multi_reference: true
+    best_for: "Expressive tags and 80+ languages"
     class: app.models.fish_speech.FishSpeechModel
     hf_repo: fishaudio/s2-pro
     queue: tts.fish-speech
     group: fish
     tier: quality
     supports_cloning: true
-    supports_streaming: false
+    supports_streaming: true
     languages: ["en", "zh", "ja", "ko", "es", "pt", "ar", "ru", "fr", "de", "sv", "it", "tr", "no", "nl", "cy", "eu", "ca", "da", "gl", "ta", "hu", "fi", "pl", "et", "hi", "la", "ur", "th", "vi", "jw", "bn", "yo", "xsl", "cs", "sw", "nn", "he", "ms", "uk", "id", "kk", "bg", "lv", "my", "tl", "sk", "ne", "fa", "af", "el", "bo", "hr", "ro", "sn", "mi", "yi", "am", "be", "km", "is", "az", "sd", "br", "sq", "ps", "mn", "ht", "ml", "sr", "sa", "te", "ka", "bs", "pa", "lt", "kn", "si", "hy", "mr", "as", "gu", "fo"]
     license: FISH_AUDIO_RESEARCH  # Non-commercial: https://github.com/fishaudio/fish-speech/blob/main/LICENSE
     vram_gb: 8.0
@@ -215,6 +226,7 @@ models:
 
   qwen3-tts:
     enabled: true
+    best_for: "Built-in speakers with a style instruction"
     class: app.models.qwen3_tts.Qwen3TTSModel
     hf_repo: Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice
     queue: tts.qwen3
@@ -252,6 +264,8 @@ models:
 
   f5-tts:
     enabled: true
+    supports_editing: true
+    best_for: "Fast, close voice clones in English and Chinese"
     class: app.models.f5_tts.F5TTSModel
     hf_repo: SWivid/F5-TTS
     queue: tts.f5-tts
@@ -278,6 +292,8 @@ models:
 
   chatterbox:
     enabled: true
+    supports_conversion: true
+    best_for: "Close English clones with emotion control"
     class: app.models.chatterbox.ChatterboxModel
     hf_repo: ResembleAI/chatterbox
     queue: tts.f5-tts
@@ -302,6 +318,7 @@ models:
 
   orpheus-3b:
     enabled: true
+    best_for: "Emotional English speech with tags"
     class: app.models.orpheus.OrpheusTTSModel
     hf_repo: canopylabs/orpheus-3b-0.1-ft
     queue: tts.orpheus
@@ -338,13 +355,15 @@ models:
 
   cosyvoice-2:
     enabled: true
+    supports_conversion: true
+    best_for: "Cloning with a spoken style instruction"
     class: app.models.cosyvoice.CosyVoice2Model
     hf_repo: FunAudioLLM/CosyVoice2-0.5B
     queue: tts.f5-tts
     group: f5
     tier: quality
     supports_cloning: true
-    supports_streaming: false
+    supports_streaming: true
     requires_voice: true
     languages: ["en", "zh", "ja", "ko", "fr", "de", "es", "it", "ru"]
     license: Apache-2.0
@@ -361,13 +380,14 @@ models:
 
   parler-tts:
     enabled: true
+    best_for: "A voice from a text description"
     class: app.models.parler_tts.ParlerTTSModel
     hf_repo: parler-tts/parler-tts-mini-v1
     queue: tts.f5-tts
     group: f5
     tier: quality
     supports_cloning: false
-    supports_streaming: false
+    supports_streaming: true
     free_voice: true
     languages: [en]
     license: Apache-2.0
@@ -423,6 +443,7 @@ models:
 
   dia-1b:
     enabled: true
+    best_for: "Two-speaker dialogue with nonverbal sounds"
     class: app.models.dia_tts.DiaTTSModel
     hf_repo: nari-labs/Dia-1.6B-0626
     queue: tts.dia
@@ -445,3 +466,450 @@ models:
       - {key: "cfg_filter_top_k", label: "Top-k filter", type: "range", min: 10, max: 200, step: 1, default: 50}
       - {key: "max_tokens", label: "Length limit (tokens)", type: "range", min: 860, max: 3072, step: 4, default: 3072}
     tags: ["(laughs)", "(clears throat)", "(sighs)", "(gasps)", "(coughs)", "(singing)", "(sings)", "(mumbles)", "(beep)", "(groans)", "(sniffs)", "(claps)", "(screams)", "(inhales)", "(exhales)", "(applause)", "(burps)", "(humming)", "(sneezes)", "(chuckle)", "(whistles)"]
+
+  # -- Variants: listed only when their weights are in the model store ---------------
+
+  chatterbox-turbo:
+    enabled: true
+    best_for: "Fast English cloning with [laugh] style tags"
+    class: app.models.chatterbox_variants.ChatterboxTurboModel
+    hf_repo: ResembleAI/chatterbox-turbo
+    queue: tts.f5-tts
+    group: f5
+    tier: quality
+    languages: [en]
+    license: MIT
+    vram_gb: 4.0
+    load_seconds: null
+    requires:
+      - "tts-candidates/chatterbox-turbo/t3_turbo_v1.safetensors"
+    supports_cloning: true
+    supports_streaming: false
+    reference_max_seconds: 30
+    max_chunk_chars: 300
+    description: Chatterbox Turbo — small, fast cloning with paralinguistic tags
+    params:
+      - {key: "temperature", label: "Temperature", type: "range", min: 0.05, max: 2, step: 0.05, default: 0.8}
+      - {key: "top_p", label: "Top-p", type: "range", min: 0.1, max: 1, step: 0.05, default: 0.95}
+      - {key: "top_k", label: "Top-k", type: "range", min: 1, max: 1000, step: 1, default: 1000}
+      - {key: "repetition_penalty", label: "Anti-repetition", type: "range", min: 1, max: 2, step: 0.05, default: 1.2}
+    tags: ["[laugh]", "[chuckle]", "[cough]", "[sigh]", "[gasp]", "[groan]", "[sniff]", "[shush]", "[clear throat]"]
+
+  chatterbox-multilingual:
+    enabled: true
+    best_for: "Cloning in 23 languages"
+    class: app.models.chatterbox_variants.ChatterboxMultilingualModel
+    hf_repo: ResembleAI/chatterbox
+    queue: tts.f5-tts
+    group: f5
+    tier: quality
+    languages: [ar, da, de, el, en, es, fi, fr, he, hi, it, ja, ko, ms, nl, "no", pl, pt, ru, sv, sw, tr, zh]
+    license: MIT
+    vram_gb: 6.0
+    load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--ResembleAI--chatterbox/snapshots/*/t3_mtl23ls_v2.safetensors"
+      - "open_speakers/huggingface/hub/models--ResembleAI--chatterbox/snapshots/*/grapheme_mtl_merged_expanded_v1.json"
+    supports_cloning: true
+    supports_streaming: false
+    reference_max_seconds: 30
+    max_chunk_chars: 300
+    description: Chatterbox Multilingual — zero-shot cloning in 23 languages
+    params:
+      - {key: "exaggeration", label: "Exaggeration", type: "range", min: 0.25, max: 2, step: 0.05, default: 0.5, hint: "0.5 is neutral"}
+      - {key: "cfg_weight", label: "Pacing control", type: "range", min: 0, max: 1, step: 0.05, default: 0.5, hint: "Lower is slower and steadier"}
+      - {key: "temperature", label: "Temperature", type: "range", min: 0.05, max: 5, step: 0.05, default: 0.8}
+      - {key: "repetition_penalty", label: "Anti-repetition", type: "range", min: 1, max: 3, step: 0.1, default: 2}
+
+  qwen3-tts-0.6b:
+    enabled: true
+    best_for: "Lighter, faster Qwen3 cloning"
+    class: app.models.qwen3_variants.Qwen3SmallCloneModel
+    hf_repo: Qwen/Qwen3-TTS-12Hz-0.6B-Base
+    queue: tts.qwen3
+    group: qwen3
+    tier: quality
+    languages: [en, zh, ja, ko, fr, de, es, pt, it, ru]
+    license: Apache-2.0
+    vram_gb: 5.0
+    load_seconds: null
+    requires:
+      - "tts-candidates/Qwen3-TTS-12Hz-0.6B-Base/model.safetensors"
+    supports_cloning: true
+    supports_streaming: false
+    requires_voice: true
+    reference_max_seconds: 30
+    max_chunk_chars: 600
+    description: Qwen3 TTS 0.6B Base — small multilingual cloning model
+    params:
+      - {key: "x_vector_only", label: "Copy the timbre only, ignore the transcript", type: "toggle", default: false, applies: "clone"}
+      - {key: "auto_language", label: "Detect the language from the text", type: "toggle", default: false}
+      - {key: "temperature", label: "Temperature", type: "range", min: 0.1, max: 1.5, step: 0.05, default: 0.9}
+      - {key: "top_p", label: "Top-p", type: "range", min: 0.1, max: 1.0, step: 0.05, default: 1.0}
+      - {key: "top_k", label: "Top-k", type: "range", min: 1, max: 100, step: 1, default: 50}
+      - {key: "repetition_penalty", label: "Anti-repetition", type: "range", min: 1.0, max: 1.5, step: 0.05, default: 1.05}
+      - {key: "max_new_tokens", label: "Length limit (tokens)", type: "range", min: 256, max: 8192, step: 128, default: 8192}
+
+  qwen3-voice-design:
+    enabled: true
+    best_for: "Designing a new voice from a description"
+    class: app.models.qwen3_variants.Qwen3VoiceDesignModel
+    hf_repo: Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign
+    queue: tts.qwen3
+    group: qwen3
+    tier: quality
+    languages: [en, zh, ja, ko, fr, de, es, pt, it, ru]
+    license: Apache-2.0
+    vram_gb: 10.0
+    load_seconds: null
+    requires:
+      - "tts-candidates/Qwen3-TTS-12Hz-1.7B-VoiceDesign/model.safetensors"
+    supports_cloning: false
+    supports_streaming: false
+    voice_design: true
+    max_chunk_chars: 600
+    description: Qwen3 TTS VoiceDesign — a voice invented from your description
+    params:
+      - {key: "instruct", label: "Voice description", type: "text", max_length: 500, placeholder: "A warm, low male voice, speaking slowly", hint: "Age, gender, tone and pace", examples: ["A warm, low male voice, speaking slowly and calmly", "A bright young female voice, energetic and fast", "An elderly woman with a gentle, slightly trembling voice"]}
+      - {key: "auto_language", label: "Detect the language from the text", type: "toggle", default: false}
+      - {key: "temperature", label: "Temperature", type: "range", min: 0.1, max: 1.5, step: 0.05, default: 0.9}
+      - {key: "top_p", label: "Top-p", type: "range", min: 0.1, max: 1.0, step: 0.05, default: 1.0}
+      - {key: "top_k", label: "Top-k", type: "range", min: 1, max: 100, step: 1, default: 50}
+      - {key: "repetition_penalty", label: "Anti-repetition", type: "range", min: 1.0, max: 1.5, step: 0.05, default: 1.05}
+      - {key: "max_new_tokens", label: "Length limit (tokens)", type: "range", min: 256, max: 8192, step: 128, default: 8192}
+
+  vibevoice-7b:
+    enabled: true
+    best_for: "The best long multi-speaker audio"
+    class: app.models.vibevoice_7b.VibeVoice7BModel
+    hf_repo: vibevoice/VibeVoice-7B
+    queue: tts
+    group: vibevoice
+    tier: quality
+    languages: [en, zh]
+    license: MIT
+    vram_gb: 20.0
+    load_seconds: null
+    requires:
+      - "vibevoice/VibeVoice-Large/model.safetensors.index.json"
+      - "open_speakers/huggingface/hub/models--Qwen--Qwen2.5-7B/snapshots/*/tokenizer.json"
+    supports_cloning: true
+    supports_streaming: false
+    reference_max_seconds: 60
+    max_chunk_chars: 3000
+    native_speakers: 4
+    native_voices: true
+    description: VibeVoice 7B — zero-shot cloning, multi-speaker, long-form
+    params:
+      - {key: "cfg_scale", label: "Voice clarity", type: "range", min: 1, max: 3, step: 0.1, default: 1.3, hint: "Much above 1.3 loses the speaker's voice"}
+      - {key: "ddpm_steps", label: "Quality steps", type: "range", min: 1, max: 50, step: 1, default: 10, hint: "More is slower"}
+
+  # F5-TTS checkpoints of other languages (SHARED.md of f5-tts 1.2.0)
+
+  f5-tts-fr:
+    enabled: true
+    best_for: "Cloned French speech"
+    class: app.models.f5_languages.F5French
+    hf_repo: RASPIAUDIO/F5-French-MixedSpeakers-reduced
+    queue: tts.f5-tts
+    group: f5
+    tier: quality
+    languages: [fr]
+    license: CC-BY-NC-4.0
+    vram_gb: 3.0
+    load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--RASPIAUDIO--F5-French-MixedSpeakers-reduced/snapshots/*/model_last_reduced.pt"
+    supports_cloning: true
+    supports_streaming: false
+    requires_voice: true
+    reference_max_seconds: 12
+    max_chunk_chars: 1000
+    description: F5-TTS community checkpoint for French
+    params:
+      - {key: "nfe_step", label: "Quality steps", type: "range", min: 4, max: 64, step: 1, default: 32}
+      - {key: "cfg_strength", label: "Reference strength", type: "range", min: 0.5, max: 4, step: 0.1, default: 2}
+
+  f5-tts-de:
+    enabled: true
+    best_for: "Cloned German speech"
+    class: app.models.f5_languages.F5German
+    hf_repo: hvoss-techfak/F5-TTS-German
+    queue: tts.f5-tts
+    group: f5
+    tier: quality
+    languages: [de]
+    license: CC-BY-NC-4.0
+    vram_gb: 3.0
+    load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--hvoss-techfak--F5-TTS-German/snapshots/*/model_f5tts_german.pt"
+    supports_cloning: true
+    supports_streaming: false
+    requires_voice: true
+    reference_max_seconds: 12
+    max_chunk_chars: 1000
+    description: F5-TTS community checkpoint for German
+    params:
+      - {key: "nfe_step", label: "Quality steps", type: "range", min: 4, max: 64, step: 1, default: 32}
+      - {key: "cfg_strength", label: "Reference strength", type: "range", min: 0.5, max: 4, step: 0.1, default: 2}
+
+  f5-tts-es:
+    enabled: true
+    best_for: "Cloned Spanish speech"
+    class: app.models.f5_languages.F5Spanish
+    hf_repo: jpgallegoar/F5-Spanish
+    queue: tts.f5-tts
+    group: f5
+    tier: quality
+    languages: [es]
+    license: CC0-1.0
+    vram_gb: 3.0
+    load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--jpgallegoar--F5-Spanish/snapshots/*/model_1250000.safetensors"
+    supports_cloning: true
+    supports_streaming: false
+    requires_voice: true
+    reference_max_seconds: 12
+    max_chunk_chars: 1000
+    description: F5-TTS community checkpoint for Spanish
+    params:
+      - {key: "nfe_step", label: "Quality steps", type: "range", min: 4, max: 64, step: 1, default: 32}
+      - {key: "cfg_strength", label: "Reference strength", type: "range", min: 0.5, max: 4, step: 0.1, default: 2}
+
+  f5-tts-it:
+    enabled: true
+    best_for: "Cloned Italian speech"
+    class: app.models.f5_languages.F5Italian
+    hf_repo: alien79/F5-TTS-italian
+    queue: tts.f5-tts
+    group: f5
+    tier: quality
+    languages: [it]
+    license: CC-BY-NC-4.0
+    vram_gb: 3.0
+    load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--alien79--F5-TTS-italian/snapshots/*/model_159600.safetensors"
+    supports_cloning: true
+    supports_streaming: false
+    requires_voice: true
+    reference_max_seconds: 12
+    max_chunk_chars: 1000
+    description: F5-TTS community checkpoint for Italian
+    params:
+      - {key: "nfe_step", label: "Quality steps", type: "range", min: 4, max: 64, step: 1, default: 32}
+      - {key: "cfg_strength", label: "Reference strength", type: "range", min: 0.5, max: 4, step: 0.1, default: 2}
+
+  f5-tts-ru:
+    enabled: true
+    best_for: "Cloned Russian speech"
+    class: app.models.f5_languages.F5Russian
+    hf_repo: hotstone228/F5-TTS-Russian
+    queue: tts.f5-tts
+    group: f5
+    tier: quality
+    languages: [ru]
+    license: CC-BY-NC-4.0
+    vram_gb: 3.0
+    load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--hotstone228--F5-TTS-Russian/snapshots/*/model_last.safetensors"
+    supports_cloning: true
+    supports_streaming: false
+    requires_voice: true
+    reference_max_seconds: 12
+    max_chunk_chars: 1000
+    description: F5-TTS community checkpoint for Russian
+    params:
+      - {key: "nfe_step", label: "Quality steps", type: "range", min: 4, max: 64, step: 1, default: 32}
+      - {key: "cfg_strength", label: "Reference strength", type: "range", min: 0.5, max: 4, step: 0.1, default: 2}
+
+  f5-tts-ja:
+    enabled: true
+    best_for: "Cloned Japanese speech"
+    class: app.models.f5_languages.F5Japanese
+    hf_repo: Jmica/F5TTS
+    queue: tts.f5-tts
+    group: f5
+    tier: quality
+    languages: [ja]
+    license: CC-BY-NC-4.0
+    vram_gb: 3.0
+    load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--Jmica--F5TTS/snapshots/*/JA_21999120/model_21999120.pt"
+    supports_cloning: true
+    supports_streaming: false
+    requires_voice: true
+    reference_max_seconds: 12
+    max_chunk_chars: 1000
+    description: F5-TTS community checkpoint for Japanese
+    params:
+      - {key: "nfe_step", label: "Quality steps", type: "range", min: 4, max: 64, step: 1, default: 32}
+      - {key: "cfg_strength", label: "Reference strength", type: "range", min: 0.5, max: 4, step: 0.1, default: 2}
+
+  # Orpheus multilingual research release (gated)
+
+  orpheus-3b-fr:
+    enabled: true
+    best_for: "Emotional French speech"
+    class: app.models.orpheus_languages.OrpheusFrench
+    hf_repo: canopylabs/3b-fr-ft-research_release
+    queue: tts.orpheus
+    group: orpheus
+    tier: quality
+    languages: [fr]
+    license: Apache-2.0
+    vram_gb: 7.0
+    load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--canopylabs--3b-fr-ft-research_release/snapshots/*/config.json"
+    supports_cloning: false
+    supports_streaming: true
+    max_chunk_chars: 200
+    exit_on_unload: true
+    seed: false
+    description: Orpheus 3B research checkpoint for French
+    params:
+      - {key: "speaker", label: "Speaker name", type: "text", max_length: 40, hint: "From the model card"}
+      - {key: "temperature", label: "Temperature", type: "range", min: 0.1, max: 1.5, step: 0.05, default: 0.6}
+      - {key: "top_p", label: "Top-p", type: "range", min: 0.05, max: 1, step: 0.05, default: 0.8}
+      - {key: "repetition_penalty", label: "Anti-repetition", type: "range", min: 1.1, max: 2, step: 0.05, default: 1.3}
+      - {key: "max_tokens", label: "Length limit (tokens)", type: "range", min: 200, max: 2400, step: 100, default: 1200}
+
+  orpheus-3b-de:
+    enabled: true
+    best_for: "Emotional German speech"
+    class: app.models.orpheus_languages.OrpheusGerman
+    hf_repo: canopylabs/3b-de-ft-research_release
+    queue: tts.orpheus
+    group: orpheus
+    tier: quality
+    languages: [de]
+    license: Apache-2.0
+    vram_gb: 7.0
+    load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--canopylabs--3b-de-ft-research_release/snapshots/*/config.json"
+    supports_cloning: false
+    supports_streaming: true
+    max_chunk_chars: 200
+    exit_on_unload: true
+    seed: false
+    description: Orpheus 3B research checkpoint for German
+    params:
+      - {key: "speaker", label: "Speaker name", type: "text", max_length: 40, hint: "From the model card"}
+      - {key: "temperature", label: "Temperature", type: "range", min: 0.1, max: 1.5, step: 0.05, default: 0.6}
+      - {key: "top_p", label: "Top-p", type: "range", min: 0.05, max: 1, step: 0.05, default: 0.8}
+      - {key: "repetition_penalty", label: "Anti-repetition", type: "range", min: 1.1, max: 2, step: 0.05, default: 1.3}
+      - {key: "max_tokens", label: "Length limit (tokens)", type: "range", min: 200, max: 2400, step: 100, default: 1200}
+
+  orpheus-3b-es-it:
+    enabled: true
+    best_for: "Emotional Spanish and Italian speech"
+    class: app.models.orpheus_languages.OrpheusSpanishItalian
+    hf_repo: canopylabs/3b-es_it-ft-research_release
+    queue: tts.orpheus
+    group: orpheus
+    tier: quality
+    languages: [es, it]
+    license: Apache-2.0
+    vram_gb: 7.0
+    load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--canopylabs--3b-es_it-ft-research_release/snapshots/*/config.json"
+    supports_cloning: false
+    supports_streaming: true
+    max_chunk_chars: 200
+    exit_on_unload: true
+    seed: false
+    description: Orpheus 3B research checkpoint for Spanish and Italian
+    params:
+      - {key: "speaker", label: "Speaker name", type: "text", max_length: 40, hint: "From the model card"}
+      - {key: "temperature", label: "Temperature", type: "range", min: 0.1, max: 1.5, step: 0.05, default: 0.6}
+      - {key: "top_p", label: "Top-p", type: "range", min: 0.05, max: 1, step: 0.05, default: 0.8}
+      - {key: "repetition_penalty", label: "Anti-repetition", type: "range", min: 1.1, max: 2, step: 0.05, default: 1.3}
+      - {key: "max_tokens", label: "Length limit (tokens)", type: "range", min: 200, max: 2400, step: 100, default: 1200}
+
+  orpheus-3b-zh:
+    enabled: true
+    best_for: "Emotional Mandarin speech"
+    class: app.models.orpheus_languages.OrpheusMandarin
+    hf_repo: canopylabs/3b-zh-ft-research_release
+    queue: tts.orpheus
+    group: orpheus
+    tier: quality
+    languages: [zh]
+    license: Apache-2.0
+    vram_gb: 7.0
+    load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--canopylabs--3b-zh-ft-research_release/snapshots/*/config.json"
+    supports_cloning: false
+    supports_streaming: true
+    max_chunk_chars: 200
+    exit_on_unload: true
+    seed: false
+    description: Orpheus 3B research checkpoint for Mandarin
+    params:
+      - {key: "speaker", label: "Speaker name", type: "text", max_length: 40, hint: "From the model card"}
+      - {key: "temperature", label: "Temperature", type: "range", min: 0.1, max: 1.5, step: 0.05, default: 0.6}
+      - {key: "top_p", label: "Top-p", type: "range", min: 0.05, max: 1, step: 0.05, default: 0.8}
+      - {key: "repetition_penalty", label: "Anti-repetition", type: "range", min: 1.1, max: 2, step: 0.05, default: 1.3}
+      - {key: "max_tokens", label: "Length limit (tokens)", type: "range", min: 200, max: 2400, step: 100, default: 1200}
+
+  orpheus-3b-ko:
+    enabled: true
+    best_for: "Emotional Korean speech"
+    class: app.models.orpheus_languages.OrpheusKorean
+    hf_repo: canopylabs/3b-ko-ft-research_release
+    queue: tts.orpheus
+    group: orpheus
+    tier: quality
+    languages: [ko]
+    license: Apache-2.0
+    vram_gb: 7.0
+    load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--canopylabs--3b-ko-ft-research_release/snapshots/*/config.json"
+    supports_cloning: false
+    supports_streaming: true
+    max_chunk_chars: 200
+    exit_on_unload: true
+    seed: false
+    description: Orpheus 3B research checkpoint for Korean
+    params:
+      - {key: "speaker", label: "Speaker name", type: "text", max_length: 40, hint: "From the model card"}
+      - {key: "temperature", label: "Temperature", type: "range", min: 0.1, max: 1.5, step: 0.05, default: 0.6}
+      - {key: "top_p", label: "Top-p", type: "range", min: 0.05, max: 1, step: 0.05, default: 0.8}
+      - {key: "repetition_penalty", label: "Anti-repetition", type: "range", min: 1.1, max: 2, step: 0.05, default: 1.3}
+      - {key: "max_tokens", label: "Length limit (tokens)", type: "range", min: 200, max: 2400, step: 100, default: 1200}
+
+  orpheus-3b-hi:
+    enabled: true
+    best_for: "Emotional Hindi speech"
+    class: app.models.orpheus_languages.OrpheusHindi
+    hf_repo: canopylabs/3b-hi-ft-research_release
+    queue: tts.orpheus
+    group: orpheus
+    tier: quality
+    languages: [hi]
+    license: Apache-2.0
+    vram_gb: 7.0
+    load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--canopylabs--3b-hi-ft-research_release/snapshots/*/config.json"
+    supports_cloning: false
+    supports_streaming: true
+    max_chunk_chars: 200
+    exit_on_unload: true
+    seed: false
+    description: Orpheus 3B research checkpoint for Hindi
+    params:
+      - {key: "speaker", label: "Speaker name", type: "text", max_length: 40, hint: "From the model card"}
+      - {key: "temperature", label: "Temperature", type: "range", min: 0.1, max: 1.5, step: 0.05, default: 0.6}
+      - {key: "top_p", label: "Top-p", type: "range", min: 0.05, max: 1, step: 0.05, default: 0.8}
+      - {key: "repetition_penalty", label: "Anti-repetition", type: "range", min: 1.1, max: 2, step: 0.05, default: 1.3}
+      - {key: "max_tokens", label: "Length limit (tokens)", type: "range", min: 200, max: 2400, step: 100, default: 1200}

@@ -17,9 +17,14 @@ import numpy as np
 from app.core.registry import ModelSpec
 from app.models.base import GenerateRequest, SpeakerVoice, TTSModelBase
 from app.services import stitch
-from app.services.script import Turn, native_chunks, split_marked, split_text, split_turns
-
-STREAM_RATE = 24000
+from app.services.script import (
+    Turn,
+    native_chunks,
+    split_marked,
+    split_text,
+    split_turns,
+    two_speaker_clip,
+)
 
 
 class Cancelled(Exception):
@@ -51,7 +56,12 @@ def _native_call(chunk: list[Turn], speakers: list[GenerateRequest]) -> Call:
         order = list(dict.fromkeys(speaker for speaker, _ in chunk))
         turns = [(order.index(speaker), text) for speaker, text in chunk]
         voices = [
-            SpeakerVoice(speakers[s].voice_id, speakers[s].extra.get("ref_text", "")) for s in order
+            SpeakerVoice(
+                speakers[s].voice_id,
+                speakers[s].extra.get("ref_text", ""),
+                tuple(speakers[s].extra.get("extra_references", ())),
+            )
+            for s in order
         ]
     return Call(chunk[0][0], replace(speakers[chunk[0][0]], voice_id=None), turns, voices)
 
@@ -59,6 +69,11 @@ def _native_call(chunk: list[Turn], speakers: list[GenerateRequest]) -> Call:
 def plan_script(spec: ModelSpec, turns: list[Turn], speakers: list[GenerateRequest]) -> list[Call]:
     """``speakers`` holds each speaker's request without text."""
     voiced = any(s.voice_id for s in speakers)
+    if spec.native_speakers and not spec.native_voices and two_speaker_clip(speakers):
+        clip = SpeakerVoice(speakers[0].voice_id, speakers[0].extra["ref_text"])
+        bare = replace(speakers[0], voice_id=None)
+        chunks = native_chunks(turns, spec.max_chunk_chars, spec.native_speakers)
+        return [Call(chunk[0][0], bare, chunk, [clip]) for chunk in chunks]
     if spec.native_speakers and len(speakers) > 1 and (spec.native_voices or not voiced):
         chunks = native_chunks(turns, spec.max_chunk_chars, spec.native_speakers)
         return [_native_call(chunk, speakers) for chunk in chunks]
@@ -87,6 +102,7 @@ def run(
 ) -> tuple[bytes, float, str]:
     """Return (audio, seconds, format). ``part_done`` may raise Cancelled."""
     streaming = getattr(model, "supports_streaming", False)
+    rate = getattr(model, "stream_sample_rate", 24000)
     chunk_index = 0
 
     def emit(pcm16: bytes) -> None:
@@ -96,7 +112,7 @@ def run(
                 "type": "audio_chunk",
                 "chunk_data": base64.b64encode(pcm16).decode("ascii"),
                 "chunk_index": chunk_index,
-                "sample_rate": STREAM_RATE,
+                "sample_rate": rate,
             }
         )
         chunk_index += 1
@@ -111,7 +127,7 @@ def run(
         call = calls[index]
         if streaming and call.turns is None:
             if index:
-                gap = stitch.silence(call.speaker != calls[index - 1].speaker, STREAM_RATE)
+                gap = stitch.silence(call.speaker != calls[index - 1].speaker, rate)
                 emit(gap.astype(np.int16).tobytes())
             chunks = []
             for pcm16 in model.stream_generate(call.request):
@@ -121,8 +137,8 @@ def run(
             if len(calls) == 1:
                 pcm = b"".join(chunks)
                 part_done(done, len(calls))
-                return _pcm_wav(pcm, STREAM_RATE), len(pcm) / 2 / STREAM_RATE, "wav"
-            parts[index] = stitch.Part(call.speaker, samples, STREAM_RATE)
+                return _pcm_wav(pcm, rate), len(pcm) / 2 / rate, "wav"
+            parts[index] = stitch.Part(call.speaker, samples, rate)
         else:
             if call.turns is None:
                 result = model.generate(call.request)

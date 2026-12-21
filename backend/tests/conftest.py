@@ -13,7 +13,14 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.config import settings
 from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def _no_optional_weights(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The registry's optional models depend on the machine's model store."""
+    monkeypatch.setattr(settings, "MODEL_STORE_ROOT", str(tmp_path / "store"))
 
 
 @pytest.fixture(scope="session")

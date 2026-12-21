@@ -105,6 +105,8 @@ class VoiceProfile(Base):
     reference_language: Mapped[str | None] = mapped_column(String(8), nullable=True)
     # Timestamped transcript of the reference clip (see app.asr.whisper.Transcript).
     reference_segments: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # Further clips of the same voice: [{"id", "path", "reference_text"}].
+    extra_references: Mapped[list | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

@@ -65,6 +65,8 @@ class Settings(BaseSettings):
 
     # File paths
     AUDIO_OUTPUT_DIR: str = "./audio_output"
+    # Where the containers mount MODEL_STORE_DIR; a model is listed only if its ``requires`` are here.
+    MODEL_STORE_ROOT: str = "/models"
     MODEL_CACHE_DIR: str = "./model_cache"
 
     # Models
@@ -72,6 +74,7 @@ class Settings(BaseSettings):
     VIBEVOICE_MODEL_PATH: str = "microsoft/VibeVoice-Realtime-0.5B"
     VIBEVOICE_1P5B_MODEL_PATH: str = "microsoft/VibeVoice-1.5B"
     FISH_SPEECH_MODEL_PATH: str = "fishaudio/s2-pro"
+    VIBEVOICE_7B_MODEL_PATH: str = "/models/vibevoice/VibeVoice-Large"
     QWEN3_TTS_MODEL_PATH: str = "Qwen/Qwen3-TTS"
     KOKORO_MODEL_PATH: str = "hexgrad/Kokoro-82M"
 
@@ -103,6 +106,8 @@ class Settings(BaseSettings):
 
     # OpenAI-compatible API. An empty token means no authentication on /v1.
     API_TOKEN: str = ""
+    # Largest recording taken for transcription, conversion, editing or a further clip.
+    MAX_UPLOAD_MB: int = 50
     OPENAI_WAIT_SECONDS: float = 300  # Open WebUI's default client timeout
 
     # CORS — comma-separated origins. The defaults cover the standard dev setup

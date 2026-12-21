@@ -21,11 +21,13 @@ from app.schemas.voices import (
     MAX_REFERENCE_TEXT_LEN,
     BuiltinVoice,
     SimilarityTestResponse,
+    VoiceFromJob,
     VoiceListResponse,
     VoiceProfileResponse,
     VoiceProfileUpdate,
     _normalise_reference_text,
 )
+from app.services import voice_library
 from app.tasks.eval_tasks import reference_similarity
 from app.tasks.tts_tasks import clone_voice
 
@@ -216,6 +218,57 @@ def create_voice_profile(
     return VoiceProfileResponse.model_validate(profile)
 
 
+def _profile_or_404(db: Session, voice_id: uuid.UUID) -> VoiceProfile:
+    profile = db.get(VoiceProfile, voice_id)
+    if not profile:
+        raise HTTPException(status_code=404, detail="Voice profile not found")
+    return profile
+
+
+@router.post("/from-job", response_model=VoiceProfileResponse, status_code=201)
+def create_voice_from_job(
+    request: VoiceFromJob, db: Session = Depends(get_db)
+) -> VoiceProfileResponse:
+    """Save a finished result, such as a designed voice, to the voice library."""
+    profile = voice_library.profile_from_job(db, request.job_id, request.name, request.model_id)
+    db.refresh(profile)
+    clone_voice.apply_async(args=[str(profile.id)], queue=queue_for(request.model_id))
+    if settings.AUTO_TRANSCRIBE_REFERENCES:
+        from app.tasks.asr_tasks import align_reference
+
+        align_reference.apply_async(args=[str(profile.id)], queue="tts.asr")
+    return VoiceProfileResponse.model_validate(profile)
+
+
+@router.post("/{voice_id}/clips", response_model=VoiceProfileResponse, status_code=201)
+def add_reference_clip(
+    voice_id: uuid.UUID,
+    reference_audio: UploadFile = File(..., description="Another clip of the voice, up to 15 s"),
+    reference_text: str = Form(
+        "", max_length=MAX_REFERENCE_TEXT_LEN, description="Transcript; auto-detected if empty"
+    ),
+    db: Session = Depends(get_db),
+) -> VoiceProfileResponse:
+    """Add a clip for models with the multi_reference capability."""
+    profile = _profile_or_404(db, voice_id)
+    try:
+        text = _normalise_reference_text(reference_text)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    clip_id = voice_library.add_clip(db, profile, reference_audio, text)
+    if not text and settings.AUTO_TRANSCRIBE_REFERENCES:
+        from app.tasks.asr_tasks import transcribe_clip
+
+        transcribe_clip.apply_async(args=[str(profile.id), clip_id], queue="tts.asr")
+    db.refresh(profile)
+    return VoiceProfileResponse.model_validate(profile)
+
+
+@router.delete("/{voice_id}/clips/{clip_id}", status_code=204)
+def remove_reference_clip(voice_id: uuid.UUID, clip_id: str, db: Session = Depends(get_db)) -> None:
+    voice_library.remove_clip(db, _profile_or_404(db, voice_id), clip_id)
+
+
 # NOTE: /builtin/{model_id} must come BEFORE /{voice_id} to avoid route conflicts
 @router.get("/builtin/{model_id}", response_model=list[BuiltinVoice])
 def list_builtin_voices(model_id: str) -> list[BuiltinVoice]:
@@ -396,6 +449,9 @@ def delete_voice_profile(voice_id: uuid.UUID, db: Session = Depends(get_db)) -> 
         path_str = getattr(profile, path_attr, None)
         if path_str:
             Path(path_str).unlink(missing_ok=True)
+
+    for path in voice_library.clip_paths(profile):
+        path.unlink(missing_ok=True)
 
     # Finished jobs stay in the history; they only lose the link to the profile.
     db.query(TTSJob).filter(TTSJob.voice_profile_id == profile.id).update(

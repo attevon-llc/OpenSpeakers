@@ -109,8 +109,10 @@ class DiaTTSModel(TTSModelBase):
         voices: list[SpeakerVoice],
         request: GenerateRequest,
     ) -> GenerateResult:
-        """Dia's own two-speaker form. Saved voices go turn by turn instead."""
-        if voices:
+        """Dia's own two-speaker form, unprompted or prompted by one clip of both speakers.
+        Two different saved voices go turn by turn instead.
+        """
+        if len(voices) > 1:
             raise ValueError("Dia takes one reference clip per call")
         lines: list[str] = []
         previous = None
@@ -118,7 +120,11 @@ class DiaTTSModel(TTSModelBase):
             # Upstream asks for alternating tags, so one speaker's turns are merged.
             lines.append(text if speaker == previous else f"[S{speaker + 1}] {text}")
             previous = speaker
-        return self.generate(replace(request, text=" ".join(lines), voice_id=None))
+        request = replace(request, text=" ".join(lines), voice_id=None)
+        if voices:
+            extra = {**request.extra, "ref_text": voices[0].ref_text}
+            request = replace(request, voice_id=voices[0].voice_id, extra=extra)
+        return self.generate(request)
 
     def generate(self, request: GenerateRequest) -> GenerateResult:
         if not self._loaded or self._model is None:

@@ -334,3 +334,14 @@ def prepare_reference_to_file(
 
     sf.write(str(cache_path), audio, sr, subtype="PCM_16")
     return cache_path
+
+
+def check_length(path: str, max_seconds: float = 30.0) -> None:
+    """Refuse a recording a model cannot take whole."""
+    import soundfile as sf
+
+    seconds = sf.info(path).duration
+    if seconds > max_seconds:
+        raise ReferenceAudioError(
+            f"the recording is {seconds:.0f} s long; this model takes at most {max_seconds:.0f} s"
+        )

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from app.core.celery import celery_app
@@ -124,3 +125,32 @@ def align_reference(voice_profile_id: str) -> dict:
         profile.reference_language = profile.reference_language or result.language
         db.commit()
     return {"voice_profile_id": voice_profile_id, "status": "aligned"}
+
+
+@celery_app.task(name="asr.transcribe_upload", soft_time_limit=540, time_limit=600)
+def transcribe_upload(path: str, language: str | None = None, prompt: str | None = None) -> dict:
+    """A transcription request from the API, which waits for this result."""
+    from app.asr.whisper import transcribe
+
+    return asdict(transcribe(path, language=language, prompt=prompt, allow_empty=True))
+
+
+@celery_app.task(name="asr.transcribe_clip", soft_time_limit=180, time_limit=240)
+def transcribe_clip(voice_profile_id: str, clip_id: str) -> dict:
+    """Write down what a voice's further reference clip says."""
+    from app.asr.whisper import transcribe
+
+    with _get_db() as db:
+        profile = db.get(VoiceProfile, uuid.UUID(voice_profile_id))
+        clips = list(profile.extra_references or []) if profile else []
+        clip = next((c for c in clips if c["id"] == clip_id), None)
+        if clip is None:
+            return {"voice_profile_id": voice_profile_id, "status": "missing"}
+        text = transcribe(clip["path"]).text
+        db.refresh(profile, with_for_update=True)  # clips may have changed meanwhile
+        profile.extra_references = [
+            {**c, "reference_text": text} if c["id"] == clip_id else c
+            for c in profile.extra_references or []
+        ]
+        db.commit()
+    return {"voice_profile_id": voice_profile_id, "status": "ready"}

@@ -40,6 +40,8 @@ class ModelInfo(BaseModel):
     vram_gb_estimate: float
     is_loaded: bool
     status: str  # "available" | "loading" | "loaded" | "unloading"
+    best_for: str = ""
+    capabilities: list[str] = []
     group: str
     queue: str
     tier: str  # "live" | "quality"

@@ -50,6 +50,9 @@ class VibeVoice1p5BModel(TTSModelBase):
         self._processor = None
         self._device: str = "cuda"
 
+    def _model_path(self) -> str:
+        return settings.VIBEVOICE_1P5B_MODEL_PATH
+
     def load(self, device: str = "cuda") -> None:
         import torch
         import torch._dynamo  # noqa: F401 — pre-import to prevent double CacheArtifact registration in PyTorch 2.6+
@@ -61,8 +64,8 @@ class VibeVoice1p5BModel(TTSModelBase):
         from vibevoice.processor import VibeVoiceProcessor
 
         self._device = device
-        model_path = settings.VIBEVOICE_1P5B_MODEL_PATH
-        logger.info("Loading VibeVoice 1.5B from %s on %s", model_path, device)
+        model_path = self._model_path()
+        logger.info("Loading %s from %s on %s", self.model_name, model_path, device)
 
         self._processor = VibeVoiceProcessor.from_pretrained(model_path)
 

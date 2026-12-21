@@ -85,7 +85,8 @@ def _voice_inputs(
         raise ValueError(f"Voice profile {voice_id} no longer exists")
 
     own_ref_text = extra.get("ref_text")
-    extra = dict(extra)
+    # File paths come from the saved profile only, never from a request.
+    extra = {key: value for key, value in extra.items() if key != "extra_references"}
     # Cloning models read the transcript from ``extra["ref_text"]``; a caller's own wins.
     if profile and profile.reference_text_status == "pending":
         _wait_for_transcript(profile, db, timeout_s=5.0)
@@ -93,6 +94,13 @@ def _voice_inputs(
         extra["ref_text"] = profile.reference_text
 
     spec = get_registry().get(model_id)
+    if profile and spec and spec.multi_reference and profile.extra_references:
+        # The model needs each clip's words, so one still being transcribed is left out.
+        extra["extra_references"] = [
+            (clip["path"], clip["reference_text"])
+            for clip in profile.extra_references
+            if clip["reference_text"]
+        ]
     limit = spec.reference_max_seconds if spec else None
     if (
         profile
@@ -154,6 +162,18 @@ def _plan(db, job: TTSJob, model) -> list[synthesis.Call]:
         for call in calls:
             call.request.extra.setdefault("seed", seed)
     return calls
+
+
+def _audio_task(db, job: TTSJob, model) -> tuple[bytes, float, str]:
+    """A job made from a recording (voice conversion or speech editing)."""
+    params = job.parameters or {}
+    request = _build_request(db, job)
+    if params["task"] == "convert":
+        result = model.convert(params["source"], request.voice_id, request)
+    else:
+        start, end = params["span"]
+        result = model.edit(params["source"], request, [(start, end)], [params["duration"]])
+    return result.audio_bytes, result.duration_seconds, result.format
 
 
 def _save_audio(job_id: str, audio: bytes, audio_format: str, output_format: str) -> Path:
@@ -249,7 +269,6 @@ def generate_tts(self: TTSTask, job_id: str) -> dict:
             if job.status == JobStatus.CANCELLED:
                 return _cancelled(job_id)
             _progress(job_id, "model_loading", 100, f"{model_id} loaded, starting synthesis…")
-            calls = _plan(db, job, model)
             _progress(job_id, "generating", 0, f"Generating {len(job.text)} characters…")
 
             def part_done(done: int, total: int) -> None:
@@ -263,9 +282,15 @@ def generate_tts(self: TTSTask, job_id: str) -> dict:
 
             # Returning here keeps the model loaded: a cancel is not a model failure.
             try:
-                audio_bytes, duration_seconds, audio_format = synthesis.run(
-                    model, calls, publish=lambda event: _pub(job_id, event), part_done=part_done
-                )
+                if params.get("task"):
+                    audio_bytes, duration_seconds, audio_format = _audio_task(db, job, model)
+                else:
+                    audio_bytes, duration_seconds, audio_format = synthesis.run(
+                        model,
+                        _plan(db, job, model),
+                        publish=lambda event: _pub(job_id, event),
+                        part_done=part_done,
+                    )
             except synthesis.Cancelled:
                 return _cancelled(job_id)
 
