@@ -29,6 +29,7 @@
   import ModelState from '#lib/components/ModelState.svelte';
   import ParamFields from '#lib/components/ParamFields.svelte';
   import ScriptEditor, { toLine, type Line } from '#lib/components/ScriptEditor.svelte';
+  import SaveVoice from '#lib/components/SaveVoice.svelte';
   import TagChips from '#lib/components/TagChips.svelte';
   import VoiceHint from '#lib/components/VoiceHint.svelte';
   import VoiceSelect from '#lib/components/VoiceSelect.svelte';
@@ -328,6 +329,9 @@
               <p class="text-meta text-fg-3">
                 Generated in {(job.processing_time_ms / 1000).toFixed(1)} s
               </p>
+            {/if}
+            {#if model?.capabilities.includes('voice_design') && !job.parameters?.script}
+              <SaveVoice jobId={job.id} />
             {/if}
             {#if job.voice_profile_id}
               <VoiceMatch

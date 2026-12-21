@@ -22,6 +22,7 @@ export interface VoiceProfile {
   similarity_count: number;
   /** Timed transcript of the reference; null until it has been transcribed. */
   reference_segments: { start: number; end: number; text: string }[] | null;
+  extra_references?: { id: string; reference_text: string | null }[];
 }
 
 export interface VoiceProfileUpdate {
@@ -73,6 +74,26 @@ export async function createVoiceProfile(
   }
   const res = await http.post<VoiceProfile>('/voices', form, { timeout: 120_000 });
   return res.data;
+}
+
+export async function createVoiceFromJob(
+  jobId: string,
+  name: string,
+  modelId: string
+): Promise<VoiceProfile> {
+  const body = { job_id: jobId, name, model_id: modelId };
+  return (await http.post<VoiceProfile>('/voices/from-job', body)).data;
+}
+
+export async function addVoiceClip(voiceId: string, clip: File): Promise<VoiceProfile> {
+  const form = new FormData();
+  form.append('reference_audio', clip);
+  const path = `/voices/${voiceId}/clips`;
+  return (await http.post<VoiceProfile>(path, form, { timeout: 120_000 })).data;
+}
+
+export async function deleteVoiceClip(voiceId: string, clipId: string): Promise<void> {
+  await http.delete(`/voices/${voiceId}/clips/${clipId}`);
 }
 
 export async function updateVoice(

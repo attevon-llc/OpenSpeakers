@@ -12,10 +12,12 @@
   } from '#lib/api/voices.js';
   import { formatTime } from '#lib/format.js';
   import { Generation } from '#lib/generation.svelte.js';
+  import { modelStore } from '#lib/stores/models.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
   import AudioPlayer from '../AudioPlayer.svelte';
   import GenerationStatus from '../GenerationStatus.svelte';
   import Modal from '../Modal.svelte';
+  import ExtraClips from './ExtraClips.svelte';
   import TranscriptChip from './TranscriptChip.svelte';
 
   let {
@@ -143,6 +145,10 @@
         </details>
       {/if}
     </div>
+
+    {#if modelStore.get(voice.model_id)?.capabilities.includes('multi_reference')}
+      <ExtraClips {voice} {onchange} />
+    {/if}
 
     <div class="space-y-2 border-t border-line pt-4">
       <label class="label" for="test-text">Test this voice</label>
