@@ -3,19 +3,25 @@ import { getModelsStatus, listModels } from '#lib/api/models.js';
 import { mergeStatus, type ModelInfo, type ModelsStatus } from '#lib/models.js';
 
 class ModelStore {
-  list = $state<ModelInfo[]>([]);
+  /** Every model, disabled ones too. */
+  all = $state<ModelInfo[]>([]);
   gpu = $state<ModelsStatus['gpu'] | null>(null);
   idleSeconds = $state<number | null>(null);
   loading = $state(true);
   error = $state('');
   #pending: Promise<void> | null = null;
 
+  /** The models that take work. */
+  get list(): ModelInfo[] {
+    return this.all.filter((m) => m.enabled);
+  }
+
   get active(): ModelInfo[] {
     return this.list.filter((m) => m.state !== 'idle');
   }
 
   get(id: string): ModelInfo | undefined {
-    return this.list.find((m) => m.id === id);
+    return this.all.find((m) => m.id === id);
   }
 
   /** Concurrent callers share one request. */
@@ -24,14 +30,21 @@ class ModelStore {
     return this.#pending;
   }
 
-  /** The list is static, so it is read once; polling only needs the status. */
+  /** After a settings change, which the list itself reflects. */
+  async reload(): Promise<void> {
+    await this.#pending;
+    this.all = [];
+    await this.refresh();
+  }
+
+  /** The list changes only with settings, so it is read once; polling needs only the status. */
   async #read(): Promise<void> {
     try {
       const [list, status] = await Promise.all([
-        this.list.length ? this.list : listModels(),
+        this.all.length ? this.all : listModels(),
         getModelsStatus(),
       ]);
-      this.list = mergeStatus(list, status);
+      this.all = mergeStatus(list, status);
       this.gpu = status.gpu;
       this.idleSeconds = status.idle_unload_seconds;
       this.error = '';

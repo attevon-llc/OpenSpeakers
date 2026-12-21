@@ -1,7 +1,8 @@
 <script lang="ts">
   import { languageName } from '#lib/format.js';
-  import { groupByTier } from '#lib/models.js';
+  import { groupByTier, type ModelInfo } from '#lib/models.js';
   import { modelStore } from '#lib/stores/models.svelte.js';
+  import ModelSettingsDialog from '#lib/components/ModelSettingsDialog.svelte';
   import ModelState from '#lib/components/ModelState.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
@@ -19,12 +20,13 @@
   let search = $state('');
   let wanted = $state<(typeof CAPABILITIES)[number][0][]>([]);
   const shown = $derived(
-    modelStore.list.filter(
+    modelStore.all.filter(
       (m) =>
         `${m.name} ${m.description}`.toLowerCase().includes(search.trim().toLowerCase()) &&
         wanted.every((key) => m[key])
     )
   );
+  let editing = $state<ModelInfo | null>(null);
 </script>
 
 <PageShell title="Models">
@@ -59,7 +61,7 @@
   {/if}
   {#if modelStore.loading}
     <Skeleton count={6} />
-  {:else if !modelStore.list.length}
+  {:else if !modelStore.all.length}
     <EmptyState icon="cpu" title="No models registered" />
   {:else if !shown.length}
     <EmptyState icon="cpu" title="No model matches the filters" />
@@ -92,12 +94,23 @@
               >
             {/if}
             <div class="mt-auto"><ModelState model={m} /></div>
-            <a class="btn-sm" href="/tts?model={m.id}">
-              Use in Speech<span class="sr-only">: {m.name}</span>
-            </a>
+            <div class="flex gap-2">
+              {#if m.enabled}
+                <a class="btn-sm grow" href="/tts?model={m.id}">
+                  Use in Speech<span class="sr-only">: {m.name}</span>
+                </a>
+              {/if}
+              <button type="button" class="btn-sm grow" onclick={() => (editing = m)}>
+                Settings<span class="sr-only">: {m.name}</span>
+              </button>
+            </div>
           </article>
         {/each}
       </div>
     </section>
   {/each}
+
+  {#if editing}
+    <ModelSettingsDialog model={editing} onclose={() => (editing = null)} />
+  {/if}
 </PageShell>
