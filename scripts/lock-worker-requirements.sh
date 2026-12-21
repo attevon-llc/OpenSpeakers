@@ -51,7 +51,7 @@ for input in requirements-worker-*.txt; do
             printf 'wetext<0.2\n' >> "$tmp/constraints"
             ;;
         # descript-audiotools caps protobuf below 3.20; fish-speech upstream overrides it the same way.
-        fish | dia) printf 'protobuf>=4.25,<6\n' >> "$tmp/overrides" ;;
+        fish | dia) printf 'protobuf>=6.33.6,<7\n' >> "$tmp/overrides" ;;
         orpheus) age=(--exclude-newer "$VLLM_ERA" "${exempt[@]}") ;;
     esac
     echo "== $name"
