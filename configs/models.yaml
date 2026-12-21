@@ -601,6 +601,7 @@ models:
     reference_min_seconds: 3
     reference_max_seconds: 60
     max_chunk_chars: 3000
+    exit_on_unload: true  # torch kept ~18 GB reserved after unload
     native_speakers: 4
     native_voices: true
     description: VibeVoice 7B — zero-shot cloning, multi-speaker, long-form

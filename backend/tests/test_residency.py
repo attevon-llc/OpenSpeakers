@@ -5,9 +5,12 @@ from __future__ import annotations
 import json
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
+from app.core.config import settings
+from app.core.registry import model_spec
 from app.gpu.lease import GpuBusyError, GpuLease, redis_lock_factory
 from app.gpu.state import ModelStateStore
 from app.models.manager import ModelManager
@@ -169,3 +172,20 @@ def test_failed_generation_drops_the_model(rig: Rig) -> None:
         raise ValueError("bad")
     assert rig.events[-1] == "unload f5-tts"
     assert rig.state("f5-tts") == "idle"
+
+
+def test_unloading_vibevoice_7b_restarts_its_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """torch keeps its ~18 GB segment after unload; only a new process gives it back."""
+    monkeypatch.setattr(settings, "MODEL_STORE_ROOT", str(tmp_path))
+    for pattern in model_spec("vibevoice-7b").requires:
+        path = tmp_path / pattern.replace("*", "abc")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    rig = Rig([], FakeRedis(), threading.Lock(), ids=("vibevoice-7b",))
+
+    rig.run("vibevoice-7b")
+    assert rig.exits == []
+    assert rig.manager.unload("vibevoice-7b")
+    assert rig.exits == ["exit"]
