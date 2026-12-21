@@ -97,6 +97,17 @@ def queue_for(model_id: str) -> str:
     return get_registry()[model_id].queue
 
 
+def gpu_env_name(queue: str) -> str:
+    """The variable that places a queue's worker: ``tts`` is MAIN, ``tts.f5-tts`` is F5."""
+    group = queue.partition(".")[2].split("-")[0] or "main"
+    return f"GPU_DEVICE_ID_{group.upper()}"
+
+
+def gpu_for(spec: ModelSpec) -> int:
+    """Host GPU index of the model's worker; GPU_DEVICE_ID unless the worker has its own."""
+    return int(os.environ.get(gpu_env_name(spec.queue)) or settings.GPU_DEVICE_ID)
+
+
 def queue_names() -> list[str]:
     return sorted({spec.queue for spec in _all_specs().values()})
 

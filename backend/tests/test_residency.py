@@ -28,7 +28,7 @@ class Rig:
             classes,
             store=ModelStateStore(redis),
             lease=GpuLease(lambda: FakeLock(gpu, self.lock_log), wait_seconds=0.2),
-            evict_others=lambda hostname: events.append(f"evict-others {hostname}"),
+            evict_others=lambda hostname, _gpu: events.append(f"evict-others {hostname}"),
             wait_for_vram=lambda _gb: None,
             exit_process=lambda: self.exits.append("exit"),
             idle_timeout=300,
@@ -108,7 +108,7 @@ def test_redis_lock_can_be_extended_from_another_thread() -> None:
             created.update(name=name, **kwargs)
 
     redis_lock_factory(Client())()
-    assert created == {"name": "openspeakers:gpu-lease", "timeout": 60, "thread_local": False}
+    assert created == {"name": "openspeakers:gpu-lease:0", "timeout": 60, "thread_local": False}
 
 
 def test_failed_load_leaves_nothing_loading() -> None:
