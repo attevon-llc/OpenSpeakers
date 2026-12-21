@@ -65,7 +65,7 @@
     <div class="grid grid-cols-3 gap-1" aria-hidden="true">
       {#each steps as step, i (step)}
         <div
-          class="h-1 rounded-full {i <= steps.indexOf(run.phase) ? 'bg-accent' : 'bg-surface-3'}"
+          class="h-1 rounded-full {i <= steps.indexOf(run.phase) ? 'bg-accent-fill' : 'bg-surface-3'}"
         ></div>
       {/each}
     </div>

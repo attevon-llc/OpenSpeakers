@@ -204,7 +204,7 @@
 
   {#if batchId}
     <div class="my-4 flex flex-wrap items-center gap-3">
-      <progress class="h-2 w-64" aria-label="Batch progress" max={jobs.length || 1} value={finished}></progress>
+      <progress class="progress h-2 w-64" aria-label="Batch progress" max={jobs.length || 1} value={finished}></progress>
       <span class="text-body">{finished} of {jobs.length || lines.length} done</span>
       {#if jobs.some((j) => j.status === 'complete')}
         <a class="btn-sm" href={getBatchZipUrl(batchId)} download>

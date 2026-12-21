@@ -3,6 +3,7 @@
   it plays, so a page of cards stays quick.
 -->
 <script lang="ts">
+  import { rangeFill } from '#lib/actions/rangeFill.js';
   import { formatTime } from '#lib/format.js';
   import Icon from './ui/Icon.svelte';
 
@@ -50,12 +51,13 @@
   </button>
   <input
     type="range"
-    class="min-w-0 flex-1"
+    class="range min-w-0 flex-1"
     min="0"
     max={total}
     step="0.01"
     disabled={!duration}
     bind:value={time}
+    {@attach rangeFill(time)}
     aria-label="Position in {label}"
     aria-valuetext="{formatTime(time)} of {formatTime(total)}"
   />

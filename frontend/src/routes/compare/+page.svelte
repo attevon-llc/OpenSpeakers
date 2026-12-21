@@ -1,5 +1,6 @@
 <!-- The same text through up to four models, one after another. -->
 <script lang="ts">
+  import { rangeFill } from '#lib/actions/rangeFill.js';
   import { onMount } from 'svelte';
   import { getAudioUrl } from '#lib/api/tts.js';
   import { listVoices, type VoiceProfile } from '#lib/api/voices.js';
@@ -117,7 +118,15 @@
       </label>
       <label class="label mb-0">
         Speed {speed.toFixed(1)}x
-        <input class="block" type="range" min="0.5" max="2" step="0.1" bind:value={speed} />
+        <input
+          class="range block"
+          type="range"
+          min="0.5"
+          max="2"
+          step="0.1"
+          bind:value={speed}
+          {@attach rangeFill(speed)}
+        />
       </label>
     </div>
     {#if unable.length}

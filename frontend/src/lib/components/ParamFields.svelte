@@ -1,5 +1,6 @@
 <!-- Speed, pitch, language, format and the settings the model's schema lists. -->
 <script lang="ts">
+  import { rangeFill } from '#lib/actions/rangeFill.js';
   import type { BuiltinVoice } from '#lib/api/voices.js';
   import { languageName } from '#lib/format.js';
   import type { ModelInfo } from '#lib/models.js';
@@ -56,13 +57,13 @@
   {#if model.speed}
     <label class="label">
       Speed {speed.toFixed(1)}x
-      <input class="w-full" type="range" min="0.5" max="2" step="0.1" bind:value={speed} />
+      <input class="range" type="range" min="0.5" max="2" step="0.1" bind:value={speed} {@attach rangeFill(speed)} />
     </label>
   {/if}
   {#if model.pitch}
     <label class="label">
       Pitch {pitch.toFixed(1)}
-      <input class="w-full" type="range" min="-12" max="12" step="0.5" bind:value={pitch} />
+      <input class="range" type="range" min="-12" max="12" step="0.5" bind:value={pitch} {@attach rangeFill(pitch)} />
     </label>
   {/if}
   {#each visibleParams(model.params, kinds) as p (p.key)}
@@ -71,7 +72,7 @@
         <label class="label mb-0">
           {p.label}: {values[p.key]}
           <input
-            class="w-full"
+            class="range"
             type="range"
             min={p.min}
             max={p.max}
@@ -79,6 +80,7 @@
             value={values[p.key]}
             aria-describedby={p.hint ? `${id}-${p.key}` : undefined}
             oninput={(e) => (values[p.key] = e.currentTarget.valueAsNumber)}
+            {@attach rangeFill(Number(values[p.key]))}
           />
         </label>
       {:else if p.type === 'text'}
