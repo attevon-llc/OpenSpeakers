@@ -59,6 +59,9 @@ class ModelSpec:
     seed: bool = True  # whether a seed changes the output
     aliases: list[str] = field(default_factory=list)
     openai_voices: dict[str, str] = field(default_factory=dict)
+    requires: list[str] = field(default_factory=list)  # globs under MODEL_STORE_ROOT
+    best_for: str = ""
+    voice_design: bool = False  # speaks in a voice invented from a written description
 
     def load_class(self) -> type:
         module, _, name = self.class_path.rpartition(".")
@@ -86,13 +89,21 @@ def _all_specs() -> dict[str, ModelSpec]:
     return specs
 
 
+@lru_cache
+def _in_store(root: str, patterns: tuple[str, ...]) -> bool:
+    """Checked once per process: newly downloaded weights show up after a restart."""
+    return all(any(Path(root).glob(pattern)) for pattern in patterns)
+
+
 def get_registry() -> dict[str, ModelSpec]:
-    """Enabled models, in file order."""
+    """Enabled models whose weights are present, in file order."""
     wanted = settings.enabled_model_list
     return {
         model_id: spec
         for model_id, spec in _all_specs().items()
-        if spec.enabled and (not wanted or model_id in wanted)
+        if spec.enabled
+        and (not wanted or model_id in wanted)
+        and _in_store(settings.MODEL_STORE_ROOT, tuple(spec.requires))
     }
 
 

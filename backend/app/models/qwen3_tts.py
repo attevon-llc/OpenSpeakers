@@ -206,11 +206,37 @@ class Qwen3TTSModel(TTSModelBase):
             format="wav",
         )
 
-    def _generate_clone(self, request: GenerateRequest, language: str) -> GenerateResult:
-        """Generate speech using voice cloning from reference audio."""
-        import soundfile as sf
+    def _clone_checkpoint(self) -> str:
+        from huggingface_hub import snapshot_download
+
+        return snapshot_download("Qwen/Qwen3-TTS-12Hz-1.7B-Base", local_files_only=False)
+
+    def _load_checkpoint(self, path: str) -> Any:
         import torch
         from qwen_tts import Qwen3TTSModel as QwenModel
+
+        attn_impl = "flash_attention_2"
+        try:
+            import flash_attn  # noqa: F401  # availability probe
+        except ImportError:
+            attn_impl = "sdpa"
+        return QwenModel.from_pretrained(
+            path, device_map=self._device, dtype=torch.bfloat16, attn_implementation=attn_impl
+        )
+
+    def _result(self, wavs, sample_rate: int) -> GenerateResult:
+        import soundfile as sf
+
+        if not wavs or len(wavs[0]) == 0:
+            raise RuntimeError(f"{self.model_name} generated no audio")
+        audio = self._to_float32_numpy(wavs[0])
+        buf = io.BytesIO()
+        sf.write(buf, audio, sample_rate, format="WAV")
+        return GenerateResult(buf.getvalue(), sample_rate, len(audio) / sample_rate, "wav")
+
+    def _generate_clone(self, request: GenerateRequest, language: str) -> GenerateResult:
+        """Generate speech using voice cloning from reference audio."""
+        import torch
 
         # Swap to the Base (cloning) model if not already loaded
         if self._clone_model is None:
@@ -223,22 +249,8 @@ class Qwen3TTSModel(TTSModelBase):
                 if torch.cuda.is_available():
                     torch.cuda.empty_cache()
 
-            attn_impl = "flash_attention_2"
-            try:
-                import flash_attn  # noqa: F401  # availability probe
-            except ImportError:
-                attn_impl = "sdpa"
-
             logger.info("Loading Qwen3 TTS Base model for voice cloning…")
-            from huggingface_hub import snapshot_download as _snap
-
-            base_path = _snap("Qwen/Qwen3-TTS-12Hz-1.7B-Base", local_files_only=False)
-            self._clone_model = QwenModel.from_pretrained(
-                base_path,
-                device_map=self._device,
-                dtype=torch.bfloat16,
-                attn_implementation=attn_impl,
-            )
+            self._clone_model = self._load_checkpoint(self._clone_checkpoint())
 
         ref_text = (request.extra.get("ref_text") or "").strip()
 
@@ -273,21 +285,7 @@ class Qwen3TTSModel(TTSModelBase):
                 torch.cuda.empty_cache()
             raise
 
-        if not wavs or len(wavs[0]) == 0:
-            raise RuntimeError("Qwen3 TTS clone generation produced no audio")
-
-        audio_np = self._to_float32_numpy(wavs[0])
-        duration = len(audio_np) / sample_rate
-
-        buf = io.BytesIO()
-        sf.write(buf, audio_np, sample_rate, format="WAV")
-
-        return GenerateResult(
-            audio_bytes=buf.getvalue(),
-            sample_rate=sample_rate,
-            duration_seconds=duration,
-            format="wav",
-        )
+        return self._result(wavs, sample_rate)
 
     def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002  # base class signature
         """Qwen3 TTS performs zero-shot cloning at inference time.

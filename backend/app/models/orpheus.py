@@ -71,7 +71,7 @@ class OrpheusTTSModel(TTSModelBase):
 
         _OModel._setup_engine = _patched_setup_engine
 
-        self._model = OrpheusModel(model_name="canopylabs/orpheus-3b-0.1-ft")
+        self._model = OrpheusModel(model_name=self.hf_repo)
         self._loaded = True
         logger.info("Orpheus 3B loaded (~24GB VRAM with 50%% gpu_memory_utilization)")
 
@@ -121,10 +121,12 @@ class OrpheusTTSModel(TTSModelBase):
 
         yield from self._speak(request)
 
-    def _speak(self, request: GenerateRequest):
+    def _voice(self, request: GenerateRequest) -> str | None:
         voice = request.voice_id or DEFAULT_VOICE
-        if voice not in ORPHEUS_VOICES:
-            voice = DEFAULT_VOICE
+        return voice if voice in ORPHEUS_VOICES else DEFAULT_VOICE
+
+    def _speak(self, request: GenerateRequest):
+        voice = self._voice(request)
         # Defaults of OrpheusModel.generate_tokens_sync in orpheus-speech 0.1.0.
         return self._model.generate_speech(
             prompt=request.text,
