@@ -35,7 +35,7 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
 
 # ── Configuration ───────────────────────────────────────────────────────────
 
-BASE_URL = "http://localhost:8080/api"
+BASE_URL = os.environ.get("OPENSPEAKERS_API_URL", "http://localhost:8080/api")
 DEFAULT_TIMEOUT = 300  # 5 minutes per model (includes hot-swap load time)
 POLL_INTERVAL = 3  # seconds between status polls
 TEST_TEXT = "Hello, this is a comprehensive test of the text to speech system."
@@ -426,7 +426,7 @@ def submit_clone_job(model_id: str, voice_id: str) -> str:
         "model_id": model_id,
         "text": text,
         "language": "en",
-        "voice_profile_id": voice_id,
+        "voice_id": voice_id,
     }
     return api_post("/tts/generate", payload)["job_id"]
 
@@ -452,22 +452,22 @@ def generate_kokoro_reference(timeout: int) -> Path:
     return CLONING_REFERENCE_PATH
 
 
-def upload_reference_as_voice(model_id: str, ref_path: Path, name: str) -> str:
-    """POST /api/voices with the reference WAV + the known transcript.
+def upload_reference_as_voice(
+    model_id: str, ref_path: Path, name: str, reference_text: str = CLONING_REFERENCE_TEXT
+) -> str:
+    """POST /api/voices with the reference WAV and, unless empty, its transcript.
 
-    Pre-filling ``reference_text`` skips the ASR worker, which we can't
-    assume is running.
+    Pre-filling ``reference_text`` skips the ASR worker; an empty one makes the app transcribe.
     """
     ctype = mimetypes.guess_type(str(ref_path))[0] or "audio/wav"
     with ref_path.open("rb") as fh:
         content = fh.read()
+    data = {"name": name, "model_id": model_id}
+    if reference_text:
+        data["reference_text"] = reference_text
     body = api_post_multipart(
         "/voices",
-        data={
-            "name": name,
-            "model_id": model_id,
-            "reference_text": CLONING_REFERENCE_TEXT,
-        },
+        data=data,
         files={"reference_audio": (ref_path.name, content, ctype)},
     )
     return body["id"]

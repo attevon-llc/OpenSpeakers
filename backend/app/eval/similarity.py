@@ -19,14 +19,12 @@ import logging
 import os
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import numpy as np
 
 from app.core.config import settings
-
-if TYPE_CHECKING:  # pragma: no cover — typing only
-    import torch
+from app.models._ref_audio import prepare_reference
 
 logger = logging.getLogger(__name__)
 
@@ -112,41 +110,34 @@ def _l2_normalize(vec: np.ndarray) -> np.ndarray:
     return (vec / norm).astype(np.float32, copy=False)
 
 
-def _load_audio_mono_16k(audio_path: str | Path) -> torch.Tensor:
-    """Load audio file → mono float32 tensor at 16 kHz, padded to ≥ _MIN_SECONDS."""
-    import torch
-    import torchaudio
+def load_audio_mono_16k(audio_path: str | Path) -> np.ndarray:
+    """Load audio file → 1-D float32 at 16 kHz, padded to ≥ _MIN_SECONDS.
 
-    path = str(audio_path)
-    waveform, sr = torchaudio.load(path)  # shape: (channels, samples)
-    if waveform.ndim != 2 or waveform.shape[1] == 0:
-        raise SimilarityError(f"audio file decoded to empty waveform: {path!r}")
-
-    # Mono: average channels.
-    if waveform.shape[0] > 1:
-        waveform = waveform.mean(dim=0, keepdim=True)
-
-    # Resample to 16 kHz if needed.
-    if sr != _TARGET_SR:
-        waveform = torchaudio.functional.resample(waveform, orig_freq=sr, new_freq=_TARGET_SR)
-
+    Decodes with soundfile/librosa like the model loaders: ``torchaudio.load`` on
+    torchaudio 2.10 needs TorchCodec, which the worker images do not carry.
+    """
+    audio, _ = prepare_reference(
+        audio_path,
+        _TARGET_SR,
+        min_seconds=0.0,
+        trim_silence=False,
+        normalize_loudness=False,
+    )
     # Pad with zeros up to _MIN_SECONDS to give ECAPA enough context.
-    min_samples = int(_MIN_SECONDS * _TARGET_SR)
-    if waveform.shape[1] < min_samples:
-        pad_amount = min_samples - waveform.shape[1]
-        waveform = torch.nn.functional.pad(waveform, (0, pad_amount))
-
-    return waveform
+    return np.pad(audio, (0, max(0, int(_MIN_SECONDS * _TARGET_SR) - len(audio))))
 
 
 def speaker_embedding(audio_path: str | Path) -> np.ndarray:
     """Return a 192-dim L2-normalized speaker embedding (numpy float32).
 
-    The audio is loaded with torchaudio, downmixed to mono, resampled to 16 kHz,
+    The audio is decoded, downmixed to mono, resampled to 16 kHz,
     and padded to at least 2 seconds before being passed to the ECAPA-TDNN encoder.
     """
     try:
-        waveform = _load_audio_mono_16k(audio_path)
+        audio = load_audio_mono_16k(audio_path)
+        import torch
+
+        waveform = torch.from_numpy(audio).unsqueeze(0)
         model = _get_model()
         with _model_lock:
             # encode_batch expects (batch, samples). Our waveform is (1, samples).
