@@ -78,17 +78,21 @@ class Qwen3TTSModel(TTSModelBase):
         self._device: str = "cuda"
 
     def load(self, device: str = "cuda") -> None:
+        self._device = device
+        self._load_custom_voice()
+
+    def _load_custom_voice(self) -> None:
         import torch
         from huggingface_hub import snapshot_download
         from qwen_tts import Qwen3TTSModel as QwenModel
 
-        self._device = device
+        device = self._device
         logger.info("Loading Qwen3 TTS CustomVoice on %s", device)
 
         # Determine attention implementation
         attn_impl = "flash_attention_2"
         try:
-            import flash_attn  # noqa: F401
+            import flash_attn  # noqa: F401  # availability probe
         except ImportError:
             attn_impl = "sdpa"
             logger.info("flash-attn not available, using sdpa for Qwen3 TTS")
@@ -131,7 +135,7 @@ class Qwen3TTSModel(TTSModelBase):
     def generate(self, request: GenerateRequest) -> GenerateResult:
         import soundfile as sf
 
-        if not self._loaded or self._custom_voice_model is None:
+        if not self._loaded:
             raise RuntimeError("Qwen3 TTS is not loaded")
 
         language = LANG_CODE_MAP.get(request.language, "English")
@@ -140,7 +144,11 @@ class Qwen3TTSModel(TTSModelBase):
         if request.voice_id and self._is_audio_file(request.voice_id):
             return self._generate_clone(request, language)
 
-        # Use built-in speaker (CustomVoice model)
+        # Use built-in speaker (CustomVoice model). A cloning job swapped it out; swap back.
+        if self._custom_voice_model is None:
+            self._clone_model = None
+            gc.collect()
+            self._load_custom_voice()
         speaker = self._resolve_speaker(request.voice_id)
         instruct = request.extra.get("instruct", "")
 
@@ -193,7 +201,7 @@ class Qwen3TTSModel(TTSModelBase):
 
             attn_impl = "flash_attention_2"
             try:
-                import flash_attn  # noqa: F401
+                import flash_attn  # noqa: F401  # availability probe
             except ImportError:
                 attn_impl = "sdpa"
 
@@ -231,8 +239,7 @@ class Qwen3TTSModel(TTSModelBase):
         try:
             wavs, sample_rate = self._clone_model.generate_voice_clone(**clone_kwargs)
         except Exception:
-            # Clean up to prevent broken state — tts_tasks.py finally will
-            # call unload_all() but we also clear here for safety.
+            # Drop the clone model so a broken one is never reused.
             del self._clone_model
             self._clone_model = None
             gc.collect()
@@ -256,7 +263,7 @@ class Qwen3TTSModel(TTSModelBase):
             format="wav",
         )
 
-    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002
+    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002  # base class signature
         """Qwen3 TTS performs zero-shot cloning at inference time.
 
         We just store the reference audio path — the cloning happens

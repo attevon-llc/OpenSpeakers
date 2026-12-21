@@ -38,7 +38,7 @@ from fastapi.websockets import WebSocketState
 from app.api.endpoints.system import _get_nvidia_smi_stats, _get_pynvml_info
 from app.core.config import settings
 from app.db.models import JobStatus, TTSJob
-from app.models.manager import ModelManager
+from app.gpu.state import current_model, read_states
 
 logger = logging.getLogger(__name__)
 
@@ -163,7 +163,6 @@ async def job_progress_ws(websocket: WebSocket, job_id: str) -> None:
 
 def _build_gpu_stats_payload() -> dict:
     """Build the GPU stats payload using pynvml (primary) or torch (fallback)."""
-    manager = ModelManager.get_instance()
     device_id = settings.GPU_DEVICE_ID
 
     # Try pynvml first — works without torch in the API container
@@ -193,7 +192,7 @@ def _build_gpu_stats_payload() -> dict:
     return {
         "type": "gpu_stats",
         "gpu": gpu_info,
-        "current_model": manager.current_model_id,
+        "current_model": current_model(read_states()),
     }
 
 

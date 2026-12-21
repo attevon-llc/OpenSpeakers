@@ -3,7 +3,7 @@ from __future__ import annotations
 import secrets
 from functools import lru_cache
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     @property
     def DATABASE_URL(self) -> str:
         return (
-            f"postgresql://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}"
+            f"postgresql+psycopg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}"
             f"@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
         )
 
@@ -51,6 +51,15 @@ class Settings(BaseSettings):
     # GPU
     GPU_DEVICE_ID: int = 0
     GPU_DEVICE: str = "cuda"
+    # Cap per worker; empty = the whole card.
+    GPU_MEMORY_LIMIT_GB: float | None = None
+    # Seconds an unused model stays loaded (0 = until another model needs the GPU).
+    MODEL_IDLE_TIMEOUT: int = 300
+
+    @field_validator("GPU_MEMORY_LIMIT_GB", mode="before")
+    @classmethod
+    def _empty_limit_is_none(cls, value: object) -> object:
+        return None if value == "" else value
 
     # File paths
     AUDIO_OUTPUT_DIR: str = "./audio_output"
@@ -81,10 +90,18 @@ class Settings(BaseSettings):
     # uploads no longer dispatch the auto-transcribe task and rely on manual
     # entry only.
     AUTO_TRANSCRIBE_REFERENCES: bool = True
+    # Optional OpenAI-compatible transcription endpoint; empty = the local worker only.
+    ASR_BASE_URL: str = ""
+    ASR_API_KEY: str = ""
+    ASR_MODEL: str = "whisper-1"
     # F5-TTS-specific opt-out: when ``False`` the F5 model will refuse to
     # invoke its built-in Whisper fallback for missing transcripts (avoids a
     # surprise 600 MB download in the worker container).
     F5_TTS_AUTO_TRANSCRIBE: bool = True
+
+    # OpenAI-compatible API. An empty token means no authentication on /v1.
+    API_TOKEN: str = ""
+    OPENAI_WAIT_SECONDS: float = 300  # Open WebUI's default client timeout
 
     # CORS — comma-separated origins. The defaults cover the standard dev setup
     # (Vite on 5173, docker-compose mapping to 5200, and the docker network).

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.registry import get_registry, queue_for
 from app.db.models import JobStatus, TTSJob, VoiceProfile
 from app.schemas.voices import (
     MAX_REFERENCE_TEXT_LEN,
@@ -75,19 +76,6 @@ def _attach_similarity_stats(
 
 router = APIRouter(prefix="/voices", tags=["voices"])
 
-# Models that run on dedicated worker queues instead of the default "tts" queue
-QUEUE_MAP: dict[str, str] = {
-    "fish-speech-s2": "tts.fish-speech",
-    "qwen3-tts": "tts.qwen3",
-    "orpheus-3b": "tts.orpheus",
-    "f5-tts": "tts.f5-tts",
-    "chatterbox": "tts.f5-tts",
-    "cosyvoice-2": "tts.f5-tts",
-    "xtts-v2": "tts.xtts",
-    "dia-1b": "tts.dia",
-    "bark": "tts.bark",
-}
-
 # Max reference audio duration in seconds (enforced upstream by the task)
 MAX_REFERENCE_AUDIO_MB = 50
 
@@ -120,6 +108,8 @@ async def create_voice_profile(
     reference transcript is auto-detected by faster-whisper unless the caller
     supplied ``reference_text`` (a power-user override that skips ASR).
     """
+    if model_id not in get_registry():
+        raise HTTPException(status_code=404, detail=f"Model {model_id!r} not found")
     # Normalise / validate the optional manual transcript first so we fail
     # fast before touching disk. The schema-level cap is enforced via
     # ``_normalise_reference_text`` semantics.
@@ -208,16 +198,17 @@ async def create_voice_profile(
     db.refresh(profile)
 
     # Dispatch embedding generation task (model-specific queue routing).
-    queue = QUEUE_MAP.get(model_id, "tts")
-    clone_voice.apply_async(args=[str(profile.id)], queue=queue)
+    clone_voice.apply_async(args=[str(profile.id)], queue=queue_for(model_id))
 
     # Dispatch auto-transcription unless the user pre-filled the transcript.
     # Sending args by name to keep the call site readable; the task lives in
     # a separate worker container so we route via apply_async + queue.
-    if ref_text_status == "pending" and settings.AUTO_TRANSCRIBE_REFERENCES:
-        from app.tasks.asr_tasks import transcribe_reference
+    # Every clip gets timestamps; a typed transcript is kept and only aligned.
+    if settings.AUTO_TRANSCRIBE_REFERENCES:
+        from app.tasks.asr_tasks import align_reference, transcribe_reference
 
-        transcribe_reference.apply_async(args=[str(profile.id)], queue="tts.asr")
+        task = transcribe_reference if ref_text_status == "pending" else align_reference
+        task.apply_async(args=[str(profile.id)], queue="tts.asr")
 
     return VoiceProfileResponse.model_validate(profile)
 
@@ -226,48 +217,25 @@ async def create_voice_profile(
 @router.get("/builtin/{model_id}", response_model=list[BuiltinVoice])
 def list_builtin_voices(model_id: str) -> list[BuiltinVoice]:
     """List built-in voices for a specific model."""
-    from app.models.manager import ModelManager
-
-    manager = ModelManager.get_instance()
-    if model_id not in manager.registered_ids:
+    spec = get_registry().get(model_id)
+    if spec is None:
         raise HTTPException(status_code=404, detail=f"Model {model_id!r} not found")
 
     builtin: list[BuiltinVoice] = []
+    for voice_id in spec.voices:
+        parts = voice_id.split("-")
+        lang = parts[0] if parts[0] in spec.languages else spec.languages[0]
+        gender = next((p for p in parts if p in ("female", "male")), None)
+        if model_id == "vibevoice":
+            from app.models.vibevoice import BUILTIN_VOICES
 
-    if model_id == "vibevoice":
-        from app.models.vibevoice import BUILTIN_VOICES
-
-        for voice_id, slug in BUILTIN_VOICES.items():
-            parts = voice_id.split("-")
-            lang = parts[0] if parts else "en"
-            gender = "female" if "woman" in slug else "male"
-            builtin.append(
-                BuiltinVoice(
-                    id=voice_id,
-                    name=voice_id,
-                    language=lang,
-                    gender=gender,
-                    model_id=model_id,
-                )
+            gender = "female" if "woman" in BUILTIN_VOICES[voice_id] else "male"
+            lang = parts[0]
+        builtin.append(
+            BuiltinVoice(
+                id=voice_id, name=voice_id, language=lang, gender=gender, model_id=model_id
             )
-
-    elif model_id == "kokoro":
-        from app.models.kokoro import KOKORO_VOICES
-
-        for voice_id in KOKORO_VOICES:
-            parts = voice_id.split("-")
-            lang = parts[0] if parts else "en"
-            gender = parts[1] if len(parts) > 1 else None
-            builtin.append(
-                BuiltinVoice(
-                    id=voice_id,
-                    name=voice_id,
-                    language=lang,
-                    gender=gender,
-                    model_id=model_id,
-                )
-            )
-
+        )
     return builtin
 
 
@@ -347,6 +315,7 @@ def retranscribe_voice_profile(
         raise HTTPException(status_code=404, detail="Voice profile not found")
 
     profile.reference_text = None
+    profile.reference_segments = None
     profile.reference_text_status = "pending"
     db.commit()
     db.refresh(profile)
@@ -438,5 +407,9 @@ def delete_voice_profile(voice_id: uuid.UUID, db: Session = Depends(get_db)) -> 
         if path_str:
             Path(path_str).unlink(missing_ok=True)
 
+    # Finished jobs stay in the history; they only lose the link to the profile.
+    db.query(TTSJob).filter(TTSJob.voice_profile_id == profile.id).update(
+        {TTSJob.voice_profile_id: None}
+    )
     db.delete(profile)
     db.commit()
