@@ -1,0 +1,10 @@
+# Test tiers. Every test file and every pytest marker belongs to one. A tier says what runs it and
+# what it needs, so a test with no tier is a failure and not a silent omission.
+# Split this tier (unit, integration, e2e, ...) as the suite grows. Globs: ** crosses directories.
+
+[tier.unit]
+description = "All tests, until they are split into tiers. Edit this."
+runs = "<the command that runs these tests>"
+needs = []
+paths = ["**/test_*.py", "backend/tests/**", "frontend/src/**/*.test.ts"]
+markers = ["integration", "slow", "unit"]

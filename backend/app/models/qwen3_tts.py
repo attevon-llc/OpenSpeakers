@@ -21,7 +21,7 @@ from typing import Any
 
 import numpy as np
 
-from app.models._ref_audio import prepare_reference
+from app.models._ref_audio import AUDIO_SUFFIXES, prepare_reference
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
 logger = logging.getLogger(__name__)
@@ -55,6 +55,26 @@ LANG_CODE_MAP: dict[str, str] = {
 
 DEFAULT_SPEAKER = "Ryan"
 
+# Passed only when set, so that unset ones keep the checkpoint's generation_config.json.
+SAMPLING = {
+    "temperature": float,
+    "top_p": float,
+    "top_k": int,
+    "repetition_penalty": float,
+    "max_new_tokens": int,
+}
+
+
+def _sampling(extra: dict) -> dict:
+    return {key: cast(extra[key]) for key, cast in SAMPLING.items() if key in extra}
+
+
+def _seed(extra: dict) -> None:
+    if "seed" in extra:
+        import torch
+
+        torch.manual_seed(int(extra["seed"]))
+
 
 class Qwen3TTSModel(TTSModelBase):
     """Qwen3 TTS — multilingual TTS with built-in speakers and voice cloning."""
@@ -78,17 +98,21 @@ class Qwen3TTSModel(TTSModelBase):
         self._device: str = "cuda"
 
     def load(self, device: str = "cuda") -> None:
+        self._device = device
+        self._load_custom_voice()
+
+    def _load_custom_voice(self) -> None:
         import torch
         from huggingface_hub import snapshot_download
         from qwen_tts import Qwen3TTSModel as QwenModel
 
-        self._device = device
+        device = self._device
         logger.info("Loading Qwen3 TTS CustomVoice on %s", device)
 
         # Determine attention implementation
         attn_impl = "flash_attention_2"
         try:
-            import flash_attn  # noqa: F401
+            import flash_attn  # noqa: F401  # availability probe
         except ImportError:
             attn_impl = "sdpa"
             logger.info("flash-attn not available, using sdpa for Qwen3 TTS")
@@ -131,16 +155,22 @@ class Qwen3TTSModel(TTSModelBase):
     def generate(self, request: GenerateRequest) -> GenerateResult:
         import soundfile as sf
 
-        if not self._loaded or self._custom_voice_model is None:
+        if not self._loaded:
             raise RuntimeError("Qwen3 TTS is not loaded")
 
         language = LANG_CODE_MAP.get(request.language, "English")
+        if request.extra.get("auto_language"):
+            language = "Auto"
 
         # Check if voice_id is a file path (voice cloning)
         if request.voice_id and self._is_audio_file(request.voice_id):
             return self._generate_clone(request, language)
 
-        # Use built-in speaker (CustomVoice model)
+        # Use built-in speaker (CustomVoice model). A cloning job swapped it out; swap back.
+        if self._custom_voice_model is None:
+            self._clone_model = None
+            gc.collect()
+            self._load_custom_voice()
         speaker = self._resolve_speaker(request.voice_id)
         instruct = request.extra.get("instruct", "")
 
@@ -151,11 +181,13 @@ class Qwen3TTSModel(TTSModelBase):
             len(request.text),
         )
 
+        _seed(request.extra)
         wavs, sample_rate = self._custom_voice_model.generate_custom_voice(
             text=request.text,
             language=language,
             speaker=speaker,
             instruct=instruct,
+            **_sampling(request.extra),
         )
 
         if not wavs or len(wavs[0]) == 0:
@@ -174,11 +206,37 @@ class Qwen3TTSModel(TTSModelBase):
             format="wav",
         )
 
-    def _generate_clone(self, request: GenerateRequest, language: str) -> GenerateResult:
-        """Generate speech using voice cloning from reference audio."""
-        import soundfile as sf
+    def _clone_checkpoint(self) -> str:
+        from huggingface_hub import snapshot_download
+
+        return snapshot_download("Qwen/Qwen3-TTS-12Hz-1.7B-Base", local_files_only=False)
+
+    def _load_checkpoint(self, path: str) -> Any:
         import torch
         from qwen_tts import Qwen3TTSModel as QwenModel
+
+        attn_impl = "flash_attention_2"
+        try:
+            import flash_attn  # noqa: F401  # availability probe
+        except ImportError:
+            attn_impl = "sdpa"
+        return QwenModel.from_pretrained(
+            path, device_map=self._device, dtype=torch.bfloat16, attn_implementation=attn_impl
+        )
+
+    def _result(self, wavs, sample_rate: int) -> GenerateResult:
+        import soundfile as sf
+
+        if not wavs or len(wavs[0]) == 0:
+            raise RuntimeError(f"{self.model_name} generated no audio")
+        audio = self._to_float32_numpy(wavs[0])
+        buf = io.BytesIO()
+        sf.write(buf, audio, sample_rate, format="WAV")
+        return GenerateResult(buf.getvalue(), sample_rate, len(audio) / sample_rate, "wav")
+
+    def _generate_clone(self, request: GenerateRequest, language: str) -> GenerateResult:
+        """Generate speech using voice cloning from reference audio."""
+        import torch
 
         # Swap to the Base (cloning) model if not already loaded
         if self._clone_model is None:
@@ -191,22 +249,8 @@ class Qwen3TTSModel(TTSModelBase):
                 if torch.cuda.is_available():
                     torch.cuda.empty_cache()
 
-            attn_impl = "flash_attention_2"
-            try:
-                import flash_attn  # noqa: F401
-            except ImportError:
-                attn_impl = "sdpa"
-
             logger.info("Loading Qwen3 TTS Base model for voice cloning…")
-            from huggingface_hub import snapshot_download as _snap
-
-            base_path = _snap("Qwen/Qwen3-TTS-12Hz-1.7B-Base", local_files_only=False)
-            self._clone_model = QwenModel.from_pretrained(
-                base_path,
-                device_map=self._device,
-                dtype=torch.bfloat16,
-                attn_implementation=attn_impl,
-            )
+            self._clone_model = self._load_checkpoint(self._clone_checkpoint())
 
         ref_text = (request.extra.get("ref_text") or "").strip()
 
@@ -219,8 +263,9 @@ class Qwen3TTSModel(TTSModelBase):
             "text": request.text,
             "language": language,
             "ref_audio": (audio_arr, ref_sr),
+            **_sampling(request.extra),
         }
-        if ref_text:
+        if ref_text and not request.extra.get("x_vector_only"):
             # Full-quality clone with transcript.
             clone_kwargs["ref_text"] = ref_text
         else:
@@ -228,11 +273,11 @@ class Qwen3TTSModel(TTSModelBase):
             # set x_vector_only_mode=True so only the speaker embedding is used.
             clone_kwargs["x_vector_only_mode"] = True
 
+        _seed(request.extra)
         try:
             wavs, sample_rate = self._clone_model.generate_voice_clone(**clone_kwargs)
         except Exception:
-            # Clean up to prevent broken state — tts_tasks.py finally will
-            # call unload_all() but we also clear here for safety.
+            # Drop the clone model so a broken one is never reused.
             del self._clone_model
             self._clone_model = None
             gc.collect()
@@ -240,23 +285,9 @@ class Qwen3TTSModel(TTSModelBase):
                 torch.cuda.empty_cache()
             raise
 
-        if not wavs or len(wavs[0]) == 0:
-            raise RuntimeError("Qwen3 TTS clone generation produced no audio")
+        return self._result(wavs, sample_rate)
 
-        audio_np = self._to_float32_numpy(wavs[0])
-        duration = len(audio_np) / sample_rate
-
-        buf = io.BytesIO()
-        sf.write(buf, audio_np, sample_rate, format="WAV")
-
-        return GenerateResult(
-            audio_bytes=buf.getvalue(),
-            sample_rate=sample_rate,
-            duration_seconds=duration,
-            format="wav",
-        )
-
-    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002
+    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002  # base class signature
         """Qwen3 TTS performs zero-shot cloning at inference time.
 
         We just store the reference audio path — the cloning happens
@@ -301,10 +332,4 @@ class Qwen3TTSModel(TTSModelBase):
         from pathlib import Path
 
         p = Path(path)
-        return p.exists() and p.suffix.lower() in {
-            ".wav",
-            ".mp3",
-            ".flac",
-            ".ogg",
-            ".m4a",
-        }
+        return p.exists() and p.suffix.lower() in AUDIO_SUFFIXES

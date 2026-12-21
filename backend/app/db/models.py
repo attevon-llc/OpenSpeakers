@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from enum import Enum as PyEnum
+from enum import StrEnum
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
+    Boolean,
     DateTime,
     Enum,
     Float,
     ForeignKey,
+    Identity,
     Integer,
     String,
     Text,
@@ -23,7 +26,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
 
-class JobStatus(str, PyEnum):
+class JobStatus(StrEnum):
     PENDING = "pending"
     RUNNING = "running"
     COMPLETE = "complete"
@@ -103,10 +106,33 @@ class VoiceProfile(Base):
         String(16), nullable=False, server_default="pending"
     )
     reference_language: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    # Timestamped transcript of the reference clip (see app.asr.whisper.Transcript).
+    reference_segments: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # Further clips of the same voice: [{"id", "path", "reference_text"}].
+    extra_references: Mapped[list | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
     jobs: Mapped[list[TTSJob]] = relationship(
         "TTSJob", back_populates="voice_profile", lazy="select"
+    )
+
+
+class ModelSetting(Base):
+    """What the UI changed for one model, or for all of them (``model_id`` "*")."""
+
+    __tablename__ = "model_settings"
+
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), Identity(always=True), primary_key=True
+    )
+    model_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    gpu: Mapped[int | None] = mapped_column(Integer, nullable=True)  # host index
+    enabled: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    keep_loaded: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    idle_unload_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    memory_cap_gb: Mapped[float | None] = mapped_column(Float, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )

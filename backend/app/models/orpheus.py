@@ -11,11 +11,16 @@ import io
 import logging
 import wave
 
+from app.gpu.inventory import explicit_device
+from app.gpu.memory import memory_fraction
+from app.models._threads import ending_on_error
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
 logger = logging.getLogger(__name__)
 
-ORPHEUS_VOICES = ["zoe", "zac", "jess", "leo", "mia", "julia", "leah"]
+# The README's voices (tara first) plus julia from the 0.1.0 package list, which omits tara and
+# dan. generate_speech does not check the name. https://github.com/canopyai/Orpheus-TTS
+ORPHEUS_VOICES = ["tara", "leah", "jess", "leo", "dan", "mia", "zac", "zoe", "julia"]
 ORPHEUS_EMOTION_TAGS = [
     "<laugh>",
     "<chuckle>",
@@ -30,12 +35,13 @@ DEFAULT_VOICE = "zoe"
 SAMPLE_RATE = 24000
 
 
+MAX_MODEL_LEN = 8192  # prompt plus max_tokens of audio codes
+
+
 class OrpheusTTSModel(TTSModelBase):
     model_id = "orpheus-3b"
     model_name = "Orpheus 3B"
-    description = (
-        "Canopy Labs Orpheus 3B — Llama-based, emotion tags, zero-shot cloning, ~200ms latency"
-    )
+    description = "Canopy Labs Orpheus 3B — Llama-based, emotion tags, ~200ms latency"
     supports_voice_cloning = False
     supports_streaming = True
     supports_speed = False
@@ -44,16 +50,17 @@ class OrpheusTTSModel(TTSModelBase):
     vram_gb_estimate = 7.0
     help_text = (
         "Emotional speech with inline tags: <laugh>, <sigh>, <gasp>, <cough>. "
-        "7 built-in voices (zoe, zac, jess, leo, mia, julia, leah). English only. "
+        "9 built-in voices. English only. "
         "Powered by vLLM — first load is slow but subsequent generations are fast."
     )
 
     def __init__(self) -> None:
         self._model = None
+        self._stream_errors: list[BaseException] = []
 
     def load(self, device: str = "cuda") -> None:
         logger.info("Loading Orpheus 3B on %s", device)
-        from orpheus_tts import OrpheusModel
+        from orpheus_tts import OrpheusModel, decoder
         from orpheus_tts.engine_class import OrpheusModel as _OModel
         from vllm import AsyncEngineArgs, AsyncLLMEngine
 
@@ -64,13 +71,23 @@ class OrpheusTTSModel(TTSModelBase):
             engine_args = AsyncEngineArgs(
                 model=self_inner.model_name,
                 dtype=self_inner.dtype,
-                gpu_memory_utilization=0.5,
+                # The model's own 131k window needs ~14 GiB of KV cache; speech uses a fraction.
+                max_model_len=MAX_MODEL_LEN,
+                gpu_memory_utilization=memory_fraction() or 0.5,
             )
             return AsyncLLMEngine.from_engine_args(engine_args)
 
         _OModel._setup_engine = _patched_setup_engine
+        # The audio decoder runs on a thread of the library's own, where "cuda" is card 0.
+        decoder.snac_device = explicit_device("cuda")
+        decoder.model.to(decoder.snac_device)
 
-        self._model = OrpheusModel(model_name="canopylabs/orpheus-3b-0.1-ft")
+        self._model = OrpheusModel(model_name=self.hf_repo)
+        # generate_speech runs the engine and the decoder on threads that never end their
+        # streams on an error, which would leave the job hanging with the GPU lease.
+        engine = self._model.engine
+        engine.generate = ending_on_error(engine.generate, self._stream_errors)
+        decoder.tokens_decoder = ending_on_error(decoder.tokens_decoder, self._stream_errors)
         self._loaded = True
         logger.info("Orpheus 3B loaded (~24GB VRAM with 50%% gpu_memory_utilization)")
 
@@ -94,22 +111,7 @@ class OrpheusTTSModel(TTSModelBase):
         if not self._loaded or self._model is None:
             raise RuntimeError("Orpheus 3B is not loaded")
 
-        voice = request.voice_id or DEFAULT_VOICE
-        if voice not in ORPHEUS_VOICES:
-            voice = DEFAULT_VOICE
-        temperature = float(request.extra.get("temperature", 0.6))
-        top_p = float(request.extra.get("top_p", 0.95))
-
-        all_chunks = []
-        for audio_chunk in self._model.generate_speech(
-            prompt=request.text,
-            voice=voice,
-            temperature=temperature,
-            top_p=top_p,
-        ):
-            all_chunks.append(audio_chunk)
-
-        all_pcm = b"".join(all_chunks)
+        all_pcm = b"".join(self._speak(request))
         num_samples = len(all_pcm) // 2
         duration = num_samples / SAMPLE_RATE
 
@@ -133,15 +135,23 @@ class OrpheusTTSModel(TTSModelBase):
         if not self._loaded or self._model is None:
             raise RuntimeError("Orpheus 3B is not loaded")
 
-        voice = request.voice_id or DEFAULT_VOICE
-        if voice not in ORPHEUS_VOICES:
-            voice = DEFAULT_VOICE
-        temperature = float(request.extra.get("temperature", 0.6))
-        top_p = float(request.extra.get("top_p", 0.95))
+        yield from self._speak(request)
 
+    def _voice(self, request: GenerateRequest) -> str | None:
+        voice = request.voice_id or DEFAULT_VOICE
+        return voice if voice in ORPHEUS_VOICES else DEFAULT_VOICE
+
+    def _speak(self, request: GenerateRequest):
+        voice = self._voice(request)
+        self._stream_errors.clear()
+        # Defaults of OrpheusModel.generate_tokens_sync in orpheus-speech 0.1.0.
         yield from self._model.generate_speech(
             prompt=request.text,
             voice=voice,
-            temperature=temperature,
-            top_p=top_p,
+            temperature=float(request.extra.get("temperature", 0.6)),
+            top_p=float(request.extra.get("top_p", 0.8)),
+            repetition_penalty=float(request.extra.get("repetition_penalty", 1.3)),
+            max_tokens=int(request.extra.get("max_tokens", 1200)),
         )
+        if self._stream_errors:
+            raise self._stream_errors[0]

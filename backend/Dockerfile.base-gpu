@@ -1,48 +1,44 @@
-# OpenSpeakers GPU base image
-# Provides: PyTorch 2.x cu128, common audio/ML deps, NVIDIA env vars baked in.
-# NVIDIA_VISIBLE_DEVICES=all is baked in so containers built from this base
-# can see the GPU without extra docker-compose config.
+# Base of every GPU worker: PyTorch cu128, the non-root user and the model-store layout.
+# Compose builds it first (service gpu-base). Which GPU is visible is decided by docker-compose.gpu.yml,
+# never by the image. flash-attn needs nvcc to build; models fall back to sdpa.
 #
-# NOTE: flash-attn is NOT included here because it requires nvcc (CUDA dev toolkit)
-# at build time, which is not available in python:3.12-slim. Workers that want
-# flash-attn should install it individually; all models fall back to sdpa gracefully.
-#
-# Build:
-#   docker build -t open_speakers-gpu-base:latest \
-#     -f backend/Dockerfile.base-gpu backend/
-#
-# Usage in secondary worker Dockerfiles:
-#   FROM open_speakers-gpu-base:latest
-
-FROM python:3.12-slim
+# Version holds: Python 3.12 because kokoro 0.9.4 requires <3.13; torch 2.10 (cu128) because Orpheus'
+# vLLM 0.19.1 is the last release built for it (see scripts/lock-worker-requirements.sh).
+FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
 
 ENV DEBIAN_FRONTEND=noninteractive \
-    NVIDIA_VISIBLE_DEVICES=all \
     NVIDIA_DRIVER_CAPABILITIES=compute,utility \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app \
+    HOME=/home/appuser \
+    HF_HOME=/models/open_speakers/huggingface \
+    HF_HUB_OFFLINE=1 \
+    HF_MODULES_CACHE=/home/appuser/.cache/hf_modules \
+    TORCH_HOME=/models/open_speakers/torch \
+    PIP_BUILD_CONSTRAINT=/etc/pip-build-constraints.txt \
+    PIP_CONSTRAINT=/etc/pip-build-constraints.txt
 
 WORKDIR /app
 
-# System dependencies common to all GPU workers
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    git \
     ffmpeg \
-    libsndfile1 \
-    libpq-dev \
-    gcc \
     g++ \
+    gcc \
+    git \
+    libsndfile1 \
     && rm -rf /var/lib/apt/lists/*
 
-# PyTorch 2.10 cu128 — pinned for reproducibility
-RUN pip install --no-cache-dir \
-    "torch==2.10.0" \
-    "torchaudio==2.10.0" \
+# Some source distributions still import pkg_resources while building (pip before 25.3 reads only
+# PIP_CONSTRAINT for build environments).
+RUN echo 'setuptools<81' > /etc/pip-build-constraints.txt
+
+RUN pip install --no-cache-dir torch==2.10.0 torchaudio==2.10.0 \
     --index-url https://download.pytorch.org/whl/cu128
 
-# Common audio/ML packages shared across all workers
-RUN pip install --no-cache-dir \
-    "soundfile>=0.12.1" \
-    "numpy>=1.26.0" \
-    "scipy>=1.13.0" \
-    "librosa>=0.10.2" \
-    "accelerate>=0.34.0"
+# descript-audio-codec looks for its weights under ~/.cache; they live in the model store.
+RUN useradd --create-home --uid 1000 --user-group appuser \
+    && mkdir -p /home/appuser/.cache/descript /app/audio_output \
+    && ln -s /models/open_speakers/dac /home/appuser/.cache/descript/dac \
+    && chown -R appuser:appuser /home/appuser /app
+
+USER 1000

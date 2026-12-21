@@ -1,196 +1,128 @@
-<!-- Model Browser Page -->
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import type { ModelInfo } from '$lib/api/models';
-  import { models, modelsLoading, modelsError, refreshModels } from '$stores/models';
+  import { languageName } from '#lib/format.js';
+  import { JOBS, jobOf } from '#lib/modelJobs.js';
+  import { groupByTier, type ModelInfo } from '#lib/models.js';
+  import { modelStore } from '#lib/stores/models.svelte.js';
+  import JobIcon from '#lib/components/JobIcon.svelte';
+  import ModelSettingsDialog from '#lib/components/ModelSettingsDialog.svelte';
+  import ModelState from '#lib/components/ModelState.svelte';
+  import EmptyState from '#lib/components/ui/EmptyState.svelte';
+  import ErrorState from '#lib/components/ui/ErrorState.svelte';
+  import PageHeader from '#lib/components/ui/PageHeader.svelte';
+  import PageShell from '#lib/components/ui/PageShell.svelte';
+  import Skeleton from '#lib/components/ui/Skeleton.svelte';
 
-  let filterStreaming = $state(false);
-  let filterCloning = $state(false);
-  let filterDialogue = $state(false);
-  let searchQuery = $state('');
+  const idle = $derived(modelStore.idleSeconds);
 
-  onMount(() => {
-    // Always refresh on direct navigation (layout may not have loaded yet)
-    refreshModels();
-  });
-
-  const filteredModels = $derived(
-    models.filter((m) => {
-      if (filterStreaming && !m.supports_streaming) return false;
-      if (filterCloning && !m.supports_voice_cloning) return false;
-      if (filterDialogue && !m.supports_dialogue) return false;
-      if (
-        searchQuery &&
-        !m.name.toLowerCase().includes(searchQuery.toLowerCase()) &&
-        !m.id.toLowerCase().includes(searchQuery.toLowerCase())
-      ) return false;
-      return true;
-    })
+  const CAPABILITIES = [
+    ['cloning', 'Cloning'],
+    ['streaming', 'Streaming'],
+    ['dialogue', 'Dialogue'],
+  ] as const;
+  let search = $state('');
+  let wanted = $state<(typeof CAPABILITIES)[number][0][]>([]);
+  const shown = $derived(
+    modelStore.all.filter(
+      (m) =>
+        `${m.name} ${m.description}`.toLowerCase().includes(search.trim().toLowerCase()) &&
+        wanted.every((key) => m[key])
+    )
   );
-
-  const loadedModel = $derived(models.find((m) => m.status === 'loaded'));
-
-  function getStatusBadge(status: string): string {
-    if (status === 'loaded') return 'bg-green-900/50 text-green-300 border border-green-700';
-    if (status === 'loading') return 'bg-blue-900/50 text-blue-300 border border-blue-700 animate-pulse';
-    return 'bg-gray-700/50 text-gray-400 border border-gray-600';
-  }
-
-  function vramColor(gb: number): string {
-    if (gb <= 4) return 'bg-green-500';
-    if (gb <= 12) return 'bg-yellow-500';
-    return 'bg-red-500';
-  }
+  let editing = $state<ModelInfo | null>(null);
 </script>
 
-<svelte:head><title>Models — OpenSpeakers</title></svelte:head>
+<PageShell title="Models">
+  <PageHeader
+    title="Models"
+    description="A model is loaded into GPU memory on first use. Load one ahead of time to skip the wait{idle
+      ? `; idle models unload after ${Math.round(idle / 60)} min`
+      : ''}."
+  />
 
-<div class="max-w-5xl mx-auto p-6">
-  <div class="flex items-center justify-between mb-6">
-    <div>
-      <h1 class="text-2xl font-bold text-white">Models</h1>
-      {#if loadedModel}
-        <p class="text-sm text-gray-400 mt-1">Currently loaded: <span class="text-green-400">{loadedModel.name}</span></p>
-      {:else}
-        <p class="text-sm text-gray-400 mt-1">No model currently loaded in GPU</p>
-      {/if}
-    </div>
-    <div class="flex items-center gap-3">
-      <span class="text-sm text-gray-500">{models.length} registered model{models.length !== 1 ? 's' : ''}</span>
-      <button
-        onclick={refreshModels}
-        disabled={modelsLoading()}
-        class="px-3 py-1.5 rounded-lg bg-gray-700 hover:bg-gray-600 text-white text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-      >
-        {#if modelsLoading()}
-          <span class="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin inline-block"></span>
-        {:else}
-          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-          </svg>
-        {/if}
-        Refresh
-      </button>
-    </div>
-  </div>
-
-  {#if modelsError()}
-    <div class="mb-4 flex items-center gap-3 p-3 rounded-lg bg-red-900/20 border border-red-700/50 text-sm text-red-300">
-      <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-      </svg>
-      {modelsError()}
-      <button onclick={refreshModels} class="ml-auto text-xs underline hover:no-underline">Retry</button>
-    </div>
-  {/if}
-
-  <!-- Filters -->
-  <div class="flex flex-wrap gap-3 mb-6">
+  <div class="mb-4 flex flex-wrap items-center gap-4">
     <input
-      type="text"
-      placeholder="Search models…"
-      bind:value={searchQuery}
-      class="bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white text-sm placeholder-gray-500 focus:border-primary-500 focus:outline-none"
+      class="input max-w-xs"
+      type="search"
+      aria-label="Search models"
+      placeholder="Search models"
+      bind:value={search}
     />
-    <label class="flex items-center gap-2 text-sm text-gray-300 cursor-pointer select-none">
-      <input type="checkbox" bind:checked={filterStreaming} class="accent-primary-500" />
-      Streaming
-    </label>
-    <label class="flex items-center gap-2 text-sm text-gray-300 cursor-pointer select-none">
-      <input type="checkbox" bind:checked={filterCloning} class="accent-primary-500" />
-      Voice Cloning
-    </label>
-    <label class="flex items-center gap-2 text-sm text-gray-300 cursor-pointer select-none">
-      <input type="checkbox" bind:checked={filterDialogue} class="accent-primary-500" />
-      Dialogue
-    </label>
+    <fieldset class="flex flex-wrap gap-3">
+      <legend class="sr-only">Show only models with</legend>
+      {#each CAPABILITIES as [key, label] (key)}
+        <label class="flex items-center gap-2 text-body">
+          <input type="checkbox" value={key} bind:group={wanted} />
+          {label}
+        </label>
+      {/each}
+    </fieldset>
   </div>
 
-  {#if modelsLoading() && models.length === 0}
-    <div class="flex justify-center py-12 text-gray-400 gap-2">
-      <span class="w-4 h-4 border-2 border-gray-400/30 border-t-gray-400 rounded-full animate-spin inline-block"></span>
-      Loading models…
-    </div>
-  {:else if filteredModels.length === 0}
-    <div class="text-center py-12 text-gray-400">
-      {#if models.length === 0}
-        No models found. <button onclick={refreshModels} class="text-primary-400 hover:text-primary-300 underline">Try refreshing</button>
-      {:else}
-        No models match your filters
-      {/if}
-    </div>
-  {:else}
-    <div class="grid gap-4 md:grid-cols-2">
-      {#each filteredModels as model (model.id)}
-        <div class="bg-gray-800 rounded-xl border border-gray-700 p-5 flex flex-col gap-3">
-          <!-- Header -->
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <h2 class="font-semibold text-white truncate">{model.name}</h2>
-              <p class="text-xs text-gray-500 font-mono">{model.id}</p>
-            </div>
-            <span class="text-xs px-2 py-0.5 rounded shrink-0 {getStatusBadge(model.status)}">{model.status}</span>
-          </div>
-
-          <!-- Description -->
-          <p class="text-sm text-gray-400 leading-relaxed">{model.description}</p>
-
-          <!-- VRAM bar -->
-          <div>
-            <div class="flex justify-between text-xs text-gray-500 mb-1">
-              <span>VRAM</span>
-              <span>{model.vram_gb_estimate} GB</span>
-            </div>
-            <div class="h-1.5 bg-gray-700 rounded-full overflow-hidden">
-              <div
-                class="h-full rounded-full transition-all {vramColor(model.vram_gb_estimate)}"
-                style="width: {Math.min(100, (model.vram_gb_estimate / 24) * 100)}%"
-              ></div>
-            </div>
-          </div>
-
-          <!-- Capability chips -->
-          <div class="flex flex-wrap gap-1.5">
-            {#if model.supports_streaming}
-              <span class="text-xs bg-blue-900/40 text-blue-300 border border-blue-700/50 px-2 py-0.5 rounded-full">Streaming</span>
-            {/if}
-            {#if model.supports_voice_cloning}
-              <span class="text-xs bg-teal-900/40 text-teal-300 border border-teal-700/50 px-2 py-0.5 rounded-full">Voice Cloning</span>
-            {/if}
-            {#if (model as ModelInfo & { supports_speed?: boolean }).supports_speed}
-              <span class="text-xs bg-gray-700 text-gray-300 border border-gray-600 px-2 py-0.5 rounded-full">Speed Control</span>
-            {/if}
-            {#if (model as ModelInfo & { supports_pitch?: boolean }).supports_pitch}
-              <span class="text-xs bg-gray-700 text-gray-300 border border-gray-600 px-2 py-0.5 rounded-full">Pitch Control</span>
-            {/if}
-            {#if model.supports_dialogue}
-              <span class="text-xs bg-amber-900/40 text-amber-300 border border-amber-700/50 px-2 py-0.5 rounded-full">Dialogue</span>
-            {/if}
-          </div>
-
-          <!-- Help text -->
-          {#if model.help_text}
-            <p class="text-xs text-gray-400 leading-relaxed border-l-2 border-gray-600 pl-3">{model.help_text}</p>
-          {/if}
-
-          <!-- Languages -->
-          {#if model.supported_languages?.length > 0}
-            <p class="text-xs text-gray-500">
-              Languages: {model.supported_languages.slice(0, 5).join(', ')}{model.supported_languages.length > 5 ? ` +${model.supported_languages.length - 5} more` : ''}
-            </p>
-          {/if}
-
-          <!-- HF link -->
-          {#if model.hf_repo}
-            <a
-              href="https://huggingface.co/{model.hf_repo}"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-xs text-primary-400 hover:text-primary-300 transition-colors"
-            >HuggingFace: {model.hf_repo} ↗</a>
-          {/if}
-        </div>
-      {/each}
-    </div>
+  {#if modelStore.error}
+    <ErrorState message={modelStore.error} onretry={() => modelStore.refresh()} />
   {/if}
-</div>
+  {#if modelStore.loading}
+    <Skeleton count={6} />
+  {:else if !modelStore.all.length}
+    <EmptyState icon="cpu" title="No models registered" />
+  {:else if !shown.length}
+    <EmptyState icon="cpu" title="No model matches the filters" />
+  {/if}
+
+  {#each groupByTier(shown) as group (group.label)}
+    <section class="mb-6">
+      <h2 class="mb-2 text-title font-semibold">{group.label}</h2>
+      <div class="card-grid">
+        {#each group.models as m (m.id)}
+          {const job = $derived(jobOf(m))}
+          <article class="surface flex flex-col gap-2 p-3">
+            <div class="flex items-center gap-3">
+              <JobIcon {job} />
+              <div class="min-w-0">
+                <p class="text-meta text-fg-3">{JOBS[job].name}</p>
+                <h3 class="text-body font-semibold break-words" title={m.hfRepo || m.id}>
+                  {#if m.hfRepo}
+                    <a
+                      class="underline-offset-2 hover:underline"
+                      href="https://huggingface.co/{m.hfRepo}"
+                      target="_blank"
+                      rel="noopener noreferrer">{m.name}</a
+                    >
+                  {:else}
+                    {m.name}
+                  {/if}
+                </h3>
+              </div>
+            </div>
+            <p class="text-meta text-fg-2">{m.description || m.help}</p>
+            <p class="text-meta text-fg-3">
+              {[
+                `${m.vramGb} GB VRAM`,
+                m.languages.slice(0, 6).map(languageName).join(', ') +
+                  (m.languages.length > 6 ? ` and ${m.languages.length - 6} more` : ''),
+                m.license,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+            <div class="mt-auto"><ModelState model={m} /></div>
+            <div class="flex gap-2">
+              {#if m.enabled}
+                <a class="btn-sm grow" href="/tts?model={m.id}">
+                  Use in Speech<span class="sr-only">: {m.name}</span>
+                </a>
+              {/if}
+              <button type="button" class="btn-sm grow" onclick={() => (editing = m)}>
+                Settings<span class="sr-only">: {m.name}</span>
+              </button>
+            </div>
+          </article>
+        {/each}
+      </div>
+    </section>
+  {/each}
+
+  {#if editing}
+    <ModelSettingsDialog model={editing} onclose={() => (editing = null)} />
+  {/if}
+</PageShell>

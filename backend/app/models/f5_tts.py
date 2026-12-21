@@ -8,14 +8,29 @@ from __future__ import annotations
 
 import io
 import logging
+import tempfile
 import wave
 from pathlib import Path
 
 from app.core.config import settings
-from app.models._ref_audio import prepare_reference_to_file
+from app.models._ref_audio import check_length, prepare_reference_to_file
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
 logger = logging.getLogger(__name__)
+
+
+def edit_plan(
+    total: int, spans: list[tuple[float, float]], durations: list[float], rate: float
+) -> list[tuple]:
+    """Mel frames of an edited recording: ("keep", from, to) of the original, ("new", count)."""
+    plan: list[tuple] = []
+    done = 0
+    for (start, end), seconds in zip(spans, durations, strict=True):
+        plan.append(("keep", done, min(round(start * rate), total)))
+        plan.append(("new", max(1, round(seconds * rate))))
+        done = min(round(end * rate), total)
+    plan.append(("keep", done, total))
+    return plan
 
 
 class F5TTSModel(TTSModelBase):
@@ -25,12 +40,12 @@ class F5TTSModel(TTSModelBase):
     supports_voice_cloning = True
     supports_streaming = False
     supports_speed = True
-    supported_languages = ["en", "zh", "de", "fr", "es", "pt", "hi", "ar", "ru", "ja", "ko", "nl"]
+    supported_languages = ["en", "zh"]  # what the F5TTS_v1_Base checkpoint was trained on
     hf_repo = "SWivid/F5-TTS"
     vram_gb_estimate = 3.0
     help_text = (
         "Fast flow-matching TTS (15x realtime). Reference-audio voice cloning. "
-        "MIT license. English focused. Requires reference audio for best results."
+        "English and Chinese. Requires reference audio for best results."
     )
 
     def __init__(self) -> None:
@@ -103,19 +118,29 @@ class F5TTSModel(TTSModelBase):
         # loudness, ≤12s) — F5-TTS hard-clips at 12s anyway.
         cleaned_path = prepare_reference_to_file(ref_file, 24000, max_seconds=12)
 
-        wav, sr, _ = self._model.infer(
-            ref_file=str(cleaned_path),
-            ref_text=ref_text,
-            gen_text=request.text,
-            nfe_step=int(request.extra.get("nfe_step", 32)),
-            cfg_strength=float(request.extra.get("cfg_strength", 2.0)),
-            sway_sampling_coef=float(request.extra.get("sway_sampling_coef", -1.0)),
-            speed=request.speed,
-            target_rms=float(request.extra.get("target_rms", 0.1)),
-            cross_fade_duration=float(request.extra.get("cross_fade_duration", 0.15)),
-            remove_silence=bool(request.extra.get("remove_silence", False)),
-            seed=request.extra.get("seed"),
-        )
+        remove_silence = bool(request.extra.get("remove_silence", False))
+        with tempfile.TemporaryDirectory() as folder:
+            # Upstream removes silence only from the file it writes itself.
+            # https://github.com/SWivid/F5-TTS/blob/1.2.0/src/f5_tts/api.py
+            output = Path(folder) / "out.wav" if remove_silence else None
+            wav, sr, _ = self._model.infer(
+                ref_file=str(cleaned_path),
+                ref_text=ref_text,
+                gen_text=request.text,
+                nfe_step=int(request.extra.get("nfe_step", 32)),
+                cfg_strength=float(request.extra.get("cfg_strength", 2.0)),
+                sway_sampling_coef=float(request.extra.get("sway_sampling_coef", -1.0)),
+                speed=request.speed,
+                target_rms=float(request.extra.get("target_rms", 0.1)),
+                cross_fade_duration=float(request.extra.get("cross_fade_duration", 0.15)),
+                remove_silence=remove_silence,
+                file_wave=str(output) if output else None,
+                seed=request.extra.get("seed"),
+            )
+            if output:
+                import soundfile as sf
+
+                wav, sr = sf.read(output, dtype="float32")
 
         duration = len(wav) / sr if hasattr(wav, "__len__") else 0.0
 
@@ -139,7 +164,66 @@ class F5TTSModel(TTSModelBase):
             format="wav",
         )
 
-    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002
+    def edit(
+        self,
+        source: str,
+        request: GenerateRequest,
+        spans: list[tuple[float, float]],
+        durations: list[float],
+    ) -> GenerateResult:
+        """The library's speech editing, as in its speech_edit.py: the model fills masked frames.
+        https://github.com/SWivid/F5-TTS/blob/1.2.0/src/f5_tts/infer/speech_edit.py
+        """
+        if not self._loaded or self._model is None:
+            raise RuntimeError("F5-TTS is not loaded")
+
+        import soundfile as sf
+        import torch
+        from f5_tts.model.utils import convert_char_to_pinyin
+
+        engine = self._model
+        model = engine.ema_model
+        rate = engine.target_sample_rate
+        path = prepare_reference_to_file(source, rate, trim_silence=False, normalize_loudness=False)
+        check_length(str(path))
+        audio = torch.from_numpy(sf.read(path, dtype="float32")[0]).unsqueeze(0)
+        target_rms = float(request.extra.get("target_rms", 0.1))
+        rms = float(torch.sqrt(torch.mean(torch.square(audio))))
+        if 0 < rms < target_rms:
+            audio = audio * target_rms / rms
+
+        with torch.inference_mode():
+            mel = model.mel_spec(audio.to(engine.device)).permute(0, 2, 1)
+            frames, mask = [], []
+            per_second = rate / model.mel_spec.hop_length
+            for part in edit_plan(mel.shape[1], spans, durations, per_second):
+                kept = part[0] == "keep"
+                piece = (
+                    mel[:, part[1] : part[2]] if kept else mel.new_zeros(1, part[1], mel.shape[2])
+                )
+                frames.append(piece)
+                mask.append(torch.full((1, piece.shape[1]), kept, device=engine.device))
+            cond = torch.cat(frames, dim=1)
+            generated, _ = model.sample(
+                cond=cond,
+                text=convert_char_to_pinyin([request.text]),
+                duration=cond.shape[1],
+                steps=int(request.extra.get("nfe_step", 32)),
+                cfg_strength=float(request.extra.get("cfg_strength", 2.0)),
+                sway_sampling_coef=float(request.extra.get("sway_sampling_coef", -1.0)),
+                seed=request.extra.get("seed"),
+                edit_mask=torch.cat(mask, dim=-1),
+            )
+            wave_out = engine.vocoder.decode(generated.float().permute(0, 2, 1)).cpu()
+        if 0 < rms < target_rms:
+            wave_out = wave_out * rms / target_rms
+
+        samples = wave_out.squeeze(0).numpy()
+        buf = io.BytesIO()
+        sf.write(buf, samples, rate, format="WAV")
+        return GenerateResult(buf.getvalue(), rate, len(samples) / rate, "wav")
+
+    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002  # base class signature
         """F5-TTS uses direct reference audio — no separate embedding step needed."""
         if not Path(audio_path).exists():
             raise FileNotFoundError(f"Reference audio not found: {audio_path}")

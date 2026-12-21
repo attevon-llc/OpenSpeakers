@@ -1,68 +1,42 @@
+# API container dependencies. Worker images pin the same versions (backend/requirements-worker.txt).
+
 # Web framework
-fastapi>=0.115.0
-uvicorn[standard]>=0.30.0
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
 python-multipart>=0.0.9
 websockets>=12.0
 
-# Database
-sqlalchemy>=2.0.30
-alembic>=1.13.0
-psycopg2-binary>=2.9.9
+# Database (SQLAlchemy 2.1 uses psycopg 3 by default)
+sqlalchemy==2.1.10
+alembic==1.20.1
+psycopg[binary]==3.3.10
 
-# Validation
-pydantic>=2.6.0
-pydantic-settings>=2.3.0
+# Validation and config
+pydantic==2.14.4
+pydantic-settings==2.16.4
+pyyaml>=6.0
 
 # Task queue + real-time progress via Redis pub/sub
-celery>=5.4.0
-redis[asyncio]>=5.0.0
+celery==5.7.0
+redis==8.2.1
 
-# HTTP
+# HTTP (also used by the FastAPI TestClient)
 httpx>=0.27.0
 
-# Audio processing
+# Audio processing (ffmpeg comes from the image)
 soundfile>=0.12.1
-numpy>=1.26.0
-librosa>=0.10.0  # used by app.models._ref_audio (silence trim) + /voices/{id}/test
+# Capped like the worker locks (numba and the model libraries lag behind).
+numpy>=1.26.0,<2.5
+librosa>=0.11.0,<1  # used by app.models._ref_audio (silence trim) + /voices/{id}/test
 
-# Speaker-similarity scoring (Phase 5) — speechbrain is installed in worker-kokoro
-# only. The API container can import app.eval.similarity but cannot run it
-# without speechbrain; /voices/{id}/test will surface a clear error if invoked
-# directly here. Future: route that endpoint through a Celery task.
-# speechbrain>=1.0.0
-
-# Reference-audio auto-transcription (Phase 1A) — installed in worker-asr only.
-# Listed here for documentation; the API container does not need it.
-# faster-whisper>=1.0.0
+# Speaker-similarity scoring (speechbrain) and reference-audio transcription
+# (faster-whisper) are installed in the worker images only, as is the ML stack.
 
 # Utilities
 python-dotenv>=1.0.0
 nvidia-ml-py>=12.0.0  # GPU stats without torch (NVML wrapper)
 
-# Testing
-pytest>=8.0.0
+# Testing and linting (dev)
+pytest==9.2.0
 pytest-asyncio>=0.23.0
-httpx>=0.27.0  # for TestClient async
-
-# Linting / formatting (dev)
-ruff>=0.4.0
-
-# ─── ML stack (worker container only) ────────────────────────────────────────
-# These are installed in the worker Dockerfile — NOT the API container.
-# Listed here for documentation; comment out if building a lean API image.
-#
-# torch>=2.3.0            (install from pytorch.org wheels for CUDA version)
-# torchaudio>=2.3.0
-# transformers>=4.45.0
-# accelerate>=0.30.0
-#
-# VibeVoice (from David's fork):
-#   pip install -e /mnt/nvm/repos/VibeVoice
-#   OR: pip install git+https://github.com/microsoft/VibeVoice.git
-#
-# Fish Speech S2 (NC license):
-#   pip install fish-speech
-#   OR from source: git clone https://github.com/fishaudio/fish-speech && pip install -e .
-#
-# Kokoro:
-#   pip install kokoro soundfile
+ruff==0.17.8

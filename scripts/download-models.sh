@@ -1,206 +1,221 @@
 #!/usr/bin/env bash
-# scripts/download-models.sh
-# ─────────────────────────────────────────────────────────────────────────────
-# Downloads all OpenSpeakers model weights from HuggingFace Hub into the
-# local model_cache directory so workers can run with HF_HUB_OFFLINE=1.
+# The only downloader: fills MODEL_STORE_DIR, which every container mounts read-only at /models and
+# reads with HF_HUB_OFFLINE=1. Also clones the VibeVoice code and creates audio_output/.
 #
 # Usage:
-#   ./scripts/download-models.sh [options]
+#   ./scripts/download-models.sh [--models <ids>] [--store-dir <dir>] [--dry-run]
 #
-# Options:
-#   --models <list>   Comma-separated model IDs to download (default: all)
-#                     IDs: kokoro,vibevoice,vibevoice-1.5b,fish-speech-s2,
-#                          qwen3-tts,f5-tts,chatterbox,cosyvoice-2,parler-tts,
-#                          orpheus-3b,dia-1b
-#   --cache-dir <dir> HF cache root (default: ./model_cache/huggingface)
-#   --hf-token <tok>  HuggingFace token (or set HF_TOKEN env var)
-#   --dry-run         Print what would be downloaded without downloading
-#   -h, --help        Show this help
+#   --models     comma-separated model ids (default: all): kokoro, vibevoice, vibevoice-1.5b,
+#                fish-speech-s2, qwen3-tts, f5-tts, chatterbox, cosyvoice-2, parler-tts, orpheus-3b,
+#                dia-1b, asr (reference transcription), scoring (speaker similarity)
+#                Optional (only when named): chatterbox-turbo, chatterbox-multilingual,
+#                qwen3-tts-0.6b, qwen3-voice-design, vibevoice-7b, f5-tts-{fr,de,es,it,ru,ja},
+#                orpheus-3b-{fr,de,es-it,zh,ko,hi} (gated)
+#   --store-dir  default: $MODEL_STORE_DIR, then MODEL_STORE_DIR in .env, then ./model_store
 #
-# Requirements:
-#   • Python 3 with huggingface_hub installed:
-#       pip3 install huggingface_hub --break-system-packages
-#
-# After this script runs, start workers with:
-#   docker compose ... up -d
-# Workers use HF_HUB_OFFLINE=1 by default and will find weights in the cache.
-# ─────────────────────────────────────────────────────────────────────────────
+# Needs the Hugging Face `hf` command, or `uvx` to run it. HF_TOKEN is read from the environment
+# (required for orpheus-3b, which is gated).
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# VibeVoice is not on PyPI and Microsoft removed the TTS code; this is the public community fork.
+VIBEVOICE_GIT=https://github.com/vibevoice-community/VibeVoice.git
+VIBEVOICE_COMMIT=7ee64ab809760e08344ef7eca3ce056553152198
+DAC_URL=https://github.com/descriptinc/descript-audio-codec/releases/download/0.0.1/weights.pth
+ALL_MODELS=kokoro,vibevoice,vibevoice-1.5b,fish-speech-s2,qwen3-tts,f5-tts,chatterbox,cosyvoice-2,parler-tts,orpheus-3b,dia-1b,asr,scoring
 
-# ── Defaults ──────────────────────────────────────────────────────────────────
-CACHE_DIR="${REPO_DIR}/model_cache/huggingface"
-HF_TOKEN="${HF_TOKEN:-}"
-SELECTED_MODELS=""
-DRY_RUN=false
+setting() { # name: the environment, else the last assignment in .env
+    local value="${!1:-}"
+    if [[ -z "$value" && -f "$REPO_DIR/.env" ]]; then
+        value="$(sed -n "s/^$1=//p" "$REPO_DIR/.env" | tail -1)"
+    fi
+    printf '%s' "$value"
+}
 
-# ── Argument parsing ───────────────────────────────────────────────────────────
+from_repo() { # path: relative paths are relative to the repository, as in compose
+    case "$1" in
+        /*) printf '%s' "$1" ;;
+        *) printf '%s/%s' "$REPO_DIR" "${1#./}" ;;
+    esac
+}
+
+models="$ALL_MODELS"
+store=""
+dry_run=false
 while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --models)   SELECTED_MODELS="$2"; shift 2 ;;
-    --cache-dir) CACHE_DIR="$2";      shift 2 ;;
-    --hf-token) HF_TOKEN="$2";        shift 2 ;;
-    --dry-run)  DRY_RUN=true;         shift ;;
-    -h|--help)
-      sed -n '3,/^[^#]/{ /^[^#]/d; s/^# \{0,2\}//; p }' "$0"
-      exit 0 ;;
-    *) echo "Unknown option: $1" >&2; exit 1 ;;
-  esac
+    case "$1" in
+        --models)
+            models="$2"; shift 2
+            ;;
+        --store-dir)
+            store="$2"; shift 2
+            ;;
+        --dry-run)
+            dry_run=true; shift
+            ;;
+        -h | --help)
+            sed -n '2,/^set -/{ /^set -/d; s/^# \{0,1\}//; p }' "$0"
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1" >&2; exit 1
+            ;;
+    esac
 done
 
-# ── Helpers ────────────────────────────────────────────────────────────────────
-RED='\033[0;31m'; YELLOW='\033[1;33m'; GREEN='\033[0;32m'; CYAN='\033[0;36m'; NC='\033[0m'
-info()    { echo -e "${CYAN}[download]${NC} $*"; }
-success() { echo -e "${GREEN}[download]${NC} $*"; }
-warn()    { echo -e "${YELLOW}[download]${NC} $*"; }
-error()   { echo -e "${RED}[download]${NC} $*" >&2; exit 1; }
-hr()      { echo -e "${CYAN}────────────────────────────────────────────────────────${NC}"; }
+[[ -n "$store" ]] || store="$(setting MODEL_STORE_DIR)"
+store="$(from_repo "${store:-model_store}")"
+vibevoice_code="$(setting VIBEVOICE_REPO_PATH)"
+vibevoice_code="$(from_repo "${vibevoice_code:-vibevoice-repo}")"
+audio="$(setting AUDIO_OUTPUT_DIR)"
+audio="$(from_repo "${audio:-audio_output}")"
+whisper="$(setting WHISPER_MODEL)"
+whisper="${whisper:-small}"
 
-download_hf() {
-  # download_hf <repo_id> [<token_required>]
-  local repo_id="$1"
-  local requires_token="${2:-false}"
+if command -v hf > /dev/null; then
+    HF=(hf)
+elif command -v uvx > /dev/null; then
+    HF=(uvx --from 'huggingface_hub>=1,<2' hf)
+elif [[ "$dry_run" == true ]]; then
+    HF=(hf)
+else
+    echo "Install the Hugging Face CLI (pipx install huggingface_hub) or uv." >&2
+    exit 1
+fi
 
-  if $DRY_RUN; then
-    echo -e "${YELLOW}[dry-run]${NC} Would download: $repo_id"
-    return
-  fi
-
-  local token_arg=""
-  if [[ -n "$HF_TOKEN" ]]; then
-    token_arg="--token $HF_TOKEN"
-  elif [[ "$requires_token" == "true" ]]; then
-    warn "  HF_TOKEN not set — $repo_id may require authentication"
-    warn "  Set HF_TOKEN env var or pass --hf-token <token>"
-  fi
-
-  info "  Downloading: $repo_id"
-  HF_HOME="$CACHE_DIR" python3 - "$repo_id" $token_arg <<'PYEOF'
-import sys, os
-from huggingface_hub import snapshot_download
-args = sys.argv[1:]
-repo_id = args[0]
-token = None
-if '--token' in args:
-    token = args[args.index('--token') + 1]
-path = snapshot_download(repo_id=repo_id, token=token)
-print(f"  → {path}")
-PYEOF
+run() {
+    if [[ "$dry_run" == true ]]; then
+        echo "[dry-run] $*"
+    else
+        "$@"
+    fi
 }
 
-download_kokoro_voices() {
-  # Kokoro voices are fetched lazily by the library (hf_hub_download per voice).
-  # snapshot_download only gets the main model files, so we download all 54 voices
-  # explicitly here so the worker can run with HF_HUB_OFFLINE=1.
-  if $DRY_RUN; then
-    echo -e "${YELLOW}[dry-run]${NC} Would download all Kokoro voice .pt files"
-    return
-  fi
-
-  info "  Downloading all Kokoro voice files (54 voices)..."
-  HF_HOME="$CACHE_DIR" python3 - <<'PYEOF'
-import os
-from huggingface_hub import hf_hub_download, list_repo_files
-voices = [f for f in list_repo_files("hexgrad/Kokoro-82M") if f.startswith("voices/") and f.endswith(".pt")]
-ok = 0
-for v in sorted(voices):
-    try:
-        hf_hub_download(repo_id="hexgrad/Kokoro-82M", filename=v)
-        ok += 1
-    except Exception as e:
-        print(f"    WARNING: failed to download {v}: {e}")
-print(f"  → {ok}/{len(voices)} voices cached")
-PYEOF
+# Into the shared Hugging Face cache.
+cached() { run env HF_HOME="$store/open_speakers/huggingface" "${HF[@]}" download "$@"; }
+# Into a plain directory that a model-path setting points at.
+local_dir() { # repo, directory under the store
+    run "${HF[@]}" download "$1" --local-dir "$store/$2"
 }
 
-# ── Check Python + huggingface_hub ────────────────────────────────────────────
-if ! python3 -c "import huggingface_hub" 2>/dev/null; then
-  error "huggingface_hub not installed. Run: pip3 install huggingface_hub --break-system-packages"
-fi
+f5_language() { # repo, checkpoint, vocabulary
+    cached "$@"
+    cached charactr/vocos-mel-24khz
+}
 
-# ── Model definitions ─────────────────────────────────────────────────────────
-# Format: "model_id|hf_repo_id|requires_hf_token|description"
-declare -a MODELS=(
-  "kokoro|hexgrad/Kokoro-82M|false|Kokoro 82M (fast, high quality, 0.5GB)"
-  "vibevoice|microsoft/VibeVoice-Realtime-0.5B|false|VibeVoice 0.5B streaming (5GB)"
-  "vibevoice-1.5b|microsoft/VibeVoice-1.5B|false|VibeVoice 1.5B zero-shot cloning (12GB)"
-  "fish-speech-s2|fishaudio/s2-pro|false|Fish Audio S2-Pro (22GB)"
-  "qwen3-tts|Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice|false|Qwen3 TTS 1.7B (10GB)"
-  "f5-tts|SWivid/F5-TTS|false|F5-TTS flow matching (3GB)"
-  "f5-tts-vocos|charactr/vocos-mel-24khz|false|Vocos vocoder required by F5-TTS (50MB)"
-  "chatterbox|ResembleAI/chatterbox|false|Chatterbox TTS (5GB)"
-  "cosyvoice-2|FunAudioLLM/CosyVoice2-0.5B|false|CosyVoice 2.0 (5GB)"
-  "parler-tts|parler-tts/parler-tts-mini-v1|false|Parler TTS Mini v1 (3GB)"
-  "orpheus-3b|canopylabs/orpheus-3b-0.1-ft|false|Orpheus 3B (53GB — largest model)"
-  "dia-1b|nari-labs/Dia-1.6B-0626|false|Dia 1.6B dialogue (10GB)"
-)
+orpheus_language() { # language part of the repository name
+    cached "canopylabs/3b-$1-ft-research_release" --exclude optimizer.bin \
+        --exclude pytorch_model_fsdp.bin --exclude 'rng_state_*' --exclude scheduler.pt \
+        --exclude training_args.bin
+    cached hubertsiuzdak/snac_24khz
+}
 
-# ── Filter to selected models ──────────────────────────────────────────────────
-if [[ -n "$SELECTED_MODELS" ]]; then
-  IFS=',' read -ra SELECTED <<< "$SELECTED_MODELS"
-else
-  SELECTED=()
-fi
-
-# ── Show plan ─────────────────────────────────────────────────────────────────
-hr
-info "OpenSpeakers Model Downloader"
-info "Cache dir: $CACHE_DIR"
-[[ -n "$HF_TOKEN" ]] && info "HF token:  set" || info "HF token:  not set (gated models will fail)"
-hr
-
-if [[ -n "$SELECTED_MODELS" ]]; then
-  info "Downloading selected models: $SELECTED_MODELS"
-else
-  info "Downloading ALL models (pass --models to select specific ones)"
-fi
-echo
-
-mkdir -p "$CACHE_DIR"
-
-# ── Download loop ──────────────────────────────────────────────────────────────
-downloaded=0
-skipped=0
-failed=0
-
-for entry in "${MODELS[@]}"; do
-  IFS='|' read -r model_id hf_repo requires_token description <<< "$entry"
-
-  # Skip if not in selected list (when filter is active)
-  if [[ ${#SELECTED[@]} -gt 0 ]]; then
-    found=false
-    for sel in "${SELECTED[@]}"; do
-      [[ "$sel" == "$model_id" ]] && { found=true; break; }
-    done
-    if ! $found; then
-      continue
+vibevoice_code_clone() {
+    if [[ -e "$vibevoice_code/vibevoice" ]]; then
+        return
     fi
-  fi
+    run git clone --quiet "$VIBEVOICE_GIT" "$vibevoice_code"
+    run git -C "$vibevoice_code" checkout --quiet "$VIBEVOICE_COMMIT"
+}
 
-  info "[$model_id] $description"
-  info "  repo: $hf_repo"
+download() {
+    case "$1" in
+        kokoro) cached hexgrad/Kokoro-82M ;;
+        vibevoice)
+            vibevoice_code_clone
+            local_dir microsoft/VibeVoice-Realtime-0.5B vibevoice/VibeVoice-Realtime-0.5B
+            cached Qwen/Qwen2.5-0.5B --include '*.json' --include '*.txt'
+            ;;
+        vibevoice-1.5b)
+            vibevoice_code_clone
+            local_dir microsoft/VibeVoice-1.5B vibevoice/VibeVoice-1.5B
+            cached Qwen/Qwen2.5-1.5B --include '*.json' --include '*.txt'
+            ;;
+        fish-speech-s2) local_dir fishaudio/s2-pro fish-speech/s2-pro ;;
+        qwen3-tts)
+            cached Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice
+            cached Qwen/Qwen3-TTS-12Hz-1.7B-Base
+            ;;
+        f5-tts)
+            cached SWivid/F5-TTS
+            cached charactr/vocos-mel-24khz
+            ;;
+        chatterbox) cached ResembleAI/chatterbox ;;
+        cosyvoice-2) cached FunAudioLLM/CosyVoice2-0.5B ;;
+        parler-tts) cached parler-tts/parler-tts-mini-v1 ;;
+        orpheus-3b)
+            # The repo also holds about 40 GB of training state that inference never reads.
+            cached canopylabs/orpheus-3b-0.1-ft --exclude optimizer.bin --exclude pytorch_model_fsdp.bin \
+                --exclude 'rng_state_*' --exclude scheduler.pt --exclude training_args.bin
+            cached hubertsiuzdak/snac_24khz
+            ;;
+        dia-1b)
+            cached nari-labs/Dia-1.6B-0626
+            local dac="$store/open_speakers/dac/weights_44khz_8kbps_0.0.1.pth"
+            if [[ ! -s "$dac" ]]; then
+                run curl -fL --retry 3 -o "$dac" "$DAC_URL"
+            fi
+            ;;
+        asr)
+            case "$whisper" in
+                large-v3-turbo) cached mobiuslabsgmbh/faster-whisper-large-v3-turbo ;;
+                *) cached "Systran/faster-whisper-$whisper" ;;
+            esac
+            ;;
+        scoring) cached speechbrain/spkrec-ecapa-voxceleb ;;
+        chatterbox-turbo) local_dir ResembleAI/chatterbox-turbo tts-candidates/chatterbox-turbo ;;
+        chatterbox-multilingual)
+            cached ResembleAI/chatterbox t3_mtl23ls_v2.safetensors s3gen.pt ve.pt conds.pt \
+                grapheme_mtl_merged_expanded_v1.json Cangjie5_TC.json
+            ;;
+        qwen3-tts-0.6b)
+            local_dir Qwen/Qwen3-TTS-12Hz-0.6B-Base tts-candidates/Qwen3-TTS-12Hz-0.6B-Base
+            ;;
+        qwen3-voice-design)
+            local_dir Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign tts-candidates/Qwen3-TTS-12Hz-1.7B-VoiceDesign
+            ;;
+        vibevoice-7b)
+            vibevoice_code_clone
+            local_dir vibevoice/VibeVoice-7B vibevoice/VibeVoice-Large
+            cached Qwen/Qwen2.5-7B --include '*.json' --include '*.txt'
+            ;;
+        f5-tts-fr) f5_language RASPIAUDIO/F5-French-MixedSpeakers-reduced model_last_reduced.pt vocab.txt ;;
+        f5-tts-de) f5_language hvoss-techfak/F5-TTS-German model_f5tts_german.pt vocab.txt ;;
+        f5-tts-es) f5_language jpgallegoar/F5-Spanish model_1250000.safetensors vocab.txt ;;
+        f5-tts-it) f5_language alien79/F5-TTS-italian model_159600.safetensors vocab.txt ;;
+        f5-tts-ru) f5_language hotstone228/F5-TTS-Russian model_last.safetensors vocab.txt ;;
+        f5-tts-ja)
+            f5_language Jmica/F5TTS JA_21999120/model_21999120.pt JA_21999120/vocab_japanese.txt
+            ;;
+        orpheus-3b-es-it) orpheus_language es_it ;;
+        orpheus-3b-fr | orpheus-3b-de | orpheus-3b-zh | orpheus-3b-ko | orpheus-3b-hi)
+            orpheus_language "${1##*-}"
+            ;;
+        *)
+            echo "Unknown model id: $1" >&2; return 1
+            ;;
+    esac
+}
 
-  if download_hf "$hf_repo" "$requires_token"; then
-    # Kokoro: also download all 54 voice .pt files (fetched lazily by the library)
-    if [[ "$model_id" == "kokoro" ]]; then
-      download_kokoro_voices
-    fi
-    success "  ✓ $model_id done"
-    downloaded=$((downloaded + 1))
-  else
-    warn "  ✗ $model_id FAILED (see error above)"
-    failed=$((failed + 1))
-  fi
-  echo
+echo "Model store: $store"
+run mkdir -p "$store"/open_speakers/{huggingface,torch,dac} "$store"/{fish-speech,vibevoice} "$audio"
+
+failed=()
+IFS=',' read -ra selected <<< "$models"
+for model in "${selected[@]}"; do
+    echo "== $model"
+    # A subshell keeps errexit inside one model; `download || ...` would switch it off.
+    set +e
+    (
+        set -e
+        download "$model"
+    )
+    status=$?
+    set -e
+    [[ $status -eq 0 ]] || failed+=("$model")
 done
 
-# ── Summary ───────────────────────────────────────────────────────────────────
-hr
-success "Download complete"
-info "Downloaded: $downloaded | Skipped: $skipped | Failed: $failed"
-if [[ $failed -gt 0 ]]; then
-  warn "Some models failed. Re-run with --models <id> to retry specific ones."
-  exit 1
+if [[ ${#failed[@]} -gt 0 ]]; then
+    echo "Failed: ${failed[*]}" >&2
+    exit 1
 fi
-hr

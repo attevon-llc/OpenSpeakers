@@ -1,99 +1,122 @@
-"""Model Manager — singleton that owns GPU model lifecycle.
+"""Model Manager: the GPU residency of one worker process.
 
-Only one model is loaded at a time (unless standby models are configured).
-When a new model is requested the current model is unloaded, GPU cache is
-cleared, and the new model is loaded.
-
-Models are automatically unloaded after an idle timeout (default 60s) to
-free GPU VRAM for other workers sharing the same GPU.  Models with
-``standby: true`` in configs/models.yaml are exempt from idle unloading
-and from the post-task unload in tts_tasks.py.
+A worker holds one model. Loaded models stay until their keep_alive or the idle timeout runs
+out, or another worker needs the GPU; the card, the timeout, the cap and whether a model is kept
+come from its stored settings, read before every load. Non-standby models load and generate under one lease per GPU,
+shared by the workers placed on it; the holder evicts the others on that GPU before loading. State is published to Redis
+for the API.
 
 Usage (inside a Celery task):
-    manager = ModelManager.get_instance()
-    model = manager.load_model("vibevoice")
-    result = model.generate(request)
+    with ModelManager.get_instance().session("f5-tts", hostname=self.request.hostname) as model:
+        model.generate(request)
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import math
 import os
+import signal
 import threading
 import time
-from pathlib import Path
-from typing import TYPE_CHECKING
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 
-if TYPE_CHECKING:
-    from app.models.base import TTSModelBase
+import redis
+
+from app.core.config import settings
+from app.core.registry import get_registry
+from app.gpu import inventory, memory
+from app.gpu.control import evict_other_workers
+from app.gpu.lease import GpuLease, redis_lock_factory
+from app.gpu.state import ModelStateStore, get_state_store
+from app.models.base import TTSModelBase
+from app.services.model_settings import (
+    DoesNotFitError,
+    ModelDisabledError,
+    Resolved,
+    choose_gpu,
+    fit_error,
+    read_overrides,
+    resolve,
+)
 
 logger = logging.getLogger(__name__)
 
-# Idle timeout in seconds before auto-unloading a model from GPU
-MODEL_IDLE_TIMEOUT = int(os.environ.get("MODEL_IDLE_TIMEOUT", "60"))
-
-# Path to models.yaml config (searched relative to project root)
-_MODELS_CONFIG_PATHS = [
-    Path("/app/configs/models.yaml"),  # inside Docker container
-    Path(__file__).resolve().parents[3] / "configs" / "models.yaml",  # dev
-]
+_TICK_SECONDS = 5
 
 
-def _load_standby_config() -> dict[str, bool]:
-    """Read configs/models.yaml and return {model_id: standby_flag}."""
-    try:
-        import yaml
-    except ImportError:
-        logger.debug("PyYAML not installed — standby config unavailable")
-        return {}
+def _exit_for_restart() -> None:
+    """Warm shutdown; Compose restarts the worker with a clean GPU."""
+    logger.warning("Exiting the worker to give back its VRAM")
+    threading.Timer(1.0, os.kill, (os.getpid(), signal.SIGTERM)).start()
 
-    for cfg_path in _MODELS_CONFIG_PATHS:
-        if cfg_path.exists():
-            try:
-                with open(cfg_path) as f:
-                    data = yaml.safe_load(f) or {}
-                models = data.get("models", {})
-                result: dict[str, bool] = {}
-                for model_id, cfg in models.items():
-                    if isinstance(cfg, dict):
-                        result[model_id] = bool(cfg.get("standby", False))
-                logger.info(
-                    "Loaded standby config from %s: %s",
-                    cfg_path,
-                    {k: v for k, v in result.items() if v},
-                )
-                return result
-            except Exception:
-                logger.exception("Failed to parse %s", cfg_path)
-    return {}
+
+def _kill_process() -> None:
+    """A hung generation blocks a warm shutdown, so leave at once; Compose restarts the worker."""
+    os._exit(1)
+
+
+def _installed_classes() -> dict[str, type[TTSModelBase]]:
+    """Every enabled model whose dependencies this worker image has."""
+    classes = {}
+    for model_id, spec in get_registry().items():
+        try:
+            classes[model_id] = spec.load_class()
+        except ImportError:
+            logger.debug("Dependencies of %s not installed", model_id)
+    return classes
 
 
 class ModelManager:
-    """Singleton model manager for single-GPU hot-swap with idle unload."""
-
     _instance: ModelManager | None = None
     _singleton_lock = threading.Lock()
 
-    def __init__(self) -> None:
-        self._load_lock = threading.Lock()
+    def __init__(
+        self,
+        classes: dict[str, type[TTSModelBase]] | None = None,
+        *,
+        store: ModelStateStore | None = None,
+        lease: GpuLease | None = None,
+        evict_others: Callable[[str, int], None] | None = None,
+        wait_for_vram: Callable[[float], None] = memory.wait_for_free_vram,
+        exit_process: Callable[[], None] = _exit_for_restart,
+        idle_timeout: int | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        start_threads: bool = True,
+    ) -> None:
+        self._classes = _installed_classes() if classes is None else classes
+        self._specs = get_registry()
+        self._store = store or get_state_store()
+        self._lease_override = lease
+        self._leases: dict[int, GpuLease] = {}
+        self._evict_others = evict_others
+        self._kill_process = _kill_process
+        self.max_session_seconds = settings.MAX_GENERATION_SECONDS
+        self._wait_for_vram = wait_for_vram
+        self._exit_process = exit_process
+        self._idle_timeout = settings.MODEL_IDLE_TIMEOUT if idle_timeout is None else idle_timeout
+        self._clock = clock
+
+        self._load_lock = threading.RLock()
         self.current_model_id: str | None = None
         self.current_model: TTSModelBase | None = None
-        self._loading_model_id: str | None = None
-        self._last_used: float = 0.0
-        # >0 while a task is actively generating — idle timer must not unload
-        self._in_use: int = 0
-        # Registry: model_id -> class (not instance)
-        self._registry: dict[str, type[TTSModelBase]] = {}
-        self._device: str = "cuda"
-        # Standby config: model_id -> True if model should stay loaded
-        self._standby: dict[str, bool] = _load_standby_config()
-        # Per-model keep_alive TTL: model_id → monotonic expiry timestamp
-        # Special values: math.inf = indefinite, absent/expired = use idle timer
-        self._keep_alive_until: dict[str, float] = {}
-        self._register_defaults()
-        self._apply_standby_flags()
-        self._start_idle_timer()
+        self.loading_model_id: str | None = None
+        self._resolved: Resolved | None = None  # settings of the current or loading model
+        self._gpu = self._loading_gpu = settings.default_gpu  # host indexes
+        self._ordinal: int | None = None  # torch's index of the bound card
+        self._state_lock = threading.RLock()  # published state; never held during a load
+        self._in_use = 0  # >0 while a session is open: nothing may unload
+        self._session_started: float | None = None
+        self._on_timeout: Callable[[], None] | None = None
+        self._since: dict[str, tuple[str, int]] = {}  # model id -> (state, epoch seconds)
+        self._last_used = clock()
+        self._last_used_at: str | None = None
+        self._keep_until: float | None = None  # keep_alive deadline; None = idle timeout
+        self._published: dict[str, str] = {}  # model id -> state, republished by the heartbeat
+        if start_threads:
+            threading.Thread(target=self._tick, daemon=True, name="model-residency").start()
 
     @classmethod
     def get_instance(cls) -> ModelManager:
@@ -103,355 +126,284 @@ class ModelManager:
                     cls._instance = cls()
         return cls._instance
 
-    # -- Registration -------------------------------------------------------
-
-    def _register_defaults(self) -> None:
-        """Register all known model implementations."""
-        try:
-            from app.models.vibevoice import VibeVoiceModel
-
-            self.register("vibevoice", VibeVoiceModel)
-        except ImportError:
-            logger.debug("VibeVoice dependencies not installed")
-
-        try:
-            from app.models.vibevoice_1p5b import VibeVoice1p5BModel
-
-            self.register("vibevoice-1.5b", VibeVoice1p5BModel)
-        except ImportError:
-            logger.debug("VibeVoice 1.5B dependencies not installed")
-
-        try:
-            from app.models.fish_speech import FishSpeechModel
-
-            self.register("fish-speech-s2", FishSpeechModel)
-        except ImportError:
-            logger.debug("Fish Speech dependencies not installed")
-
-        try:
-            from app.models.kokoro import KokoroModel
-
-            self.register("kokoro", KokoroModel)
-        except ImportError:
-            logger.debug("Kokoro dependencies not installed")
-
-        try:
-            from app.models.qwen3_tts import Qwen3TTSModel
-
-            self.register("qwen3-tts", Qwen3TTSModel)
-        except ImportError:
-            logger.debug("Qwen3 TTS dependencies not installed")
-
-        try:
-            from app.models.f5_tts import F5TTSModel
-
-            self.register("f5-tts", F5TTSModel)
-        except ImportError:
-            logger.debug("F5-TTS dependencies not installed")
-
-        try:
-            from app.models.chatterbox import ChatterboxModel
-
-            self.register("chatterbox", ChatterboxModel)
-        except ImportError:
-            logger.debug("Chatterbox dependencies not installed")
-
-        try:
-            from app.models.orpheus import OrpheusTTSModel
-
-            self.register("orpheus-3b", OrpheusTTSModel)
-        except ImportError:
-            logger.debug("Orpheus 3B dependencies not installed")
-
-        try:
-            from app.models.cosyvoice import CosyVoice2Model
-
-            self.register("cosyvoice-2", CosyVoice2Model)
-        except ImportError:
-            logger.debug("CosyVoice 2.0 dependencies not installed")
-
-        try:
-            from app.models.parler_tts import ParlerTTSModel
-
-            self.register("parler-tts", ParlerTTSModel)
-        except ImportError:
-            logger.debug("Parler TTS dependencies not installed")
-
-        try:
-            from app.models.dia_tts import DiaTTSModel
-
-            self.register("dia-1b", DiaTTSModel)
-        except ImportError:
-            logger.debug("Dia 1.6B dependencies not installed")
-
-    def _apply_standby_flags(self) -> None:
-        """Set the ``standby`` attribute on registered model classes from config."""
-        for model_id, is_standby in self._standby.items():
-            if model_id in self._registry and is_standby:
-                # Set on the class so every new instance inherits the flag
-                self._registry[model_id].standby = True
-                logger.info("Model %s marked as standby", model_id)
-
-    def register(self, model_id: str, model_class: type[TTSModelBase]) -> None:
-        self._registry[model_id] = model_class
-        logger.info("Registered model: %s", model_id)
-
-    # -- Standby helpers ----------------------------------------------------
-
-    def is_standby(self, model_id: str) -> bool:
-        """Return True if model_id is configured as a standby model."""
-        return self._standby.get(model_id, False)
-
-    def get_standby_models(self) -> list[str]:
-        """Return list of model IDs configured as standby."""
-        return [mid for mid, flag in self._standby.items() if flag]
-
-    # -- Keep-alive / TTL ---------------------------------------------------
-
-    def set_keep_alive(self, model_id: str, seconds: int | None) -> None:
-        """Set a per-model keep_alive TTL (Ollama-style semantics).
-
-        seconds:
-          None → clear any TTL; model falls back to the global idle timeout
-             0 → clear TTL (unload as soon as the next idle check fires)
-            -1 → keep indefinitely (never idle-unload)
-            >0 → keep loaded for N seconds after this call
-        """
-        if seconds is None or seconds == 0:
-            self._keep_alive_until.pop(model_id, None)
-            logger.debug("keep_alive cleared for %s (will use idle timeout)", model_id)
-        elif seconds < 0:
-            self._keep_alive_until[model_id] = math.inf
-            logger.info("keep_alive set to INDEFINITE for %s", model_id)
-        else:
-            expiry = time.monotonic() + seconds
-            self._keep_alive_until[model_id] = expiry
-            logger.info(
-                "keep_alive set for %s: %ds (expires in %.0fs)",
-                model_id,
-                seconds,
-                seconds,
-            )
-
-    def _is_keep_alive_active(self, model_id: str | None) -> bool:
-        """Return True if the model has an unexpired keep_alive TTL."""
-        if model_id is None:
-            return False
-        expiry = self._keep_alive_until.get(model_id)
-        if expiry is None:
-            return False
-        return expiry == math.inf or time.monotonic() < expiry
-
-    def get_keep_alive_remaining(self, model_id: str) -> float | None:
-        """Return seconds remaining on keep_alive TTL, or None if not set.
-
-        Returns math.inf if keep_alive is indefinite.
-        Returns a negative number if the TTL has expired.
-        """
-        expiry = self._keep_alive_until.get(model_id)
-        if expiry is None:
-            return None
-        if expiry == math.inf:
-            return math.inf
-        return expiry - time.monotonic()
-
-    # -- Model loading ------------------------------------------------------
-
-    def load_model(self, model_id: str, device: str | None = None) -> TTSModelBase:
-        """Load model_id, unloading the current model if different.
-
-        Thread-safe via _load_lock (Celery uses concurrency=1 but we protect anyway).
-        Returns the loaded model instance.
-
-        If the current model has ``standby=True``, it is kept loaded — the new model
-        is loaded alongside it (assumes enough VRAM).  Non-standby models are always
-        unloaded before loading a different model.
-        """
-        device = device or self._device
-
-        with self._load_lock:
-            self._last_used = time.monotonic()
-
-            if self.current_model_id == model_id and self.current_model is not None:
-                logger.debug("Model %s already loaded", model_id)
-                return self.current_model
-
-            if model_id not in self._registry:
-                raise ValueError(f"Unknown model: {model_id!r}. Available: {list(self._registry)}")
-
-            # Unload current model — unless it is a standby model
-            if self.current_model is not None:
-                if self.is_standby(self.current_model_id):
-                    logger.info(
-                        "Keeping standby model %s loaded (%.1f GB); loading %s alongside",
-                        self.current_model_id,
-                        getattr(self.current_model, "vram_gb_estimate", 0),
-                        model_id,
-                    )
-                    # We intentionally do NOT unload. The standby model stays in VRAM.
-                    # Clear current pointer so the new model becomes "current".
-                else:
-                    self._unload_current()
-
-            # Load new model
-            logger.info("Loading model %s on device %s", model_id, device)
-            self._loading_model_id = model_id
-            model_class = self._registry[model_id]
-            model = model_class()
-            model.load(device=device)
-            self.current_model = model
-            self.current_model_id = model_id
-            self._loading_model_id = None
-            self._last_used = time.monotonic()
-            logger.info("Model %s loaded successfully", model_id)
-            return model
-
-    def _unload_current(self) -> None:
-        """Unload the current model and free GPU memory."""
-        if self.current_model is None:
-            return
-        model_id = self.current_model_id
-        logger.info("Unloading model %s", model_id)
-        try:
-            self.current_model.unload()
-        except Exception:
-            logger.exception("Error unloading model %s", model_id)
-        finally:
-            self.current_model = None
-            self.current_model_id = None
-            # Clear any keep_alive TTL for this model on unload
-            self._keep_alive_until.pop(model_id, None)
-            self._clear_gpu_cache()
-
-    def _clear_gpu_cache(self) -> None:
-        try:
-            import gc
-
-            gc.collect()
-            import torch
-
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
-                logger.debug("GPU cache cleared (gc.collect + empty_cache)")
-        except ImportError:
-            pass
-
-    def mark_in_use(self) -> None:
-        """Call before starting inference — prevents idle timer from unloading mid-generation."""
-        self._in_use += 1
-        self._last_used = time.monotonic()
-
-    def mark_done(self) -> None:
-        """Call after inference completes — refreshes last-used time so idle countdown restarts."""
-        self._in_use = max(0, self._in_use - 1)
-        self._last_used = time.monotonic()
-
-    def unload_all(self, *, respect_standby: bool = True) -> None:
-        """Unload all loaded models.
-
-        If *respect_standby* is True (the default), standby models are kept loaded,
-        and models with an active keep_alive TTL are kept loaded.
-        Pass ``respect_standby=False`` to force-unload everything (e.g. on shutdown).
-        """
-        with self._load_lock:
-            if self.current_model is not None and respect_standby:
-                model_id = self.current_model_id
-                if self.is_standby(model_id):
-                    logger.info("Keeping standby model %s loaded after task", model_id)
-                    return
-                if self._is_keep_alive_active(model_id):
-                    remaining = self.get_keep_alive_remaining(model_id)
-                    logger.info(
-                        "Keeping model %s loaded (keep_alive active, %.0fs remaining)",
-                        model_id,
-                        remaining if remaining != math.inf else -1,
-                    )
-                    return
-            self._unload_current()
-
-    # -- Idle auto-unload ---------------------------------------------------
-
-    def _start_idle_timer(self) -> None:
-        """Start a background thread that unloads models after idle timeout."""
-        if MODEL_IDLE_TIMEOUT <= 0:
-            logger.info("Model idle unload disabled (MODEL_IDLE_TIMEOUT=0)")
-            return
-
-        def _check_idle():
-            while True:
-                time.sleep(60)  # check every minute
-                if self.current_model is None:
-                    continue
-                model_id = self.current_model_id
-                # Standby models are never idle-unloaded
-                if self.is_standby(model_id):
-                    continue
-                # Models with active keep_alive are not idle-unloaded
-                if self._is_keep_alive_active(model_id):
-                    remaining = self.get_keep_alive_remaining(model_id)
-                    logger.debug(
-                        "Model %s has active keep_alive (%.0fs remaining), skipping idle unload",
-                        model_id,
-                        remaining if remaining != math.inf else -1,
-                    )
-                    continue
-                if self._in_use > 0:
-                    # A task is actively using the model — skip this cycle entirely
-                    logger.debug(
-                        "Model %s in use (%d), skipping idle check",
-                        model_id,
-                        self._in_use,
-                    )
-                    continue
-                idle_seconds = time.monotonic() - self._last_used
-                if idle_seconds >= MODEL_IDLE_TIMEOUT:
-                    logger.info(
-                        "Model %s idle for %.0fs (timeout=%ds), unloading to free GPU",
-                        model_id,
-                        idle_seconds,
-                        MODEL_IDLE_TIMEOUT,
-                    )
-                    with self._load_lock:
-                        # Double-check after acquiring lock
-                        if self.current_model is not None and self._in_use == 0:
-                            mid = self.current_model_id
-                            if self.is_standby(mid) or self._is_keep_alive_active(mid):
-                                continue
-                            idle_now = time.monotonic() - self._last_used
-                            if idle_now >= MODEL_IDLE_TIMEOUT:
-                                self._unload_current()
-
-        t = threading.Thread(target=_check_idle, daemon=True, name="model-idle-timer")
-        t.start()
-        logger.info("Model idle unload timer started (timeout=%ds)", MODEL_IDLE_TIMEOUT)
-
-    # -- Status -------------------------------------------------------------
-
-    def get_status(self, model_id: str) -> dict:
-        """Return status dict for a specific model."""
-        if model_id not in self._registry:
-            return {"id": model_id, "status": "unknown"}
-
-        if model_id == self._loading_model_id:
-            status = "loading"
-        elif model_id == self.current_model_id:
-            status = "loaded"
-        else:
-            status = "available"
-
-        model_class = self._registry[model_id]
-        instance = model_class()
-        info = instance.get_info()
-        info["status"] = status
-        info["standby"] = self.is_standby(model_id)
-        remaining = self.get_keep_alive_remaining(model_id)
-        info["keep_alive_seconds_remaining"] = remaining if remaining is not None else None
-        return info
-
-    def list_models(self) -> list[dict]:
-        """Return status dicts for all registered models."""
-        return [self.get_status(mid) for mid in self._registry]
+    @classmethod
+    def existing(cls) -> ModelManager | None:
+        return cls._instance
 
     @property
     def registered_ids(self) -> list[str]:
-        return list(self._registry.keys())
+        return list(self._classes)
+
+    def _lease_for(self, gpu: int) -> GpuLease:
+        if self._lease_override:
+            return self._lease_override
+        if gpu not in self._leases:
+            client = redis.Redis.from_url(settings.CELERY_BROKER_URL)
+            self._leases[gpu] = GpuLease(redis_lock_factory(client, gpu))
+        return self._leases[gpu]
+
+    # -- Sessions -------------------------------------------------------------
+
+    @contextlib.contextmanager
+    def session(
+        self,
+        model_id: str,
+        *,
+        hostname: str = "",
+        keep_alive: int | None = None,
+        on_timeout: Callable[[], None] | None = None,
+    ) -> Iterator[TTSModelBase]:
+        """Load ``model_id`` and keep the GPU for the duration of the block.
+
+        keep_alive (Ollama semantics): None = idle timeout, 0 = unload afterwards,
+        -1 = keep until evicted, >0 = keep for that many seconds.
+        on_timeout runs before the worker is killed for exceeding max_session_seconds.
+        """
+        if model_id not in self._classes:
+            raise ValueError(f"Unknown model: {model_id!r}. Available: {list(self._classes)}")
+        spec = self._specs[model_id]
+        wanted = resolve(spec, read_overrides())
+        if not wanted.enabled:
+            raise ModelDisabledError(model_id)
+        cards = inventory.visible_gpus()
+        with self._load_lock:
+            current = self._gpu if self.current_model_id == model_id else None
+        gpu = choose_gpu(spec, wanted.gpu, cards, current=current)
+        card = next((c for c in cards if c.index == gpu), None)
+        # A standby model that is kept loaded shares the card without waiting for it.
+        pinned = spec.standby and wanted.keep_loaded
+        lease = contextlib.nullcontext() if pinned else self._lease_for(gpu).hold()
+        with lease:
+            with self._load_lock:
+                self._in_use += 1
+                self._session_started, self._on_timeout = self._clock(), on_timeout
+            failed = True
+            try:
+                yield self._load(model_id, hostname, gpu, card, wanted)
+                failed = False
+            finally:
+                self._end_session(model_id, keep_alive, failed)
+
+    def _end_session(self, model_id: str, keep_alive: int | None, failed: bool) -> None:
+        with self._load_lock:
+            self._in_use -= 1
+            self._session_started = self._on_timeout = None
+            self._touch()
+            if self.current_model_id != model_id:
+                return
+            # A failed generation may leave the model broken, so it is not reused.
+            if failed or keep_alive == 0:
+                self._unload_current()
+                return
+            self._set_keep_alive(keep_alive)
+            self._publish(model_id, "loaded")
+
+    def _set_keep_alive(self, seconds: int | None) -> None:
+        if seconds is None:
+            if self._keep_until != math.inf:
+                self._keep_until = None
+        else:
+            self._keep_until = math.inf if seconds < 0 else self._clock() + seconds
+
+    def _touch(self) -> None:
+        self._last_used = self._clock()
+        self._last_used_at = datetime.now(UTC).isoformat()
+
+    # -- Load and unload ------------------------------------------------------
+
+    def _load(
+        self,
+        model_id: str,
+        hostname: str,
+        gpu: int,
+        card: inventory.GpuInfo | None,
+        wanted: Resolved,
+    ) -> TTSModelBase:
+        spec = self._specs[model_id]
+        with self._load_lock:
+            if (
+                self.current_model_id == model_id
+                and self.current_model is not None
+                and self._gpu == gpu
+                and self._resolved.memory_cap_gb == wanted.memory_cap_gb
+            ):
+                self._resolved = wanted
+                self._bind(card, spec)
+                return self.current_model
+        problem = fit_error(spec, wanted.memory_cap_gb, card)
+        if problem:
+            raise DoesNotFitError(f"{model_id}: {problem}")
+        pinned = spec.standby and wanted.keep_loaded
+        if not pinned:
+            # Outside the lock: the other workers answer while we wait.
+            if self._evict_others:
+                self._evict_others(hostname, gpu)
+            else:
+                evict_other_workers(hostname, gpu)
+        with self._load_lock:
+            self._unload_current()
+            self.loading_model_id, self._loading_gpu = model_id, gpu
+            self._resolved = wanted
+            self._publish(model_id, "loading")
+            model = None
+            try:
+                self._bind(card, spec)
+                if not pinned:
+                    self._wait_for_vram(spec.vram_gb)
+                memory.apply_memory_limit(wanted.memory_cap_gb)
+                model = self._classes[model_id]()
+                model.load(device=settings.GPU_DEVICE)
+            except BaseException:
+                self._discard(model_id, model)
+                raise
+            finally:
+                self.loading_model_id = None
+            self.current_model, self.current_model_id, self._gpu = model, model_id, gpu
+            self._keep_until = None
+            self._touch()
+            self._publish(model_id, "loaded")
+            return model
+
+    def _bind(self, card: inventory.GpuInfo | None, spec) -> None:
+        # torch's current device is per thread, so every session binds again.
+        self._ordinal = inventory.bind(card, spec)
+
+    def _discard(self, model_id: str, model: TTSModelBase | None) -> None:
+        """Free what a model holds and drop its published state."""
+        try:
+            if model is not None:
+                model.unload()
+        except Exception:
+            logger.exception("Error unloading model %s", model_id)
+        finally:
+            memory.release_cache()
+            with self._state_lock:
+                self._published.pop(model_id, None)
+                self._since.pop(model_id, None)
+                self._store.clear(model_id)
+            if self._specs[model_id].exit_on_unload:
+                self._exit_process()
+
+    def _unload_current(self) -> None:
+        if self.current_model is None:
+            return
+        model, model_id = self.current_model, self.current_model_id
+        logger.info("Unloading model %s", model_id)
+        self._publish(model_id, "unloading")
+        self.current_model = self.current_model_id = self._keep_until = None
+        self._discard(model_id, model)
+
+    def unload(self, model_id: str) -> bool:
+        """Unload ``model_id`` on request, standby or not. False if it was not loaded."""
+        with self._load_lock:
+            if self.current_model_id != model_id or self._in_use:
+                return False
+            self._unload_current()
+            return True
+
+    def evict(self, gpu: int | None = None) -> str | None:
+        """Give ``gpu`` (None = any) to another worker. Kept and busy models stay.
+
+        Runs on the worker's control thread, so it must not wait for a load it will not undo.
+        """
+        loading = self.loading_model_id
+        model_id = loading or self.current_model_id
+        if model_id is None or self._resolved.keep_loaded:
+            return None
+        if gpu is not None and (self._loading_gpu if loading else self._gpu) != gpu:
+            return None
+        with self._load_lock:
+            model_id = self.current_model_id
+            if model_id is None or self._in_use or self._resolved.keep_loaded:
+                return None
+            self._unload_current()
+            return model_id
+
+    def unload_idle(self) -> None:
+        with self._load_lock:
+            model_id = self.current_model_id
+            if model_id is None or self._in_use or self._resolved.keep_loaded:
+                return
+            deadline = self._keep_until
+            if deadline is None:
+                idle = self._resolved.idle_unload_seconds
+                if idle is None:
+                    idle = self._idle_timeout
+                if idle <= 0:
+                    return
+                deadline = self._last_used + idle
+            if self._clock() >= deadline:
+                self._unload_current()
+
+    def refresh_settings(self) -> None:
+        """Apply settings changed since the load; a new card or cap takes effect by unloading."""
+        model_id = self.current_model_id
+        if model_id is None or self._in_use:
+            return
+        wanted = resolve(self._specs[model_id], read_overrides())
+        with self._load_lock:
+            if self.current_model_id != model_id or self._in_use:
+                return
+            moved = wanted.gpu in settings.allowed_gpu_list and wanted.gpu != self._gpu
+            recapped = wanted.memory_cap_gb != self._resolved.memory_cap_gb
+            if not wanted.enabled or moved or recapped:
+                self._unload_current()
+            else:
+                self._resolved = wanted
+
+    # -- Published state ------------------------------------------------------
+
+    def _publish(self, model_id: str, state: str) -> None:
+        with self._state_lock:
+            self._published[model_id] = state
+            if self._since.get(model_id, ("",))[0] != state:
+                self._since[model_id] = (state, int(time.time()))
+            keep = self._keep_until
+            if keep is not None:
+                keep = -1 if keep == math.inf else max(0.0, keep - self._clock())
+            self._store.publish(
+                model_id,
+                {
+                    "state": state,
+                    "gpu": self._loading_gpu if model_id == self.loading_model_id else self._gpu,
+                    "busy": self._in_use > 0,
+                    "since": self._since[model_id][1],
+                    "vram_used_gb": memory.reserved_gb(self._ordinal),
+                    "last_used_at": self._last_used_at,
+                    "keep_alive_seconds_remaining": keep,
+                },
+            )
+
+    def publish_heartbeat(self) -> None:
+        # No load lock: a load can take minutes and its "loading" state must not expire.
+        with self._state_lock:
+            for model_id, state in list(self._published.items()):
+                self._publish(model_id, state)
+
+    def still_working(self) -> None:
+        """A part of a long job finished: the hang limit applies to the next one."""
+        if self._session_started is not None:
+            self._session_started = self._clock()
+
+    def check_hung(self) -> None:
+        started, on_timeout = self._session_started, self._on_timeout
+        if started is None or self._clock() - started <= self.max_session_seconds:
+            return
+        logger.critical("A session ran over %s s; killing the worker", self.max_session_seconds)
+        self._session_started = None
+        try:
+            if on_timeout:
+                on_timeout()
+        finally:
+            self._kill_process()
+
+    def _tick(self) -> None:
+        while True:
+            time.sleep(_TICK_SECONDS)
+            try:
+                self.check_hung()
+                self.publish_heartbeat()
+                self.unload_idle()
+                self.refresh_settings()  # last: a database outage must not stop the rest
+            except Exception:
+                logger.exception("Model residency tick failed")

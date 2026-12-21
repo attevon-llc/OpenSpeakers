@@ -1,0 +1,3 @@
+# key<TAB>value<TAB>reason. May only shrink: fix, then run the guard with --tighten.
+backend/tests/test_generation.py	2	adopted: existed when the guard landed; fix and run --tighten
+backend/tests/test_similarity.py	1	adopted: existed when the guard landed; fix and run --tighten

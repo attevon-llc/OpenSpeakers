@@ -27,6 +27,15 @@ class GenerateRequest:
     extra: dict = field(default_factory=dict)  # model-specific extras
 
 
+@dataclass(frozen=True)
+class SpeakerVoice:
+    """The reference clip of one speaker in a multi-speaker call."""
+
+    voice_id: str  # path on disk
+    ref_text: str = ""
+    extra_clips: tuple[tuple[str, str], ...] = ()  # more (path, transcript) of this voice
+
+
 @dataclass
 class GenerateResult:
     """Output of a TTS synthesis request."""
@@ -49,12 +58,14 @@ class TTSModelBase(ABC):
         supported_languages:    list of BCP-47 codes
         hf_repo:                HuggingFace repo ID for download info
         vram_gb_estimate:       approximate VRAM usage when loaded
+        requires_transcript:    cloning needs the words of the reference clip
     """
 
     model_id: str = ""
     model_name: str = ""
     description: str = ""
     supports_voice_cloning: bool = False
+    requires_transcript: bool = False
     supports_streaming: bool = False
     supports_speed: bool = False  # True = speed param is actively used
     supports_pitch: bool = False  # True = pitch param is actively used
@@ -65,6 +76,7 @@ class TTSModelBase(ABC):
     hf_repo: str = ""
     vram_gb_estimate: float = 4.0
     standby: bool = False  # True = keep loaded between requests
+    stream_sample_rate: int = 24000  # of what stream_generate yields
 
     _loaded: bool = False
 
@@ -83,16 +95,42 @@ class TTSModelBase(ABC):
         Must be called only while the model is loaded.
         """
 
+    def generate_dialogue(
+        self,
+        turns: list[tuple[int, str]],
+        voices: list[SpeakerVoice],
+        request: GenerateRequest,
+    ) -> GenerateResult:
+        """Speak several turns in one call, for models with ``native_speakers`` in the registry.
+
+        ``voices[n]`` belongs to speaker ``n``; empty means the model invents the voices.
+        """
+        raise NotImplementedError(f"{self.model_id} does not support multi-speaker generation")
+
     def stream_generate(self, request: GenerateRequest):
         """Yield raw PCM16 audio bytes as they are generated.
 
         Only available when supports_streaming is True.
         Each yielded value is a bytes object containing 16-bit signed PCM samples
-        at the model's native sample rate (24000 Hz).
+        at ``stream_sample_rate``.
         """
         raise NotImplementedError(f"{self.model_id} does not support streaming generation")
 
-    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002
+    def convert(self, source: str, target: str, request: GenerateRequest) -> GenerateResult:
+        """Say the recording ``source`` in the voice of the clip ``target``."""
+        raise NotImplementedError(f"{self.model_id} does not support voice conversion")
+
+    def edit(
+        self,
+        source: str,
+        request: GenerateRequest,
+        spans: list[tuple[float, float]],
+        durations: list[float],
+    ) -> GenerateResult:
+        """Re-speak ``spans`` (seconds) of ``source`` so that it says ``request.text``."""
+        raise NotImplementedError(f"{self.model_id} does not support speech editing")
+
+    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002  # base class signature
         """Create a voice profile from reference audio.
 
         Returns a dict of model-specific metadata to be stored alongside

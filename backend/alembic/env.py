@@ -11,7 +11,7 @@ from sqlalchemy import engine_from_config, pool
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 # Import all models so Alembic autogenerate can see them
-import app.db.models  # noqa: F401
+import app.db.models  # noqa: F401  # registers the tables on Base
 from app.core.config import settings
 from app.core.database import Base
 

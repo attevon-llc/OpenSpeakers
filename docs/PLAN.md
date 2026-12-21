@@ -96,7 +96,7 @@ not yet been built or deployed.
 
 OpenSpeakers is a unified TTS (text-to-speech) and voice cloning application that runs
 multiple open-source models on a single GPU with hot-swap capability. It follows the same
-architecture as OpenTranscribe (Svelte frontend + FastAPI backend + Celery + Redis + PostgreSQL).
+architecture as our other apps (Svelte frontend + FastAPI backend + Celery + Redis + PostgreSQL).
 
 ---
 
@@ -120,7 +120,7 @@ architecture as OpenTranscribe (Svelte frontend + FastAPI backend + Celery + Red
 
 ### Services
 
-```
+```text
 ┌─────────────────┐       ┌──────────────────┐
 │   SvelteKit UI  │──────▶│  FastAPI Backend  │
 │   (port 5173)   │◀──────│   (port 8080)     │
@@ -146,7 +146,7 @@ architecture as OpenTranscribe (Svelte frontend + FastAPI backend + Celery + Red
 
 ### Model Hot-Swap Flow
 
-```
+```text
 Request: generate with fish-speech-s2
   │
   ├─ ModelManager.load_model("fish-speech-s2")
@@ -162,8 +162,9 @@ Request: generate with fish-speech-s2
 ## Database Schema
 
 ### `tts_jobs`
+
 | Column | Type | Description |
-|--------|------|-------------|
+| -------- | ------ | ------------- |
 | id | UUID | Primary key |
 | model_id | VARCHAR | Which model was used |
 | text | TEXT | Input text |
@@ -178,8 +179,9 @@ Request: generate with fish-speech-s2
 | completed_at | TIMESTAMP | When job finished |
 
 ### `voice_profiles`
+
 | Column | Type | Description |
-|--------|------|-------------|
+| -------- | ------ | ------------- |
 | id | UUID | Primary key |
 | name | VARCHAR | Display name |
 | model_id | VARCHAR | Which model this voice is for |
@@ -189,8 +191,9 @@ Request: generate with fish-speech-s2
 | created_at | TIMESTAMP | Creation time |
 
 ### `model_configs`
+
 | Column | Type | Description |
-|--------|------|-------------|
+| -------- | ------ | ------------- |
 | model_id | VARCHAR PK | Model identifier |
 | enabled | BOOLEAN | Whether model is available |
 | hf_repo | VARCHAR | HuggingFace repo ID |
@@ -201,22 +204,26 @@ Request: generate with fish-speech-s2
 ## API Endpoints
 
 ### TTS
+
 - `POST /api/tts/generate` — Submit TTS job → returns `{job_id}`
 - `GET /api/tts/jobs/{job_id}` — Poll job status
 - `GET /api/tts/jobs/{job_id}/audio` — Download generated audio
 - `GET /api/tts/jobs` — List recent jobs (paginated)
 
 ### Models
+
 - `GET /api/models` — List all registered models with status
 - `GET /api/models/{model_id}` — Get model details
 - `GET /api/models/{model_id}/status` — Loaded/unloaded/loading status
 
 ### Voices
+
 - `GET /api/voices` — List saved voice profiles
 - `POST /api/voices` — Create voice profile (upload reference audio)
 - `DELETE /api/voices/{voice_id}` — Delete voice profile
 
 ### System
+
 - `GET /health` — Health check
 - `GET /api/system/info` — GPU info, model cache stats
 
@@ -225,6 +232,7 @@ Request: generate with fish-speech-s2
 ## Frontend Pages
 
 ### 1. TTS Page (`/tts`)
+
 - Model dropdown with status indicators (loaded/available)
 - Text area (multi-line input)
 - Voice selector (built-in voices + saved cloned voices)
@@ -235,6 +243,7 @@ Request: generate with fish-speech-s2
 - Job history panel (last 10 jobs)
 
 ### 2. Voice Cloning Page (`/clone`)
+
 - Reference audio upload (WAV/MP3/FLAC, max 30 sec)
 - Model selector (only models that support cloning)
 - Voice name input
@@ -242,6 +251,7 @@ Request: generate with fish-speech-s2
 - Saved voices gallery
 
 ### 3. Comparison Page (`/compare`)
+
 - Text input (shared)
 - Multi-model selector (pick 2–4 models)
 - "Generate All" button
@@ -250,6 +260,7 @@ Request: generate with fish-speech-s2
 - Export comparison as ZIP
 
 ### 4. Settings Page (`/settings`)
+
 - GPU Configuration: device ID, VRAM limit
 - Model Management: download/delete models, show VRAM usage
 - Output: default format (WAV/MP3/OGG), sample rate
@@ -260,6 +271,7 @@ Request: generate with fish-speech-s2
 ## Implementation Phases
 
 ### Phase 1 — Foundation (COMPLETE)
+
 **Goal**: Two models working end-to-end with hot-swap.
 
 - [x] Project scaffold: backend + frontend + Docker Compose
@@ -274,6 +286,7 @@ Request: generate with fish-speech-s2
 - [x] Docker build and smoke test (all 7 models passing)
 
 ### Phase 2 — More Models (COMPLETE)
+
 **Goal**: Qwen3 TTS and additional models.
 
 - [x] Qwen3 TTS 1.7B implementation (`Qwen/Qwen3-TTS`)
@@ -284,6 +297,7 @@ Request: generate with fish-speech-s2
 - [x] VRAM usage tracking per model
 
 ### Phase 3 — Voice Cloning (COMPLETE)
+
 **Goal**: Full voice cloning UI and storage.
 
 - [x] Fish Audio S2-Pro zero-shot voice cloning
@@ -294,6 +308,7 @@ Request: generate with fish-speech-s2
 - [x] Comparison page with multi-model side-by-side
 
 ### Phase 4 — Polish (COMPLETE)
+
 **Goal**: Production-ready with presets and streaming.
 
 - [x] Streaming TTS output — VibeVoice 0.5B PCM16 chunks via Redis pub/sub
@@ -313,15 +328,17 @@ Request: generate with fish-speech-s2
 ## Model Details
 
 ### VibeVoice (Phase 1)
+
 - **Repo**: `microsoft/VibeVoice-Realtime-0.5B`
 - **Type**: End-to-end speech LM with diffusion TTS head
 - **VRAM**: ~4–6 GB
 - **Languages**: EN, DE, FR, ES, IT, PT, NL, PL, JP, KR, ZH
 - **Voice cloning**: Yes (reference speaker embedding via .pt voice files)
 - **Streaming**: Yes
-- **Notes**: David has a forked repo at `/mnt/nvm/repos/VibeVoice`
+- **Notes**: David has a forked repo at `<repos>/VibeVoice`
 
 ### Fish Speech S2 (Phase 1 stub → Phase 3 full)
+
 - **Repo**: `fishaudio/fish-speech-1.5`
 - **Type**: VQGAN + LLM + HiFiGAN vocoder
 - **VRAM**: ~4–6 GB
@@ -330,6 +347,7 @@ Request: generate with fish-speech-s2
 - **Streaming**: Yes (chunked)
 
 ### Qwen3 TTS (Phase 2)
+
 - **Repo**: `Qwen/Qwen3-TTS` (or similar)
 - **Type**: LLM-based TTS
 - **VRAM**: ~8–16 GB (depends on model size)
@@ -337,6 +355,7 @@ Request: generate with fish-speech-s2
 - **Voice cloning**: Limited (via prompting)
 
 ### Kokoro (Phase 2)
+
 - **Repo**: `hexgrad/Kokoro-82M`
 - **Type**: StyleTTS2-derived, very small
 - **VRAM**: < 1 GB
@@ -369,8 +388,9 @@ docker compose exec worker bash
 ```
 
 ## Port Map (development)
+
 | Service | Port |
-|---------|------|
+| --------- | ------ |
 | Frontend (Vite) | 5173 |
 | Backend (FastAPI) | 8080 |
 | PostgreSQL | 5432 |

@@ -17,17 +17,23 @@ import sys
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app import __version__
 from app.api.endpoints.openai_compat import router as openai_compat_router
 from app.api.endpoints.system import router as system_router
 from app.api.router import api_router
 from app.api.websockets import ws_router
 from app.core.config import settings
+from app.core.registry import get_registry
 from app.middleware.request_id import RequestIDMiddleware
+from app.services.model_admin import SettingsError
+from app.services.speech import SpeechError
 
 # ── Logging ───────────────────────────────────────────────────────────────────
 
@@ -63,26 +69,8 @@ async def lifespan(_app: FastAPI):
 
     Path(settings.AUDIO_OUTPUT_DIR).mkdir(parents=True, exist_ok=True)
 
-    # Surface models that will silently route to the default "tts" queue because
-    # they lack a QUEUE_MAP entry. Not fatal — the default queue is valid — but a
-    # missing entry usually means a new model was added and the routing wasn't
-    # updated to match the worker that actually has its deps installed.
-    from app.api.endpoints.tts import QUEUE_MAP
-    from app.models.manager import ModelManager
-
-    registered = set(ModelManager.get_instance().registered_ids)
-    unrouted = sorted(m for m in registered if m not in QUEUE_MAP)
-    if unrouted:
-        logger.warning(
-            "Models without explicit QUEUE_MAP entry (falling back to 'tts' queue): %s",
-            ", ".join(unrouted),
-        )
-    stale = sorted(set(QUEUE_MAP) - registered)
-    if stale:
-        logger.warning(
-            "QUEUE_MAP has entries for unregistered models: %s",
-            ", ".join(stale),
-        )
+    # A missing or invalid model registry must stop the start, not the first request.
+    logger.info("Enabled models: %s", ", ".join(get_registry()))
 
     logger.info("OpenSpeakers backend ready")
     yield
@@ -94,7 +82,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title="OpenSpeakers",
     description="Unified TTS and voice cloning API — VibeVoice, Fish Speech, Qwen3, Kokoro",
-    version="0.1.0",
+    version=__version__,
     lifespan=lifespan,
     docs_url="/docs",
     redoc_url="/redoc",
@@ -111,36 +99,47 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Request-ID"],
+    expose_headers=["X-Request-ID", "X-Audio-Seconds"],
 )
 
 
 # ── Exception handlers ────────────────────────────────────────────────────────
 
 
+def _error(request: Request, status: int, message, headers=None) -> JSONResponse:
+    """OpenAI's error shape under /v1; FastAPI's ``detail`` (plus context) elsewhere."""
+    if request.url.path.startswith("/v1/"):
+        kind = "invalid_request_error" if status < 500 else "server_error"
+        content: dict = {"error": {"message": message, "type": kind, "code": None, "param": None}}
+    else:
+        content = {
+            "detail": message,
+            "error": message,
+            "status_code": status,
+            "request_id": getattr(request.state, "request_id", None),
+        }
+    return JSONResponse(status_code=status, content=content, headers=headers)
+
+
 @app.exception_handler(StarletteHTTPException)
 async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
-    return JSONResponse(
-        status_code=exc.status_code,
-        content={
-            "error": exc.detail,
-            "status_code": exc.status_code,
-            "request_id": getattr(request.state, "request_id", None),
-        },
-    )
+    return _error(request, exc.status_code, exc.detail, exc.headers)
 
 
-@app.exception_handler(ValueError)
-async def value_error_handler(request: Request, exc: ValueError) -> JSONResponse:
-    logger.warning("ValueError in %s %s: %s", request.method, request.url.path, exc)
-    return JSONResponse(
-        status_code=422,
-        content={
-            "error": str(exc),
-            "status_code": 422,
-            "request_id": getattr(request.state, "request_id", None),
-        },
+@app.exception_handler(SpeechError)
+@app.exception_handler(SettingsError)
+async def service_error_handler(request: Request, exc: SpeechError | SettingsError) -> JSONResponse:
+    return _error(request, exc.status_code, exc.detail)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request: Request, exc: RequestValidationError) -> Response:
+    if not request.url.path.startswith("/v1/"):
+        return await request_validation_exception_handler(request, exc)
+    message = "; ".join(
+        f"{'.'.join(str(part) for part in e['loc'][1:])}: {e['msg']}" for e in exc.errors()
     )
+    return _error(request, 400, message)
 
 
 @app.exception_handler(Exception)
@@ -152,14 +151,7 @@ async def generic_exception_handler(request: Request, _exc: Exception) -> JSONRe
         request.method,
         request.url.path,
     )
-    return JSONResponse(
-        status_code=500,
-        content={
-            "error": "Internal server error",
-            "status_code": 500,
-            "request_id": request_id,
-        },
-    )
+    return _error(request, 500, "Internal server error")
 
 
 # ── Request timing middleware (simple) ───────────────────────────────────────

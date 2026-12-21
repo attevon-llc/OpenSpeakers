@@ -10,6 +10,7 @@ import io
 import logging
 from pathlib import Path
 
+from app.models import _ref_audio
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
 logger = logging.getLogger(__name__)
@@ -33,6 +34,7 @@ class ChatterboxModel(TTSModelBase):
     def __init__(self) -> None:
         self._model = None
         self._device = "cuda"
+        self._default_conds = None
 
     def load(self, device: str = "cuda") -> None:
         logger.info("Loading Chatterbox on %s", device)
@@ -40,6 +42,8 @@ class ChatterboxModel(TTSModelBase):
         from chatterbox.tts import ChatterboxTTS
 
         self._model = ChatterboxTTS.from_pretrained(device=device)
+        # A cloning call replaces ``conds``; keep the built-in voice to restore it.
+        self._default_conds = self._model.conds
         self._loaded = True
         logger.info("Chatterbox loaded on %s", device)
 
@@ -59,40 +63,15 @@ class ChatterboxModel(TTSModelBase):
             raise RuntimeError("Chatterbox is not loaded")
 
         import torch
-        import torchaudio
 
-        from app.models._ref_audio import ReferenceAudioError, prepare_reference_to_file
-
-        # Pre-clean the reference clip (mono, 24 kHz, silence-trimmed, RMS-normalized,
-        # length-clipped to 30 s). Upstream README uses a "10s ref clip" example but
-        # the model accepts longer references; 30 s gives the speaker encoder more
-        # material. Chatterbox internally resamples to 16 kHz, so 24 kHz is a safe
-        # upper bound. Falls back to the model's default voice on any error.
-        cleaned_path: Path | None = None
-        if request.voice_id and Path(request.voice_id).exists():
-            try:
-                cleaned_path = prepare_reference_to_file(
-                    request.voice_id,
-                    24000,
-                    max_seconds=30,
-                )
-            except ReferenceAudioError as exc:
-                logger.warning(
-                    "Chatterbox: failed to prepare reference %r (%s) — "
-                    "falling back to default voice",
-                    request.voice_id,
-                    exc,
-                )
-                cleaned_path = None
-        elif request.voice_id:
-            logger.warning(
-                "Chatterbox: voice reference %r not found — falling back to default voice",
-                request.voice_id,
-            )
+        cleaned_path = self._reference(request)
 
         # Optional deterministic seed.
         if "seed" in request.extra:
             torch.manual_seed(int(request.extra["seed"]))
+
+        if cleaned_path is None:
+            self._model.conds = self._default_conds
 
         wav = self._model.generate(
             request.text,
@@ -105,21 +84,43 @@ class ChatterboxModel(TTSModelBase):
             top_p=float(request.extra.get("top_p", 1.0)),
         )
 
-        sr = self._model.sr
-        duration = wav.shape[-1] / sr
+        return self._result(wav)
 
-        buf = io.BytesIO()
-        torchaudio.save(buf, wav.cpu(), sr, format="wav")
-        buf.seek(0)
+    def convert(self, source: str, target: str, request: GenerateRequest) -> GenerateResult:
+        """Upstream's ChatterboxVC on the already loaded decoder."""
+        del request  # upstream's conversion has no settings
+        if not self._loaded or self._model is None:
+            raise RuntimeError("Chatterbox is not loaded")
+        from chatterbox.vc import ChatterboxVC
 
-        return GenerateResult(
-            audio_bytes=buf.getvalue(),
-            sample_rate=sr,
-            duration_seconds=duration,
-            format="wav",
+        source = str(_ref_audio.prepare_reference_to_file(source, 24000, trim_silence=False))
+        _ref_audio.check_length(source)
+        target = str(_ref_audio.prepare_reference_to_file(target, 24000, max_seconds=30))
+        converter = ChatterboxVC(self._model.s3gen, self._device)
+        return self._result(converter.generate(source, target_voice_path=target))
+
+    def _reference(self, request: GenerateRequest, min_seconds: float = 1.0) -> Path | None:
+        """The cleaned reference clip, or None for the model's own voice.
+
+        Mono, 24 kHz, silence-trimmed, RMS-normalized, at most 30 s. Upstream's example uses
+        10 s; a longer clip gives the speaker encoder more material.
+        """
+        if not request.voice_id:
+            return None
+        # A clip that cannot be prepared raises: never another voice than the one asked for.
+        return _ref_audio.prepare_reference_to_file(
+            request.voice_id, 24000, max_seconds=30, min_seconds=min_seconds
         )
 
-    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002
+    def _result(self, wav) -> GenerateResult:
+        import soundfile as sf
+
+        sr = self._model.sr
+        buf = io.BytesIO()
+        sf.write(buf, wav.cpu().numpy().T, sr, format="WAV")
+        return GenerateResult(buf.getvalue(), sr, wav.shape[-1] / sr, "wav")
+
+    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002  # base class signature
         if not Path(audio_path).exists():
             raise FileNotFoundError(f"Reference audio not found: {audio_path}")
         return {"reference_audio_path": audio_path, "model": self.model_id}

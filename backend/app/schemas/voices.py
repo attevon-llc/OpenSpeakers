@@ -30,15 +30,17 @@ def _normalise_reference_text(value: str | None) -> str | None:
     return cleaned
 
 
-class VoiceProfileCreate(BaseModel):
-    name: str = Field(..., min_length=1, max_length=128)
-    model_id: str = Field(..., description="Which model this voice is for")
-    reference_text: str | None = Field(default=None, max_length=MAX_REFERENCE_TEXT_LEN)
+class ExtraClip(BaseModel):
+    """A further reference clip of a voice; its file path stays on the server."""
 
-    @field_validator("reference_text", mode="before")
-    @classmethod
-    def _validate_reference_text(cls, v: str | None) -> str | None:
-        return _normalise_reference_text(v)
+    id: str
+    reference_text: str | None = None
+
+
+class VoiceFromJob(BaseModel):
+    job_id: uuid.UUID
+    name: str = Field(..., min_length=1, max_length=128)
+    model_id: str = Field(..., description="A cloning model that will use the voice")
 
 
 class VoiceProfileResponse(BaseModel):
@@ -53,6 +55,14 @@ class VoiceProfileResponse(BaseModel):
     reference_text: str | None = None
     reference_text_status: ReferenceTextStatus = "pending"
     reference_language: str | None = None
+    reference_segments: list[dict] | None = None
+    extra_references: list[ExtraClip] = Field(default_factory=list)
+    works_with: list[str] = Field(
+        default_factory=list, description="Cloning models that can speak in this voice"
+    )
+    unfit: dict[str, str] = Field(
+        default_factory=dict, description="Why each other cloning model cannot, by model id"
+    )
     created_at: datetime
     avg_similarity: float | None = Field(
         None,
@@ -69,6 +79,11 @@ class VoiceProfileResponse(BaseModel):
     )
 
     model_config = {"from_attributes": True}
+
+    @field_validator("extra_references", mode="before")
+    @classmethod
+    def _no_clips_is_empty(cls, v: list | None) -> list:
+        return v or []
 
 
 class VoiceProfileUpdate(BaseModel):
@@ -97,6 +112,7 @@ class BuiltinVoice(BaseModel):
     language: str
     gender: str | None = None
     model_id: str
+    description: str | None = None
 
 
 class SimilarityTestResponse(BaseModel):

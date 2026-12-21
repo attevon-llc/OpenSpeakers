@@ -1,156 +1,51 @@
-# docker-compose.offline.yml
-# Offline / air-gapped deployment overlay.
-# Replaces docker-compose.override.yml — no internet, no source mounts, no builds.
-#
-# Usage:
-#   docker compose -f docker-compose.yml -f docker-compose.offline.yml -f docker-compose.gpu.yml up -d
-#
-# All paths below are relative to the directory containing this file (the install root).
-# Expected layout:
-#   ./images/               pre-loaded Docker image tarballs (loaded by install.sh)
-#   ./model_cache/          HuggingFace + torch cache (populated by download-models.sh)
-#   ./vibevoice-repo/       VibeVoice Python package source (for main worker)
-#   ./audio_output/         generated audio (created on first run)
-#   ./.env                  configured from .env.example
+# Air-gapped overlay: images are loaded from tarballs, nothing is built or pulled.
 
 services:
+  gpu-base: !reset null
+  # A loaded tarball has no registry digest; package-offline.sh saves these two under their tags.
+  postgres:
+    image: postgres:17.12-alpine
+    pull_policy: never
+  redis:
+    image: redis:8.12.2-alpine
+    pull_policy: never
   backend:
     image: open_speakers-backend:latest
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8080 --workers 2
-
-  worker:
-    image: open_speakers-worker:latest
-    volumes:
-      - ${MODEL_CACHE_DIR:-./model_cache}/huggingface:/home/appuser/.cache/huggingface
-      - ${MODEL_CACHE_DIR:-./model_cache}/torch:/home/appuser/.cache/torch
-      - ${AUDIO_OUTPUT_DIR:-./audio_output}:/app/audio_output
-      - ${VIBEVOICE_REPO_PATH:-./vibevoice-repo}:/opt/vibevoice
-    environment:
-      - HF_HOME=/home/appuser/.cache/huggingface
-      - HOME=/home/appuser
-      - HF_HUB_OFFLINE=1
-      - TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor_cache
-      - USER=appuser
-      - PYTHONPATH=/opt/vibevoice
-
-  worker-kokoro:
-    image: open_speakers-worker:latest
-    volumes:
-      - ${MODEL_CACHE_DIR:-./model_cache}/huggingface:/home/appuser/.cache/huggingface
-      - ${MODEL_CACHE_DIR:-./model_cache}/torch:/home/appuser/.cache/torch
-      - ${AUDIO_OUTPUT_DIR:-./audio_output}:/app/audio_output
-    environment:
-      - HF_HOME=/home/appuser/.cache/huggingface
-      - HOME=/home/appuser
-      - HF_HUB_OFFLINE=1
-      - TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor_cache
-      - USER=appuser
-      - PYTHONPATH=/app
-    command: >
-      celery -A app.core.celery worker
-      --loglevel=info -Q tts.kokoro
-      --pool=threads --concurrency=1
-      --max-tasks-per-child=1000
-      --hostname kokoro-worker@%h -E
-
-  worker-fish:
-    image: open_speakers-worker-fish:latest
-    volumes:
-      - ${MODEL_CACHE_DIR:-./model_cache}/huggingface:/root/.cache/huggingface
-      - ${AUDIO_OUTPUT_DIR:-./audio_output}:/app/audio_output
-    environment:
-      - PYTHONPATH=/app
-      - HF_HOME=/root/.cache/huggingface
-      - HF_HUB_OFFLINE=1
-      - TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor_cache
-      - USER=appuser
-      - PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
-    command: >
-      celery -A app.core.celery worker
-      --loglevel=info -Q tts.fish-speech
-      --pool=threads --concurrency=1
-      --hostname fish-worker@%h -E
-
-  worker-qwen3:
-    image: open_speakers-worker-qwen3:latest
-    volumes:
-      - ${MODEL_CACHE_DIR:-./model_cache}/huggingface:/root/.cache/huggingface
-      - ${AUDIO_OUTPUT_DIR:-./audio_output}:/app/audio_output
-    environment:
-      - PYTHONPATH=/app
-      - HF_HOME=/root/.cache/huggingface
-      - HF_HUB_OFFLINE=1
-      - TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor_cache
-      - USER=appuser
-    command: >
-      celery -A app.core.celery worker
-      --loglevel=info -Q tts.qwen3
-      --pool=threads --concurrency=1
-      --hostname qwen3-worker@%h -E
-
-  worker-f5:
-    image: open_speakers-worker-f5:latest
-    volumes:
-      - ${MODEL_CACHE_DIR:-./model_cache}/huggingface:/root/.cache/huggingface
-      - ${AUDIO_OUTPUT_DIR:-./audio_output}:/app/audio_output
-    environment:
-      - PYTHONPATH=/app:/opt/cosyvoice:/opt/cosyvoice/third_party/Matcha-TTS
-      - HF_HOME=/root/.cache/huggingface
-      - HF_HUB_OFFLINE=1
-      - TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor_cache
-      - USER=appuser
-    command: >
-      celery -A app.core.celery worker
-      --loglevel=info -Q tts.f5-tts
-      --pool=threads --concurrency=1
-      --hostname f5-worker@%h -E
-
-  worker-orpheus:
-    image: open_speakers-worker-orpheus:latest
-    volumes:
-      - ${MODEL_CACHE_DIR:-./model_cache}/huggingface:/root/.cache/huggingface
-      - ${AUDIO_OUTPUT_DIR:-./audio_output}:/app/audio_output
-    environment:
-      - PYTHONPATH=/app
-      - HF_HOME=/root/.cache/huggingface
-      - HF_HUB_OFFLINE=1
-      - TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor_cache
-      - USER=appuser
-      - NVIDIA_VISIBLE_DEVICES=all
-      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
-    command: >
-      celery -A app.core.celery worker
-      --loglevel=info -Q tts.orpheus
-      --pool=threads --concurrency=1
-      --hostname orpheus-worker@%h -E
-
-  worker-dia:
-    image: open_speakers-worker-dia:latest
-    volumes:
-      - ${MODEL_CACHE_DIR:-./model_cache}/huggingface:/root/.cache/huggingface
-      - ${MODEL_CACHE_DIR:-./model_cache}/dac:/root/.cache/descript/dac:ro
-      - ${AUDIO_OUTPUT_DIR:-./audio_output}:/app/audio_output
-    environment:
-      - PYTHONPATH=/app
-      - HF_HOME=/root/.cache/huggingface
-      - HF_HUB_OFFLINE=1
-      - TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor_cache
-      - USER=appuser
-      - NVIDIA_VISIBLE_DEVICES=all
-      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
-    command: >
-      celery -A app.core.celery worker
-      --loglevel=info -Q tts.dia
-      --pool=threads --concurrency=1
-      --hostname dia-worker@%h -E
-
+    build: !reset null
+    pull_policy: never
   frontend:
     image: open_speakers-frontend:latest
-    ports:
-      - "${FRONTEND_PORT:-5200}:80"
-    healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:80"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
+    build: !reset null
+    pull_policy: never
+  worker:
+    image: open_speakers-worker:latest
+    build: !reset null
+    pull_policy: never
+  worker-kokoro:
+    image: open_speakers-worker:latest
+    build: !reset null
+    pull_policy: never
+  worker-fish:
+    image: open_speakers-worker-fish:latest
+    build: !reset null
+    pull_policy: never
+  worker-qwen3:
+    image: open_speakers-worker-qwen3:latest
+    build: !reset null
+    pull_policy: never
+  worker-f5:
+    image: open_speakers-worker-f5:latest
+    build: !reset null
+    pull_policy: never
+  worker-orpheus:
+    image: open_speakers-worker-orpheus:latest
+    build: !reset null
+    pull_policy: never
+  worker-dia:
+    image: open_speakers-worker-dia:latest
+    build: !reset null
+    pull_policy: never
+  worker-asr:
+    image: open_speakers-worker-asr:latest
+    build: !reset null
+    pull_policy: never

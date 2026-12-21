@@ -1,7 +1,7 @@
 """Dia 1.6B — multi-speaker dialogue TTS with [S1]/[S2] tags.
 
 Unique capability: dialogue generation with alternating speakers.
-Supports nonverbal sounds: (laughs), (sighs), (coughs), (clears throat), (whispers)
+Nonverbal sounds are listed in configs/models.yaml.
 Install: pip install dia-tts  (or from git: nari-labs/dia)
 HuggingFace: nari-labs/Dia-1.6B
 """
@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 import wave
+from dataclasses import replace
 
-from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
+from app.models.base import GenerateRequest, GenerateResult, SpeakerVoice, TTSModelBase
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +28,7 @@ class DiaTTSModel(TTSModelBase):
         "Nari Labs Dia 1.6B — dialogue TTS with [S1]/[S2] speaker tags and nonverbal sounds"
     )
     supports_voice_cloning = True
+    requires_transcript = True
     supports_streaming = False
     supports_speed = False
     supported_languages = ["en"]
@@ -34,8 +37,8 @@ class DiaTTSModel(TTSModelBase):
     supports_dialogue = True
     dialogue_format = "dia"
     help_text = (
-        "Multi-speaker dialogue with [S1]/[S2] tags. Supports nonverbal sounds: "
-        "(laughs), (sighs), (coughs), (clears throat), (whispers). "
+        "Two-speaker dialogue with [S1]/[S2] tags and nonverbal sounds such as (laughs) and "
+        "(sighs). "
         "Voice cloning requires a transcript of the reference audio. "
         "Slow generation (~30s). English only. ~10 GB VRAM."
     )
@@ -78,7 +81,7 @@ class DiaTTSModel(TTSModelBase):
             wav, sr = _sf.read(src, dtype="float32", always_2d=True)
             audio = _torch.from_numpy(wav.T)  # (channels, samples)
             if sr != target_sr:
-                import torchaudio.functional as _F  # noqa: N812
+                import torchaudio.functional as _F  # noqa: N812  # torchaudio convention
 
                 audio = _F.resample(audio, sr, target_sr)
             if audio.shape[0] > 1:
@@ -102,6 +105,29 @@ class DiaTTSModel(TTSModelBase):
         except ImportError:
             pass
 
+    def generate_dialogue(
+        self,
+        turns: list[tuple[int, str]],
+        voices: list[SpeakerVoice],
+        request: GenerateRequest,
+    ) -> GenerateResult:
+        """Dia's own two-speaker form, unprompted or prompted by one clip of both speakers.
+        Two different saved voices go turn by turn instead.
+        """
+        if len(voices) > 1:
+            raise ValueError("Dia takes one reference clip per call")
+        lines: list[str] = []
+        previous = None
+        for speaker, text in turns:
+            # Upstream asks for alternating tags, so one speaker's turns are merged.
+            lines.append(text if speaker == previous else f"[S{speaker + 1}] {text}")
+            previous = speaker
+        request = replace(request, text=" ".join(lines), voice_id=None)
+        if voices:
+            extra = {**request.extra, "ref_text": voices[0].ref_text}
+            request = replace(request, voice_id=voices[0].voice_id, extra=extra)
+        return self.generate(request)
+
     def generate(self, request: GenerateRequest) -> GenerateResult:
         if not self._loaded or self._model is None:
             raise RuntimeError("Dia 1.6B is not loaded")
@@ -109,7 +135,6 @@ class DiaTTSModel(TTSModelBase):
         from pathlib import Path
 
         import numpy as np
-        import soundfile as sf
 
         from app.models._ref_audio import prepare_reference_to_file
 
@@ -123,6 +148,12 @@ class DiaTTSModel(TTSModelBase):
         top_p = float(request.extra.get("top_p", 0.90))
         cfg_filter_top_k = int(request.extra.get("cfg_filter_top_k", 50))
         use_torch_compile = bool(request.extra.get("use_torch_compile", False))
+        max_tokens = int(request.extra.get("max_tokens", 3072))
+        # Without a seed an unprompted call invents new voices each time.
+        if "seed" in request.extra:
+            import torch
+
+            torch.manual_seed(int(request.extra["seed"]))
 
         if is_cloning:
             ref_text = (request.extra.get("ref_text") or "").strip()
@@ -132,14 +163,8 @@ class DiaTTSModel(TTSModelBase):
                     "Edit the voice profile and add 'reference_text'."
                 )
 
-            # Clean the reference clip and grab its actual duration so we can
-            # head-trim the re-synth from the model's output later. Use a
-            # cheap header read on the cached clean WAV instead of a second
-            # full preprocessing pass. max_seconds=10 matches upstream's
-            # "best results with 5-10s of reference audio" guidance.
+            # Upstream: 5-10 s of reference audio gives the best results.
             cleaned_path = prepare_reference_to_file(voice_id, SAMPLE_RATE, max_seconds=10)
-            ref_info = sf.info(str(cleaned_path))
-            ref_duration_s = ref_info.frames / float(ref_info.samplerate)
 
             # Per upstream example/voice_clone.py: prepend the transcript of the
             # reference audio (with speaker tag) before the new text, and pass
@@ -148,11 +173,18 @@ class DiaTTSModel(TTSModelBase):
             gen_text = (
                 request.text if request.text.strip().startswith("[S") else f"[S1] {request.text}"
             )
-            full_text = prefix + " " + gen_text
+            # Upstream README: end on the second-to-last speaker's tag, or the end suffers.
+            last_tag = re.findall(r"\[S[12]\]", gen_text)[-1]
+            closing_tag = "[S2]" if last_tag == "[S1]" else "[S1]"
+            # Upstream README: tags must alternate. When the reference's speaker carries on,
+            # repeating the tag loses the cloned voice in some calls.
+            gen_text = gen_text.strip().removeprefix(re.findall(r"\[S[12]\]", prefix)[-1]).lstrip()
+            full_text = f"{prefix} {gen_text} {closing_tag}"
 
             audio = self._model.generate(
                 full_text,
                 audio_prompt=str(cleaned_path),
+                max_tokens=max_tokens,
                 use_torch_compile=use_torch_compile,
                 verbose=False,
                 cfg_scale=cfg_scale,
@@ -161,13 +193,13 @@ class DiaTTSModel(TTSModelBase):
                 cfg_filter_top_k=cfg_filter_top_k,
             )
         else:
-            ref_duration_s = 0.0
             text = request.text
             if not text.strip().startswith("[S"):
                 text = f"[S1] {text}"
 
             audio = self._model.generate(
                 text,
+                max_tokens=max_tokens,
                 use_torch_compile=use_torch_compile,
                 verbose=False,
                 cfg_scale=cfg_scale,
@@ -179,31 +211,8 @@ class DiaTTSModel(TTSModelBase):
         if hasattr(audio, "numpy"):
             audio = audio.numpy()
 
+        # Upstream returns only the new speech, never the reference: nothing to cut off.
         sr = SAMPLE_RATE
-
-        # Head-trim the reference re-synth from the output for cloning requests.
-        # Dia regenerates audio for the prepended reference transcript along with
-        # the new text; we drop that portion plus a 100 ms safety margin and apply
-        # a 50 ms cosine fade-in on the cut to avoid a click.
-        if is_cloning and ref_duration_s > 0:
-            # Work in float for the fade math; we'll quantize to int16 below.
-            audio_f = np.asarray(audio, dtype=np.float32)
-            trim_samples = int((ref_duration_s + 0.1) * sr)
-            if trim_samples < len(audio_f) - int(0.5 * sr):
-                fade_n = int(0.05 * sr)
-                audio_f = audio_f[trim_samples:]
-                if len(audio_f) > fade_n:
-                    fade_in = 0.5 * (1 - np.cos(np.linspace(0, np.pi, fade_n))).astype(np.float32)
-                    audio_f[:fade_n] = audio_f[:fade_n] * fade_in
-                audio = audio_f
-            else:
-                logger.warning(
-                    "Dia output (%.2fs) shorter than reference (%.2fs) — returning full "
-                    "output without head-trim.",
-                    len(audio_f) / sr,
-                    ref_duration_s,
-                )
-                audio = audio_f
 
         if audio.dtype != np.int16:
             audio = (audio * 32767).astype(np.int16)
@@ -225,7 +234,7 @@ class DiaTTSModel(TTSModelBase):
             format="wav",
         )
 
-    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002
+    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002  # base class signature
         """Dia uses reference audio for voice conditioning."""
         from pathlib import Path
 

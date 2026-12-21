@@ -8,7 +8,10 @@ HuggingFace: parler-tts/parler-tts-mini-v1
 from __future__ import annotations
 
 import logging
+from concurrent.futures import Future, ThreadPoolExecutor
 
+from app.gpu.inventory import on_this_gpu
+from app.models._pcm import pcm16
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
 logger = logging.getLogger(__name__)
@@ -43,6 +46,60 @@ PARLER_EXAMPLE_VOICES = {
 }
 
 
+# Speakers the checkpoint knows by name; naming one keeps the voice the same between calls.
+# https://github.com/huggingface/parler-tts/blob/main/INFERENCE.md#speaker-consistency
+PARLER_SPEAKERS = frozenset(
+    [
+        "Laura",
+        "Gary",
+        "Jon",
+        "Lea",
+        "Karen",
+        "Rick",
+        "Brenda",
+        "David",
+        "Eileen",
+        "Jordan",
+        "Mike",
+        "Yann",
+        "Joy",
+        "James",
+        "Eric",
+        "Lauren",
+        "Rose",
+        "Will",
+        "Jason",
+        "Aaron",
+        "Naomie",
+        "Alisa",
+        "Patrick",
+        "Jerry",
+        "Tina",
+        "Jenna",
+        "Bill",
+        "Tom",
+        "Carol",
+        "Barbara",
+        "Rebecca",
+        "Anna",
+        "Bruce",
+        "Emily",
+    ]
+)
+
+
+def describe_voice(voice_id: str | None) -> str:
+    """The description for a preset, a named speaker, or text that already is one."""
+    if not voice_id or voice_id.endswith((".wav", ".mp3", ".flac")):
+        return DEFAULT_DESCRIPTION
+    if voice_id in PARLER_SPEAKERS:
+        return (
+            f"{voice_id}'s voice is clear, with a moderate speed and pitch, in a very close "
+            "recording that almost has no background noise."
+        )
+    return PARLER_EXAMPLE_VOICES.get(voice_id, voice_id)
+
+
 class ParlerTTSModel(TTSModelBase):
     model_id = "parler-tts"
     model_name = "Parler TTS Mini"
@@ -50,7 +107,8 @@ class ParlerTTSModel(TTSModelBase):
         "Parler TTS Mini — generate any voice from a text description (no reference audio needed)"
     )
     supports_voice_cloning = False  # uses text description instead
-    supports_streaming = False
+    supports_streaming = True
+    stream_sample_rate = 44100
     supports_speed = False
     supported_languages = ["en"]
     hf_repo = "parler-tts/parler-tts-mini-v1"
@@ -84,6 +142,7 @@ class ParlerTTSModel(TTSModelBase):
             "parler-tts/parler-tts-mini-v1"
         ).to(device)
         self._tokenizer = AutoTokenizer.from_pretrained("parler-tts/parler-tts-mini-v1")
+        self.stream_sample_rate = self._model.config.sampling_rate
         self._loaded = True
         logger.info("Parler TTS loaded on %s", device)
 
@@ -107,24 +166,7 @@ class ParlerTTSModel(TTSModelBase):
 
         import soundfile as sf
 
-        # voice_id can be a preset name or the description itself
-        description = request.extra.get("description")
-        if not description:
-            if request.voice_id and request.voice_id in PARLER_EXAMPLE_VOICES:
-                description = PARLER_EXAMPLE_VOICES[request.voice_id]
-            elif request.voice_id and not request.voice_id.endswith((".wav", ".mp3", ".flac")):
-                # Treat voice_id as a raw description string
-                description = request.voice_id
-            else:
-                description = DEFAULT_DESCRIPTION
-
-        input_ids = self._tokenizer(description, return_tensors="pt").input_ids.to(self._device)
-        prompt_ids = self._tokenizer(request.text, return_tensors="pt").input_ids.to(self._device)
-
-        generation = self._model.generate(
-            input_ids=input_ids,
-            prompt_input_ids=prompt_ids,
-        )
+        generation = self._model.generate(**self._inputs(request))
         audio_arr = generation.cpu().numpy().squeeze()
         sr = self._model.config.sampling_rate
         duration = len(audio_arr) / sr
@@ -139,6 +181,49 @@ class ParlerTTSModel(TTSModelBase):
             duration_seconds=duration,
             format="wav",
         )
+
+    def _inputs(self, request: GenerateRequest) -> dict:
+        """The arguments of ``generate``, with the seed applied."""
+        description = request.extra.get("description") or describe_voice(request.voice_id)
+        input_ids = self._tokenizer(description, return_tensors="pt").input_ids.to(self._device)
+        prompt_ids = self._tokenizer(request.text, return_tensors="pt").input_ids.to(self._device)
+        # The description only loosely fixes the voice; a seed keeps the parts alike.
+        if "seed" in request.extra:
+            import torch
+
+            torch.manual_seed(int(request.extra["seed"]))
+        return {
+            "input_ids": input_ids,
+            "prompt_input_ids": prompt_ids,
+            "do_sample": True,
+            "temperature": float(request.extra.get("temperature", 1.0)),
+        }
+
+    def stream_generate(self, request: GenerateRequest):
+        """The library's streamer, fed by ``generate`` on a thread, half a second at a time.
+        https://github.com/huggingface/parler-tts/blob/main/INFERENCE.md#streaming
+        """
+        if not self._loaded or self._model is None:
+            raise RuntimeError("Parler TTS is not loaded")
+
+        import numpy as np
+        from parler_tts import ParlerTTSStreamer
+
+        play_steps = int(self._model.audio_encoder.config.frame_rate * 0.5)
+        streamer = ParlerTTSStreamer(self._model, device=self._device, play_steps=play_steps)
+        inputs = self._inputs(request)
+
+        def unblock(run: Future) -> None:
+            if run.exception():  # otherwise the loop below would wait forever
+                streamer.on_finalized_audio(np.zeros(0), stream_end=True)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            run = pool.submit(on_this_gpu(self._model.generate), **inputs, streamer=streamer)
+            run.add_done_callback(unblock)
+            for chunk in streamer:
+                if chunk.size:
+                    yield pcm16(chunk)
+        run.result()  # raises what generation raised
 
     @classmethod
     def get_example_voices(cls) -> dict[str, str]:

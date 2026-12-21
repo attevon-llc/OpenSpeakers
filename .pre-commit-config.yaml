@@ -1,76 +1,222 @@
-# Pre-commit hooks configuration for OpenSpeakers
-# See https://pre-commit.com for more information
-# Matches standards from opencompanion and other open* projects
-
+# Pre-commit configuration. Install all hook types once, in the main checkout:
+#   .venv/bin/pre-commit install --hook-type pre-commit --hook-type pre-merge-commit --hook-type commit-msg --hook-type pre-push
+# Run on everything (the integration branch, CI):
+#   .venv/bin/pre-commit run --all-files
+#   .venv/bin/pre-commit run --all-files --hook-stage pre-push
+# Revs come from the claude-setup kit; run its standards_drift.py to see what is behind.
 repos:
-  # General pre-commit hooks
+  # Meta hooks: a hook that passes on zero files, or an exclude left behind after its files moved,
+  # fails here instead of going unnoticed.
+  - repo: meta
+    hooks:
+      - id: check-hooks-apply
+      - id: check-useless-excludes
+
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
       - id: trailing-whitespace
+        exclude: ^(.*\.md|.*\.txt)$
       - id: end-of-file-fixer
+        exclude: ^(.*\.md|.*\.txt)$
       - id: check-yaml
-        args: [--unsafe]  # Allow custom YAML tags in docker-compose
-      - id: check-json
+        args: [--unsafe]
       - id: check-added-large-files
-        args: [--maxkb=10240]  # 10MB max file size
+        args: [--maxkb=10240]
       - id: check-merge-conflict
-      - id: check-toml
+      - id: check-case-conflict
       - id: mixed-line-ending
         args: [--fix=lf]
       - id: check-executables-have-shebangs
       - id: check-shebang-scripts-are-executable
+      - id: detect-private-key
 
-  # Python formatting and linting with Ruff (replaces Black, isort, flake8)
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.14.9
-    hooks:
-      - id: ruff-check
-        args: [--fix, --show-fixes]
-        files: ^backend/
-      - id: ruff-format
-        files: ^backend/
-
-  # Dockerfile linting (uses locally installed hadolint)
-  - repo: local
-    hooks:
-      - id: hadolint
-        name: Lint Dockerfiles
-        entry: hadolint
-        language: system
-        files: Dockerfile
-
-  # Secret detection
+  # Secrets. The hook scans the staged diff; the second entry scans every commit of the history at push.
   - repo: https://github.com/gitleaks/gitleaks
-    rev: v8.30.0
+    rev: v8.30.1
     hooks:
       - id: gitleaks
         args: [--verbose, --no-banner]
+      - id: gitleaks
+        alias: gitleaks-history
+        name: Detect hardcoded secrets (whole history)
+        entry: gitleaks git --redact --no-banner --log-level warn
+        stages: [pre-push]
+        always_run: true
 
-  # Python security linting
+  # Conventional commits, scope optional. The global exclude must never match .git/.
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.5.0
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]
+        args: [--force-scope, feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert, security]
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-json
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-toml
+
+  # Ratchet and integrity guards (scripts/guards/). Baselines only shrink; see standards/02 and 03.
+  - repo: local
+    hooks:
+      - id: max-file-size
+        name: File size by concern (warn 700, fail 1000; tests 1500; instruction files 400)
+        entry: python3 -B scripts/guards/check_file_size.py
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: check-suppressions
+        name: Suppression comments per file may not grow
+        entry: python3 -B scripts/guards/check_suppressions.py
+        language: system
+        pass_filenames: false
+        files: \.(py|pyi|ts|tsx|js|jsx|mjs|svelte|rs|sh)$|^scripts/guards/baselines/suppressions\.txt$
+      - id: check-test-skips
+        name: Skipped and ignored tests only fall in number
+        entry: python3 -B scripts/guards/check_test_skips.py
+        language: system
+        pass_filenames: false
+        files: \.(py|rs|ts|tsx|js|jsx|mjs)$|^scripts/guards/baselines/test_skips\.txt$
+      - id: check-parity-ledger
+        name: A deleted or renamed test has a row in the parity ledger
+        entry: python3 -B scripts/guards/check_parity_ledger.py
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: check-tier-matrix
+        name: Every test file and marker belongs to a tier (scripts/guards/tiers.toml)
+        entry: python3 -B scripts/guards/check_tier_matrix.py
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: docs-vs-code
+        name: Docs name only links, variables and routes that exist
+        entry: python3 -B scripts/guards/check_docs_vs_code.py
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+      - id: check-cited-paths
+        name: Comments cite repo files that exist
+        entry: python3 -B scripts/guards/check_cited_paths.py
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--fix, --show-fixes]
+        types_or: [python, pyi]
+      - id: ruff-format
+        types_or: [python, pyi]
+
+  - repo: https://github.com/pre-commit/pygrep-hooks
+    rev: v1.10.0
+    hooks:
+      - id: python-check-blanket-noqa
+      - id: python-check-blanket-type-ignore
+      - id: python-use-type-annotations
+
+  - repo: local
+    hooks:
+      # A coded noqa says why: `# noqa: CODE  # <reason>`.
+      - id: noqa-needs-reason
+        name: noqa carries a reason
+        language: pygrep
+        entry: '# noqa: ?[A-Z][A-Z0-9, ]*$'
+        types: [python]
+      # Both ratchets run ruff from the project venv, so they use the pinned version.
+      - id: check-ruff-ratchet
+        name: Complexity (per function) and broad-except (per file) ratchets
+        entry: python3 -B scripts/guards/check_ruff_ratchet.py
+        language: system
+        pass_filenames: false
+        files: \.py$|^scripts/guards/baselines/(complexity|broad_except)\.txt$
+      - id: check-test-assertions
+        name: A Python test has an assertion and no early return
+        entry: python3 -B scripts/guards/check_test_assertions.py
+        language: system
+        pass_filenames: false
+        files: \.py$|^scripts/guards/baselines/test_assertions\.txt$
+
   - repo: https://github.com/PyCQA/bandit
-    rev: 1.9.2
+    rev: 1.9.4
     hooks:
       - id: bandit
-        files: ^backend/
-        args: [-c, pyproject.toml, -r, backend/]
+        args: [-c, pyproject.toml]
         additional_dependencies: ["bandit[toml]"]
+        exclude: ^tests/
 
-  # Shell script linting
+  # Tools come from the frontend's own node_modules (npm ci --prefix frontend). A missing or stale one fails
+  # the hook instead of passing vacuously.
+  - repo: local
+    hooks:
+      - id: ts-typecheck
+        name: svelte-check (frontend)
+        entry: npm run --prefix frontend check
+        language: system
+        pass_filenames: false
+        files: ^frontend/.*\.(ts|svelte)$|^frontend/(tsconfig.*|package(-lock)?)\.json$
+        stages: [pre-push]
+
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.11.0.1
+    rev: v0.12.0.1
     hooks:
       - id: shellcheck
         args: [--severity=warning]
 
-  # Commit message linting
-  - repo: https://github.com/compilerla/conventional-pre-commit
-    rev: v4.3.0
+  - repo: https://github.com/scop/pre-commit-shfmt
+    rev: v3.15.0-1
     hooks:
-      - id: conventional-pre-commit
-        stages: [commit-msg]
-        args: [--force-scope]
+      - id: shfmt
+        args: [-w, -i, "4", -ci, -sr, -bn]
 
-# Configuration for specific hooks
-default_stages: [pre-commit]
+  # hadolint uses the binary on PATH. Pin the same version in CI and put it first on PATH locally: a newer
+  # hadolint rejects a shell-form HEALTHCHECK that an older one accepts.
+  - repo: local
+    hooks:
+      - id: hadolint
+        name: hadolint (Dockerfiles)
+        entry: hadolint
+        language: system
+        files: (^|/)(Dockerfile[^/]*|[^/]*\.Dockerfile)$
+
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+  - repo: local
+    hooks:
+      - id: check-actions-pinned
+        name: Every Actions `uses:` is pinned to a full commit SHA
+        entry: python3 -B scripts/guards/check_actions_pinned.py
+        language: system
+        pass_filenames: false
+        files: ^\.github/(workflows|actions)/.*\.ya?ml$|^scripts/guards/check_actions_pinned\.py$
+
+  # Needs node on PATH (language_version: system). Put the rule choices in .markdownlint-cli2.yaml.
+  - repo: https://github.com/DavidAnson/markdownlint-cli2
+    rev: v0.24.2
+    hooks:
+      - id: markdownlint-cli2
+        language_version: system
+
+
+# `pre-commit install` installs all four hook types. pre-merge-commit makes `git merge --no-ff` run the
+# commit-stage hooks on what the merge brings in. A hook that names no `stages` runs at commit and merge.
+default_install_hook_types: [pre-commit, pre-merge-commit, commit-msg, pre-push]
+default_stages: [pre-commit, pre-merge-commit]
 fail_fast: false
+
+# Do not add a global `exclude` that can match .git/: pre-commit applies it to .git/COMMIT_EDITMSG and would
+# drop the message file from the commit-msg hook. Ignored folders (.venv, node_modules) are not tracked, so
+# pre-commit never sees them.

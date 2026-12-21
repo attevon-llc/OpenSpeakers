@@ -1,0 +1,14 @@
+# Shared by every Celery worker image: the app layer (queue, database, settings); workers serve no HTTP.
+# Same pins as backend/requirements.txt. After a change run scripts/lock-worker-requirements.sh.
+alembic==1.20.1
+celery[redis]==5.7.0
+httpx
+nvidia-ml-py==13.620.70
+psycopg[binary]==3.3.10
+pydantic==2.14.4
+pydantic-settings==2.16.4
+python-dotenv==1.2.4
+pyyaml
+redis==8.2.1
+soundfile
+sqlalchemy==2.1.10

@@ -26,7 +26,7 @@ submitting.
 
 ### Reporting Bugs
 
-- Search [existing issues](../../issues) first to avoid duplicates.
+- Search [existing issues](https://github.com/davidamacey/OpenSpeakers/issues) first to avoid duplicates.
 - Use the **Bug Report** issue template.
 - Include logs, steps to reproduce, and your OS/GPU/Docker version.
 
@@ -38,13 +38,18 @@ submitting.
 ### Submitting a Pull Request
 
 1. Fork the repository and create a branch from `main`.
-2. Follow the code style (Python: ruff; Frontend: Prettier/svelte-check).
+2. Follow the code style (Python: ruff; Frontend: Prettier/svelte-check; hooks are never skipped).
 3. Add or update tests for any new backend logic.
-4. Run the full test suite before opening your PR:
+4. Run the hooks and the full test suite before opening your PR:
+
    ```bash
+   npm ci --prefix frontend          # the push-stage type check runs from here
+   pre-commit run --all-files
+   pre-commit run --all-files --hook-stage pre-push
    docker compose exec backend pytest tests/ -v
    docker compose exec frontend npm run check
    ```
+
 5. Fill out the PR template completely, including the sign-off checkbox.
 6. Target the `main` branch.
 
@@ -52,7 +57,7 @@ submitting.
 
 Use [Conventional Commits](https://www.conventionalcommits.org/):
 
-```
+```text
 feat(tts): add streaming support for Orpheus 3B
 fix(worker): prevent VRAM leak after model unload
 docs: update model VRAM table in README
@@ -67,7 +72,9 @@ See the [README](README.md) for full setup instructions. The short version:
 ```bash
 git clone https://github.com/davidamacey/OpenSpeakers.git
 cd OpenSpeakers
-docker compose up -d
+cp .env.example .env
+./scripts/download-models.sh --models kokoro,asr,scoring
+docker compose up -d --build
 ```
 
 ---

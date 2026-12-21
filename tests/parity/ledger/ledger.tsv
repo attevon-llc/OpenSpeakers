@@ -1,0 +1,4 @@
+# Parity ledger: one row per deleted or renamed test. <test id><TAB><replacement id or reason>
+frontend/src/lib/models.test.ts::keeps the list when there is no status endpoint	dropped with the old-backend fallback: /api/models/status is part of the contract
+frontend/src/lib/models.test.ts::prefers the newer field names	dropped with the old field names; frontend/src/lib/models.test.ts::calls an available model idle covers the mapping
+frontend/src/lib/models.test.ts::reads the older field names and has no tier	dropped with the old field names; frontend/src/lib/models.test.ts::calls an available model idle covers the mapping

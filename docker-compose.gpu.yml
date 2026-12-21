@@ -1,123 +1,35 @@
-# docker-compose.gpu.yml
-# Optional overlay for GPU acceleration (NVIDIA)
-#
-# Normally auto-applied via COMPOSE_FILE in .env:
-#   docker compose up -d
-#
-# For offline/air-gapped installs, apply manually:
-#   docker compose -f docker-compose.yml -f docker-compose.offline.yml -f docker-compose.gpu.yml up -d
-#
-# Configuration:
-#   GPU_DEVICE_ID  — which GPU to use for TTS inference (default: 0)
+# NVIDIA overlay. Every GPU container sees only ALLOWED_GPUS (default GPU_DEVICE_ID, default 0).
+# device_ids takes one card per list entry and a variable cannot expand into a list, so with more
+# than one card also add docker-compose.multigpu.yml (without it the containers do not start).
+
+x-gpu: &gpu
+  runtime: nvidia
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            capabilities: [gpu]
+            device_ids: ["${ALLOWED_GPUS:-${GPU_DEVICE_ID:-0}}"]
+  environment:
+    NVIDIA_VISIBLE_DEVICES: ${ALLOWED_GPUS:-${GPU_DEVICE_ID:-0}}
 
 services:
-  worker:
+  # NVML only (GPU statistics): no compute access.
+  backend:
     runtime: nvidia
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              capabilities: [gpu]
-              device_ids: ['${GPU_DEVICE_ID:-0}']
     environment:
-      - GPU_DEVICE_ID=${GPU_DEVICE_ID:-0}
-      - CUDA_VISIBLE_DEVICES=${GPU_DEVICE_ID:-0}
+      NVIDIA_VISIBLE_DEVICES: ${ALLOWED_GPUS:-${GPU_DEVICE_ID:-0}}
+      NVIDIA_DRIVER_CAPABILITIES: utility
 
-  worker-kokoro:
-    runtime: nvidia
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              capabilities: [gpu]
-              device_ids: ['${GPU_DEVICE_ID:-0}']
-    environment:
-      - GPU_DEVICE_ID=${GPU_DEVICE_ID:-0}
-      - CUDA_VISIBLE_DEVICES=${GPU_DEVICE_ID:-0}
+  worker: *gpu
+  worker-kokoro: *gpu
+  worker-fish: *gpu
+  worker-qwen3: *gpu
+  worker-f5: *gpu
+  worker-orpheus: *gpu
+  worker-dia: *gpu
 
-  worker-fish:
-    runtime: nvidia
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              capabilities: [gpu]
-              device_ids: ['${GPU_DEVICE_ID:-0}']
-    environment:
-      - GPU_DEVICE_ID=${GPU_DEVICE_ID:-0}
-      - CUDA_VISIBLE_DEVICES=${GPU_DEVICE_ID:-0}
-
-  worker-qwen3:
-    runtime: nvidia
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              capabilities: [gpu]
-              device_ids: ['${GPU_DEVICE_ID:-0}']
-    environment:
-      - GPU_DEVICE_ID=${GPU_DEVICE_ID:-0}
-      - CUDA_VISIBLE_DEVICES=${GPU_DEVICE_ID:-0}
-
-  worker-f5:
-    runtime: nvidia
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              capabilities: [gpu]
-              device_ids: ['${GPU_DEVICE_ID:-0}']
-    environment:
-      - GPU_DEVICE_ID=${GPU_DEVICE_ID:-0}
-      - CUDA_VISIBLE_DEVICES=${GPU_DEVICE_ID:-0}
-
-  worker-orpheus:
-    runtime: nvidia
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              capabilities: [gpu]
-              device_ids: ['${GPU_DEVICE_ID:-0}']
-    environment:
-      - GPU_DEVICE_ID=${GPU_DEVICE_ID:-0}
-      - CUDA_VISIBLE_DEVICES=${GPU_DEVICE_ID:-0}
-
-  worker-dia:
-    runtime: nvidia
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              capabilities: [gpu]
-              device_ids: ['${GPU_DEVICE_ID:-0}']
-    environment:
-      - GPU_DEVICE_ID=${GPU_DEVICE_ID:-0}
-      - CUDA_VISIBLE_DEVICES=${GPU_DEVICE_ID:-0}
-
-  # ── Optional: worker-asr on GPU ──────────────────────────────────────────
-  # worker-asr is CPU-only by default. Uncomment the block below (and set
-  # WHISPER_DEVICE=cuda + WHISPER_COMPUTE_TYPE=int8_float16 in .env) to put
-  # faster-whisper on GPU 0. ~600 MB resident for the `small` model.
-  #
-  # worker-asr:
-  #   runtime: nvidia
-  #   deploy:
-  #     resources:
-  #       reservations:
-  #         devices:
-  #           - driver: nvidia
-  #             capabilities: [gpu]
-  #             device_ids: ['${GPU_DEVICE_ID:-0}']
-  #   environment:
-  #     - GPU_DEVICE_ID=${GPU_DEVICE_ID:-0}
-  #     - CUDA_VISIBLE_DEVICES=${GPU_DEVICE_ID:-0}
-  #     - WHISPER_DEVICE=cuda
-  #     - WHISPER_COMPUTE_TYPE=int8_float16
+  # Optional: Whisper on the GPU (about 600 MB for `small`). Uncomment and set WHISPER_DEVICE=cuda and
+  # WHISPER_COMPUTE_TYPE=int8_float16 in .env. The image needs the cuBLAS and cuDNN libraries first.
+  # worker-asr: *gpu

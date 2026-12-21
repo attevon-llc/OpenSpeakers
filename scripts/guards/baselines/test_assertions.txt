@@ -1,0 +1,6 @@
+# key<TAB>value<TAB>reason. May only shrink: fix, then run the guard with --tighten.
+backend/tests/test_voices_api.py::test_create_voice_transcript_with_control_chars_rejects_or_strips::early-return	1	adopted: existed when the guard landed; fix and run --tighten
+scripts/test_all_models.py::test_model::early-return	1	adopted: existed when the guard landed; fix and run --tighten
+scripts/test_all_models.py::test_model::no-assert	1	adopted: existed when the guard landed; fix and run --tighten
+tests/db/test_migrations.py::test_downgrade_to_base_then_upgrade_again::no-assert	1	adopted: existed when the guard landed; fix and run --tighten
+tests/db/test_migrations.py::test_models_match_migrations::no-assert	1	adopted: existed when the guard landed; fix and run --tighten

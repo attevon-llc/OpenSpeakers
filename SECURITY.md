@@ -3,14 +3,14 @@
 ## Supported Versions
 
 | Version | Supported |
-|---------|-----------|
+| --------- | ----------- |
 | latest (`main`) | ✅ |
 
 ## Reporting a Vulnerability
 
 **Do not open a public GitHub issue for security vulnerabilities.**
 
-Please report security issues by emailing **security@attevon.com** with:
+Please report security issues by emailing **<security@attevon.com>** with:
 
 1. A description of the vulnerability and its potential impact
 2. Steps to reproduce or a proof-of-concept

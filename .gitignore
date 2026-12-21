@@ -67,3 +67,9 @@ tokens/
 
 # Claude Code internal state
 .claude/
+.tmp/
+*.pyc
+
+# Model weights and third-party code fetched by scripts/download-models.sh
+/model_store/
+/vibevoice-repo/

@@ -3,7 +3,7 @@ from __future__ import annotations
 import secrets
 from functools import lru_cache
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     @property
     def DATABASE_URL(self) -> str:
         return (
-            f"postgresql://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}"
+            f"postgresql+psycopg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}"
             f"@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
         )
 
@@ -50,17 +50,35 @@ class Settings(BaseSettings):
 
     # GPU
     GPU_DEVICE_ID: int = 0
+    # Host indexes of every card the stack may use, comma-separated; empty = GPU_DEVICE_ID.
+    # No setting made in the UI reaches a card outside this list.
+    ALLOWED_GPUS: str = ""
     GPU_DEVICE: str = "cuda"
+    # Cap per worker; empty = the whole card.
+    GPU_MEMORY_LIMIT_GB: float | None = None
+    # Seconds an unused model stays loaded (0 = until another model needs the GPU).
+    MODEL_IDLE_TIMEOUT: int = 300
+    # A load plus generation running longer than this is hung: the job fails, the worker exits.
+    MAX_GENERATION_SECONDS: int = 900
+
+    @field_validator("GPU_MEMORY_LIMIT_GB", mode="before")
+    @classmethod
+    def _empty_limit_is_none(cls, value: object) -> object:
+        return None if value == "" else value
 
     # File paths
     AUDIO_OUTPUT_DIR: str = "./audio_output"
-    MODEL_CACHE_DIR: str = "./model_cache"
+    # Where the containers mount MODEL_STORE_DIR; a model is listed only if its ``requires`` are here.
+    MODEL_STORE_ROOT: str = "/models"
+    # The host folder mounted there, as configured; only shown to the user.
+    MODEL_STORE_DIR: str = ""
 
     # Models
     ENABLED_MODELS: str = ""  # comma-separated; empty = all registered models
     VIBEVOICE_MODEL_PATH: str = "microsoft/VibeVoice-Realtime-0.5B"
     VIBEVOICE_1P5B_MODEL_PATH: str = "microsoft/VibeVoice-1.5B"
     FISH_SPEECH_MODEL_PATH: str = "fishaudio/s2-pro"
+    VIBEVOICE_7B_MODEL_PATH: str = "/models/vibevoice/VibeVoice-Large"
     QWEN3_TTS_MODEL_PATH: str = "Qwen/Qwen3-TTS"
     KOKORO_MODEL_PATH: str = "hexgrad/Kokoro-82M"
 
@@ -81,16 +99,36 @@ class Settings(BaseSettings):
     # uploads no longer dispatch the auto-transcribe task and rely on manual
     # entry only.
     AUTO_TRANSCRIBE_REFERENCES: bool = True
+    # Optional OpenAI-compatible transcription endpoint; empty = the local worker only.
+    ASR_BASE_URL: str = ""
+    ASR_API_KEY: str = ""
+    ASR_MODEL: str = "whisper-1"
     # F5-TTS-specific opt-out: when ``False`` the F5 model will refuse to
     # invoke its built-in Whisper fallback for missing transcripts (avoids a
     # surprise 600 MB download in the worker container).
     F5_TTS_AUTO_TRANSCRIBE: bool = True
+
+    # OpenAI-compatible API. An empty token means no authentication on /v1.
+    API_TOKEN: str = ""
+    # Largest recording taken for transcription, conversion, editing or a further clip.
+    MAX_UPLOAD_MB: int = 50
+    OPENAI_WAIT_SECONDS: float = 300  # Open WebUI's default client timeout
 
     # CORS — comma-separated origins. The defaults cover the standard dev setup
     # (Vite on 5173, docker-compose mapping to 5200, and the docker network).
     CORS_ALLOW_ORIGINS: str = (
         "http://localhost:5173,http://localhost:5200,http://localhost:3000,http://frontend:5173"
     )
+
+    @property
+    def allowed_gpu_list(self) -> list[int]:
+        listed = {int(part) for part in self.ALLOWED_GPUS.split(",") if part.strip()}
+        return sorted(listed) or [self.GPU_DEVICE_ID]
+
+    @property
+    def default_gpu(self) -> int:
+        allowed = self.allowed_gpu_list
+        return self.GPU_DEVICE_ID if self.GPU_DEVICE_ID in allowed else allowed[0]
 
     @property
     def enabled_model_list(self) -> list[str]:

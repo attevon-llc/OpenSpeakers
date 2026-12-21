@@ -27,8 +27,10 @@ from typing import Any
 import numpy as np
 
 from app.core.config import settings
+from app.gpu.inventory import explicit_device
+from app.models._pcm import pcm16
 from app.models._ref_audio import prepare_reference_to_file
-from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
+from app.models.base import GenerateRequest, GenerateResult, SpeakerVoice, TTSModelBase
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +41,14 @@ _DECODER_CANDIDATES = [
 ]
 
 
+# https://huggingface.co/fishaudio/s2-pro
+_LANGUAGE_CODES = (
+    "en zh ja ko es pt ar ru fr de sv it tr no nl cy eu ca da gl ta hu fi pl et hi la ur th "
+    "vi jw bn yo xsl cs sw nn he ms uk id kk bg lv my tl sk ne fa af el bo hr ro sn mi yi am "
+    "be km is az sd br sq ps mn ht ml sr sa te ka bs pa lt kn si hy mr as gu fo"
+)
+
+
 class FishSpeechModel(TTSModelBase):
     """Fish Speech — zero-shot voice cloning TTS (v2.0 API)."""
 
@@ -46,13 +56,15 @@ class FishSpeechModel(TTSModelBase):
     model_name = "Fish Audio S2-Pro"
     description = "Fish Audio S2-Pro — zero-shot voice cloning, emotion tags, 80+ languages"
     supports_voice_cloning = True
-    supports_streaming = False
+    requires_transcript = True
+    supports_streaming = True
+    stream_sample_rate = 44100
     supports_speed = True  # post-processed via librosa.effects.time_stretch
-    supported_languages = ["en", "zh", "ja", "ko", "fr", "de", "ar", "es", "ru", "nl"]
+    supported_languages = _LANGUAGE_CODES.split()
     hf_repo = "fishaudio/s2-pro"
     vram_gb_estimate = 22.0
     help_text = (
-        "High-quality multilingual TTS (80+ languages). Emotion tags like [happy], [sad]. "
+        "High-quality multilingual TTS (80+ languages). Free-form tags such as [whisper]. "
         "Zero-shot voice cloning. Large model (~22 GB VRAM). Non-commercial license."
     )
 
@@ -113,7 +125,7 @@ class FishSpeechModel(TTSModelBase):
 
         import soundfile as _sf
 
-        def _patched_load_audio(self_ref, reference_audio, sr):  # noqa: ARG001
+        def _patched_load_audio(self_ref, reference_audio, sr):  # noqa: ARG001  # upstream signature
             if isinstance(reference_audio, (bytes, bytearray)):
                 src = _io.BytesIO(reference_audio)
             elif isinstance(reference_audio, str) and (
@@ -126,7 +138,7 @@ class FishSpeechModel(TTSModelBase):
             # (samples, channels) -> mono (channels-first like torchaudio.load)
             audio = wav.mean(axis=1).astype(np.float32)
             if original_sr != sr:
-                import torchaudio.functional as _F  # noqa: N812
+                import torchaudio.functional as _F  # noqa: N812  # torchaudio convention
 
                 tensor = torch.from_numpy(audio).unsqueeze(0)
                 audio = _F.resample(tensor, original_sr, sr).squeeze(0).numpy()
@@ -173,7 +185,7 @@ class FishSpeechModel(TTSModelBase):
         logger.info("Launching Fish Speech LLM queue...")
         self._llama_queue = launch_thread_safe_queue(
             checkpoint_path=checkpoint_path,
-            device=device,
+            device=explicit_device(device),
             precision=torch.float16,
             compile=False,
         )
@@ -218,55 +230,85 @@ class FishSpeechModel(TTSModelBase):
 
     def generate(self, request: GenerateRequest) -> GenerateResult:
         """Synthesize speech using Fish Speech TTSInferenceEngine."""
-        import soundfile as sf
-        from fish_speech.utils.schema import ServeReferenceAudio, ServeTTSRequest
+        return self._render(request.text, self._references(request), request)
+
+    def stream_generate(self, request: GenerateRequest):
+        """One chunk per ``chunk_length`` batch of text, as the engine finishes it."""
+        references = self._references(request)
+        for result in self._infer(request.text, references, request, streaming=True):
+            if result.code == "segment" and result.audio:
+                self.stream_sample_rate, audio = result.audio
+                yield pcm16(self._at_speed(np.asarray(audio, np.float32), request.speed))
+
+    def _references(self, request: GenerateRequest) -> list:
+        references: list = []
+        if request.voice_id and Path(request.voice_id).exists():
+            ref_text = request.extra.get("ref_text", "")
+            clips = [(request.voice_id, ref_text), *request.extra.get("extra_references", ())]
+            references = self._clip_references(clips, speaker=0)
+            if not ref_text:
+                # CRITICAL: ``generate_long`` in fish_speech sets
+                # ``use_prompt = bool(prompt_text) and bool(prompt_tokens)``.
+                # An empty transcript silently disables prompt-conditioned
+                # cloning — the prompt VQ tokens are dropped entirely and
+                # the LLM samples a fresh speaker. Surface this loudly.
+                logger.warning(
+                    "Fish Speech: voice_id %s has no reference transcript — "
+                    "voice cloning is silently disabled by upstream "
+                    "(prompt_text required). Provide a reference_text on "
+                    "the VoiceProfile.",
+                    request.voice_id,
+                )
+        return references
+
+    def generate_dialogue(
+        self,
+        turns: list[tuple[int, str]],
+        voices: list[SpeakerVoice],
+        request: GenerateRequest,
+    ) -> GenerateResult:
+        """``<|speaker:n|>`` turns; upstream tags reference ``n`` as speaker ``n``.
+        https://github.com/fishaudio/fish-speech (generate_long)
+        """
+        if not all(v.ref_text for v in voices):
+            raise RuntimeError("Every speaker's saved voice needs a transcript")
+        text = "".join(f"<|speaker:{speaker}|>{line}" for speaker, line in turns)
+        references = [
+            reference
+            for speaker, v in enumerate(voices)
+            for reference in self._clip_references(
+                [(v.voice_id, v.ref_text), *v.extra_clips], speaker
+            )
+        ]
+        return self._render(text, references, request)
+
+    def _clip_references(self, clips: list, speaker: int) -> list:
+        """Upstream tags untagged reference ``n`` as speaker ``n``, so further clips of one
+        speaker need the tag written out.
+        """
+        if len(clips) == 1 and speaker == 0:
+            return [self._reference(*clips[0])]
+        return [self._reference(path, f"<|speaker:{speaker}|>{text}") for path, text in clips]
+
+    def _reference(self, path: str, ref_text: str):
+        """Upstream's reference entry for one clip and its transcript."""
+        from fish_speech.utils.schema import ServeReferenceAudio
+
+        # Pre-clean the reference but skip loudness normalization — Fish's DAC encoder is
+        # amplitude-aware and forcing an arbitrary RMS target appears to flatten subtle
+        # timbre cues. Upstream's webui tooltip recommends 5-10 s of reference; cap at
+        # 15 s so we have headroom without spending the LLM's prompt budget.
+        cleaned_path = prepare_reference_to_file(
+            Path(path), 44100, max_seconds=15, normalize_loudness=False
+        )
+        return ServeReferenceAudio(audio=cleaned_path.read_bytes(), text=ref_text)
+
+    def _infer(self, text: str, references: list, request: GenerateRequest, *, streaming: bool):
+        """The engine's results for this request; errors are raised."""
+        from fish_speech.utils.schema import ServeTTSRequest
 
         if not self._loaded or self._engine is None:
             raise RuntimeError("Fish Speech is not loaded")
-
-        # Build reference audio list for voice cloning. Pre-clean the reference
-        # (mono, 44.1 kHz, trimmed silence, normalized loudness, ≤30s) before
-        # handing the bytes to Fish Speech — upstream pairs prompt tokens with
-        # prompt texts, so feeding both a clean clip and the transcript is what
-        # the inference engine actually expects.
-        ref_text = request.extra.get("ref_text", "")
-        references: list = []
-        if request.voice_id:
-            ref_path = Path(request.voice_id)
-            if ref_path.exists():
-                # Pre-clean the reference but skip loudness normalization — Fish's
-                # DAC encoder is amplitude-aware and forcing an arbitrary RMS
-                # target appears to flatten subtle timbre cues. We keep the
-                # mono/resample/silence-trim/length-clip pipeline because those
-                # steps don't alter the spectral envelope. Upstream's webui
-                # tooltip recommends 5-10 s of reference; cap at 15 s so we
-                # have headroom without spending the LLM's prompt budget on
-                # a needlessly long clip.
-                cleaned_path = prepare_reference_to_file(
-                    ref_path,
-                    44100,
-                    max_seconds=15,
-                    normalize_loudness=False,
-                )
-                references.append(
-                    ServeReferenceAudio(
-                        audio=cleaned_path.read_bytes(),
-                        text=ref_text,
-                    )
-                )
-                if not ref_text:
-                    # CRITICAL: ``generate_long`` in fish_speech sets
-                    # ``use_prompt = bool(prompt_text) and bool(prompt_tokens)``.
-                    # An empty transcript silently disables prompt-conditioned
-                    # cloning — the prompt VQ tokens are dropped entirely and
-                    # the LLM samples a fresh speaker. Surface this loudly.
-                    logger.warning(
-                        "Fish Speech: voice_id %s has no reference transcript — "
-                        "voice cloning is silently disabled by upstream "
-                        "(prompt_text required). Provide a reference_text on "
-                        "the VoiceProfile.",
-                        request.voice_id,
-                    )
 
         # Defaults aligned with upstream Fish webui (tools/webui/__init__.py):
         # chunk_length=300, top_p=0.8, repetition_penalty=1.1, temperature=0.8.
@@ -275,22 +317,37 @@ class FishSpeechModel(TTSModelBase):
         # iterative-prompt chunks (more boundary stitching), both of which can
         # erode speaker similarity on S2-Pro.
         tts_kwargs: dict[str, Any] = {
-            "text": request.text,
+            "text": text,
             "references": references,
             "chunk_length": int(request.extra.get("chunk_length", 300)),
             "max_new_tokens": int(request.extra.get("max_new_tokens", 1024)),
-            "temperature": request.extra.get("temperature", 0.8),
-            "top_p": request.extra.get("top_p", 0.8),
-            "repetition_penalty": request.extra.get("repetition_penalty", 1.1),
+            "temperature": float(request.extra.get("temperature", 0.8)),
+            "top_p": float(request.extra.get("top_p", 0.8)),
+            "repetition_penalty": float(request.extra.get("repetition_penalty", 1.1)),
             "format": "wav",
-            "streaming": False,
+            "streaming": streaming,
             "use_memory_cache": "on",
         }
         seed = request.extra.get("seed")
         if seed is not None:
             tts_kwargs["seed"] = int(seed)
 
-        tts_request = ServeTTSRequest(**tts_kwargs)
+        for result in self._engine.inference(ServeTTSRequest(**tts_kwargs)):
+            if result.code == "error":
+                raise RuntimeError(f"Fish Speech generation error: {result.error}")
+            yield result
+
+    @staticmethod
+    def _at_speed(audio: np.ndarray, speed: float) -> np.ndarray:
+        """The engine has no speed setting, so the audio is time-stretched."""
+        if not speed or abs(speed - 1.0) <= 1e-3:
+            return audio
+        import librosa
+
+        return librosa.effects.time_stretch(audio, rate=speed)
+
+    def _render(self, text: str, references: list, request: GenerateRequest) -> GenerateResult:
+        import soundfile as sf
 
         # Collect audio segments from the generator
         # InferenceResult: code="header"|"segment"|"final"|"error"
@@ -298,9 +355,7 @@ class FishSpeechModel(TTSModelBase):
         audio_segments: list[np.ndarray] = []
         sample_rate = 44100
 
-        for result in self._engine.inference(tts_request):
-            if result.code == "error":
-                raise RuntimeError(f"Fish Speech generation error: {result.error}")
+        for result in self._infer(text, references, request, streaming=False):
             if result.code == "header" and result.audio:
                 sample_rate = result.audio[0]
             elif result.code in ("segment", "final") and result.audio:
@@ -317,13 +372,7 @@ class FishSpeechModel(TTSModelBase):
         if full_audio.dtype != np.float32:
             full_audio = full_audio.astype(np.float32)
 
-        # Fish Speech doesn't accept a speed kwarg — post-process with
-        # librosa.effects.time_stretch on the float audio array (not the bytes)
-        # when the request asks for non-1.0 speed.
-        if request.speed and abs(request.speed - 1.0) > 1e-3:
-            import librosa
-
-            full_audio = librosa.effects.time_stretch(full_audio, rate=request.speed)
+        full_audio = self._at_speed(full_audio, request.speed)
 
         duration = len(full_audio) / sample_rate
 
@@ -338,7 +387,7 @@ class FishSpeechModel(TTSModelBase):
             format="wav",
         )
 
-    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002
+    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002  # base class signature
         """Fish Speech performs zero-shot cloning at inference time.
 
         No separate embedding extraction needed — the reference audio path

@@ -9,22 +9,23 @@ FastAPI WebSocket endpoint can stream it to the browser in real time.
 
 from __future__ import annotations
 
-import base64
-import io
 import logging
+import subprocess
 import time
 import uuid
-import wave
-from datetime import UTC, datetime
 from pathlib import Path
 
-from celery import Task
-
-from app.api.websockets import publish_progress_sync
 from app.core.celery import celery_app
 from app.core.config import settings
+from app.core.registry import get_registry, queue_for
 from app.db.models import JobStatus, TTSJob, VoiceProfile
 from app.models.base import GenerateRequest
+from app.services.events import publish_progress as _pub
+from app.services.jobs import move_job
+from app.services.reference import fit_reference
+from app.services.voices import as_uuid
+from app.tasks import synthesis
+from app.tasks.base import TTSTask
 
 logger = logging.getLogger(__name__)
 
@@ -59,37 +60,186 @@ def _wait_for_transcript(profile: VoiceProfile, db, timeout_s: float = 5.0) -> N
             return
 
 
-def _pub(job_id: str, event: dict) -> None:
-    """Fire-and-forget progress publish — never crashes the task on failure."""
+def _voice_inputs(
+    db, model_id: str, voice_id: str | None, profile_id: uuid.UUID | None, extra: dict
+) -> tuple[str | None, dict]:
+    """(voice id, extra) for a model, with a voice profile resolved to its audio.
+
+    Each model expects ``request.voice_id`` to be either a built-in voice or a path on disk.
+    A job made from a profile stores the profile UUID, which must be rewritten here, otherwise
+    cloning silently falls back to the model's default voice.
+    """
+    profile: VoiceProfile | None = None
+    if profile_id:
+        profile = db.query(VoiceProfile).filter(VoiceProfile.id == profile_id).first()
+        if not profile:
+            raise ValueError(f"Voice profile {profile_id} no longer exists")
+        # ``embedding_path`` is a clone artefact only for the profile's own model; the eval
+        # pipeline also caches its ``.npy`` speaker embedding there, which no TTS model reads.
+        if not Path(profile.reference_audio_path).is_file():
+            raise ValueError(f"The reference audio of voice {profile.name!r} is missing")
+        artifact = profile.embedding_path or ""
+        if artifact.endswith(".npy") or profile.model_id != model_id:
+            artifact = ""
+        voice_id = artifact or profile.reference_audio_path
+    elif voice_id and as_uuid(voice_id):
+        # Deleting a profile unlinks its jobs; never fall back to the default voice.
+        raise ValueError(f"Voice profile {voice_id} no longer exists")
+
+    own_ref_text = extra.get("ref_text")
+    # File paths come from the saved profile only, never from a request.
+    extra = {key: value for key, value in extra.items() if key != "extra_references"}
+    # Cloning models read the transcript from ``extra["ref_text"]``; a caller's own wins.
+    if profile and profile.reference_text_status == "pending":
+        _wait_for_transcript(profile, db, timeout_s=5.0)
+    if profile and profile.reference_text and "ref_text" not in extra:
+        extra["ref_text"] = profile.reference_text
+
+    spec = get_registry().get(model_id)
+    if profile and spec and spec.load_class().requires_transcript and not extra.get("ref_text"):
+        raise ValueError(
+            f"Voice {profile.name!r} does not fit model {model_id}: "
+            "needs a transcript of the reference clip"
+        )
+    if profile and spec and spec.multi_reference and profile.extra_references:
+        # The model needs each clip's words, so one still being transcribed is left out.
+        extra["extra_references"] = [
+            (clip["path"], clip["reference_text"])
+            for clip in profile.extra_references
+            if clip["reference_text"]
+        ]
+    limit = spec.reference_max_seconds if spec else None
+    if (
+        profile
+        and limit
+        and profile.reference_segments
+        and voice_id == profile.reference_audio_path
+    ):
+        edited = profile.reference_text if profile.reference_text_status == "manual" else None
+        fitted = fit_reference(voice_id, profile.reference_segments, edited, limit)
+        if fitted:
+            voice_id = fitted[0]
+            if not own_ref_text:
+                extra["ref_text"] = fitted[1]
+    return voice_id, extra
+
+
+def _build_request(db, job: TTSJob) -> GenerateRequest:
+    """Turn a job row into a model request."""
+    params = job.parameters or {}
+    voice_id, extra = _voice_inputs(
+        db, job.model_id, job.voice_id, job.voice_profile_id, params.get("extra") or {}
+    )
+    return GenerateRequest(
+        text=job.text,
+        voice_id=voice_id,
+        speed=params.get("speed", 1.0),
+        pitch=params.get("pitch", 0.0),
+        language=params.get("language", "en"),
+        extra=extra,
+    )
+
+
+def _plan(db, job: TTSJob, model) -> list[synthesis.Call]:
+    spec = get_registry()[job.model_id]
+    params = job.parameters or {}
+    script = params.get("script")
+    if not script:
+        calls = synthesis.plan_text(model, spec, _build_request(db, job))
+    else:
+        # A transcript belongs to one voice, so a caller's own cannot apply to a script.
+        extra = {k: v for k, v in (params.get("extra") or {}).items() if k != "ref_text"}
+        speakers = []
+        for voice in script["speakers"]:
+            voice_id, own = _voice_inputs(db, job.model_id, voice, as_uuid(voice or ""), extra)
+            speakers.append(
+                GenerateRequest(
+                    text="",
+                    voice_id=voice_id,
+                    speed=params.get("speed", 1.0),
+                    pitch=params.get("pitch", 0.0),
+                    language=params.get("language", "en"),
+                    extra=own,
+                )
+            )
+        calls = synthesis.plan_script(spec, [tuple(t) for t in script["turns"]], speakers)
+    if len(calls) > 1:
+        # One seed for all parts keeps invented voices and delivery alike.
+        seed = job.id.int % 2**31
+        for call in calls:
+            call.request.extra.setdefault("seed", seed)
+    return calls
+
+
+def _audio_task(db, job: TTSJob, model) -> tuple[bytes, float, str]:
+    """A job made from a recording (voice conversion or speech editing)."""
+    params = job.parameters or {}
+    request = _build_request(db, job)
+    if params["task"] == "convert":
+        result = model.convert(params["source"], request.voice_id, request)
+    else:
+        start, end = params["span"]
+        result = model.edit(params["source"], request, [(start, end)], [params["duration"]])
+    return result.audio_bytes, result.duration_seconds, result.format
+
+
+def _save_audio(job_id: str, audio: bytes, audio_format: str, output_format: str) -> Path:
+    """Write the audio, transcoding when another format was asked for."""
+    output_dir = Path(settings.AUDIO_OUTPUT_DIR)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    path = output_dir / f"{job_id}.{audio_format}"
+    path.write_bytes(audio)
+    codec = {"mp3": "libmp3lame", "ogg": "libvorbis"}.get(output_format)
+    if not codec or output_format == audio_format:
+        return path
+    target = output_dir / f"{job_id}.{output_format}"
+    command = ["ffmpeg", "-y", "-i", str(path), "-codec:a", codec, str(target)]
+    if subprocess.run(command, capture_output=True, timeout=120).returncode != 0:
+        logger.warning("Transcoding job %s to %s failed", job_id, output_format)
+        return path
+    path.unlink(missing_ok=True)
+    return target
+
+
+def _score_similarity(job: TTSJob) -> None:
+    """Queue speaker-similarity scoring of a cloned-voice job. Never fails the job."""
+    if not (job.voice_profile_id and job.output_path):
+        return
     try:
-        publish_progress_sync(job_id, event)
+        from app.tasks.eval_tasks import compute_similarity
+
+        compute_similarity.apply_async(args=[str(job.id)], queue=queue_for("kokoro"))
     except Exception:
-        logger.debug("Progress publish failed for job %s (non-fatal)", job_id)
+        logger.exception("Failed to dispatch similarity task for job %s", job.id)
 
 
-class TTSTask(Task):
-    """Base task class that lazily initialises the ModelManager once per worker process."""
-
-    _manager = None
-
-    @property
-    def manager(self):
-        if self._manager is None:
-            from app.models.manager import ModelManager
-
-            self._manager = ModelManager.get_instance()
-        return self._manager
+def _progress(job_id: str, step: str, percent: int, detail: str) -> None:
+    _pub(job_id, {"type": "progress", "step": step, "percent": percent, "detail": detail})
 
 
+def _fail(job_id: str, message: str) -> None:
+    """Record a failure in a session of its own: the task's may be the thing that broke."""
+    _pub(job_id, {"type": "error", "message": message})
+    try:
+        with _get_db() as db:
+            move_job(db, uuid.UUID(job_id), JobStatus.FAILED, error_message=message)
+    except Exception:
+        logger.exception("Failed to update job status for %s", job_id)
+
+
+def _cancelled(job_id: str) -> dict:
+    _pub(job_id, {"type": "error", "message": "Job cancelled"})
+    return {"job_id": job_id, "status": "cancelled"}
+
+
+# Celery's time limits and terminating revoke do not exist in the threads pool; a hung job is
+# ended by the ModelManager watchdog (MAX_GENERATION_SECONDS).
 @celery_app.task(
     bind=True,
     base=TTSTask,
     name="app.tasks.tts_tasks.generate_tts",
-    queue="tts",
     max_retries=0,
     track_started=True,
-    soft_time_limit=600,  # 10 min soft limit
-    time_limit=660,  # 11 min hard limit
 )
 def generate_tts(self: TTSTask, job_id: str) -> dict:
     """Generate TTS audio for the given job.
@@ -97,232 +247,79 @@ def generate_tts(self: TTSTask, job_id: str) -> dict:
     Publishes WebSocket-compatible progress events to Redis throughout execution.
     """
     db = _get_db()
+    model_id = "?"
     try:
-        job = db.query(TTSJob).filter(TTSJob.id == uuid.UUID(job_id)).first()
+        job_uuid = uuid.UUID(job_id)
+        job = db.get(TTSJob, job_uuid)
         if not job:
             raise ValueError(f"Job {job_id} not found")
+        model_id = job.model_id
 
-        # Check if already cancelled (race condition: user cancelled while queued)
-        if job.status == JobStatus.CANCELLED:
-            return {"job_id": job_id, "status": "cancelled"}
+        # Cancelled while queued, or redelivered after it already ended.
+        if not move_job(db, job_uuid, JobStatus.RUNNING, celery_task_id=self.request.id):
+            return {"job_id": job_id, "status": "skipped"}
 
-        job.status = JobStatus.RUNNING
-        db.commit()
-
-        # Store celery task ID so it can be revoked for cancellation
-        job.celery_task_id = self.request.id
-        db.commit()
-
-        _pub(
-            job_id,
-            {
-                "type": "status",
-                "status": "running",
-                "detail": "Job picked up by worker…",
-            },
-        )
+        _pub(job_id, {"type": "status", "status": "running", "detail": "Job picked up by worker…"})
 
         t_start = time.monotonic()
 
-        # ── Step 1: Resolve voice ─────────────────────────────────────────────
-        # Each model expects ``request.voice_id`` to be either a built-in slug
-        # (e.g. Kokoro's ``af_bella``) or a path to a reference clip on disk.
-        # When the user submits a job with a VoiceProfile UUID, the API stores
-        # that UUID in both ``job.voice_id`` *and* ``job.voice_profile_id`` —
-        # we must rewrite ``voice_id`` to the actual audio path here, otherwise
-        # the model sees a UUID string, ``Path(voice_id).exists()`` returns
-        # False, and cloning silently falls back to the model's default voice.
-        voice_id = job.voice_id
-        profile: VoiceProfile | None = None
-        if job.voice_profile_id:
-            profile = db.query(VoiceProfile).filter(VoiceProfile.id == job.voice_profile_id).first()
-            if profile:
-                # ``embedding_path`` is overloaded: clone-capable models that
-                # actually need a learned embedding (Chatterbox .pt, Dia .pt)
-                # store the artefact there, but the eval pipeline *also* caches
-                # its ECAPA reference embedding to ``{id}.npy`` and writes the
-                # path back to the same column. A ``.npy`` is NOT a voice-clone
-                # asset for any TTS model — passing it as ``voice_id`` makes
-                # zero-shot models (Fish, F5, CosyVoice, VibeVoice) try to
-                # decode it as audio and fail. Fall back to the raw reference
-                # audio in that case.
-                voice_artifact = profile.embedding_path or ""
-                if voice_artifact.endswith(".npy"):
-                    voice_artifact = ""
-                voice_id = voice_artifact or profile.reference_audio_path
-
         params = job.parameters or {}
-        extra = dict(params.get("extra") or {})
+        _progress(job_id, "model_loading", 0, f"Loading {model_id}…")
+        with self.manager.session(
+            model_id,
+            hostname=self.request.hostname or "",
+            keep_alive=params.get("keep_alive"),
+            on_timeout=lambda: _fail(job_id, "Generation took too long"),
+        ) as model:
+            # The wait for the GPU can be long: the job may have been cancelled meanwhile.
+            db.refresh(job)
+            if job.status == JobStatus.CANCELLED:
+                return _cancelled(job_id)
+            _progress(job_id, "model_loading", 100, f"{model_id} loaded, starting synthesis…")
+            _progress(job_id, "generating", 0, f"Generating {len(job.text)} characters…")
 
-        # Inject the reference transcript so cloning models can pick it up via
-        # ``request.extra["ref_text"]``. If ASR is still in flight we wait
-        # briefly (5 s cap) for it to land, then refresh the profile. A
-        # caller-supplied ``ref_text`` always wins.
-        if profile and profile.reference_text_status == "pending":
-            _wait_for_transcript(profile, db, timeout_s=5.0)
-        if profile and profile.reference_text and "ref_text" not in extra:
-            extra["ref_text"] = profile.reference_text
+            def part_done(done: int, total: int) -> None:
+                self.manager.still_working()
+                if total == 1:
+                    return
+                _progress(job_id, "generating", done * 100 // total, f"Part {done} of {total}")
+                db.refresh(job)
+                if job.status == JobStatus.CANCELLED:
+                    raise synthesis.Cancelled
 
-        request = GenerateRequest(
-            text=job.text,
-            voice_id=voice_id,
-            speed=params.get("speed", 1.0),
-            pitch=params.get("pitch", 0.0),
-            language=params.get("language", "en"),
-            extra=extra,
-        )
-
-        # ── Step 2: Load model ────────────────────────────────────────────────
-        _pub(
-            job_id,
-            {
-                "type": "progress",
-                "step": "model_loading",
-                "percent": 0,
-                "detail": f"Loading {job.model_id}…",
-            },
-        )
-
-        model = self.manager.load_model(job.model_id)
-
-        _pub(
-            job_id,
-            {
-                "type": "progress",
-                "step": "model_loading",
-                "percent": 100,
-                "detail": f"{job.model_id} loaded, starting synthesis…",
-            },
-        )
-
-        # ── Step 3: Generate audio (streaming or batch) ──────────────────────
-        _pub(
-            job_id,
-            {
-                "type": "progress",
-                "step": "generating",
-                "percent": 0,
-                "detail": f"Generating {len(job.text)} characters…",
-            },
-        )
-
-        self.manager.mark_in_use()
-        try:
-            if getattr(model, "supports_streaming", False):
-                # Streaming: publish PCM16 chunks to Redis as they arrive,
-                # then assemble a final WAV from all chunks.
-                all_pcm_chunks: list[bytes] = []
-                stream_sample_rate = 24000
-
-                for chunk_index, pcm16_bytes in enumerate(model.stream_generate(request)):
-                    all_pcm_chunks.append(pcm16_bytes)
-                    _pub(
-                        job_id,
-                        {
-                            "type": "audio_chunk",
-                            "chunk_data": base64.b64encode(pcm16_bytes).decode("ascii"),
-                            "chunk_index": chunk_index,
-                            "sample_rate": stream_sample_rate,
-                        },
+            # Returning here keeps the model loaded: a cancel is not a model failure.
+            try:
+                if params.get("task"):
+                    audio_bytes, duration_seconds, audio_format = _audio_task(db, job, model)
+                else:
+                    audio_bytes, duration_seconds, audio_format = synthesis.run(
+                        model,
+                        _plan(db, job, model),
+                        publish=lambda event: _pub(job_id, event),
+                        part_done=part_done,
                     )
+            except synthesis.Cancelled:
+                return _cancelled(job_id)
 
-                # Assemble final WAV from all collected PCM16 chunks
-                all_pcm = b"".join(all_pcm_chunks)
-                num_samples = len(all_pcm) // 2  # PCM16 = 2 bytes per sample
-                duration_seconds = num_samples / stream_sample_rate
-
-                wav_buf = io.BytesIO()
-                with wave.open(wav_buf, "wb") as wf:
-                    wf.setnchannels(1)
-                    wf.setsampwidth(2)
-                    wf.setframerate(stream_sample_rate)
-                    wf.writeframes(all_pcm)
-                wav_buf.seek(0)
-                audio_bytes = wav_buf.read()
-                audio_format = "wav"
-            else:
-                result = model.generate(request)
-                audio_bytes = result.audio_bytes
-                duration_seconds = result.duration_seconds
-                audio_format = result.format
-        finally:
-            self.manager.mark_done()
-
-        _pub(
-            job_id,
-            {
-                "type": "progress",
-                "step": "generating",
-                "percent": 100,
-                "detail": "Saving audio…",
-            },
+        _progress(job_id, "generating", 100, "Saving audio…")
+        output_path = _save_audio(
+            job_id, audio_bytes, audio_format, params.get("output_format", "wav")
         )
-
-        # ── Step 4: Save audio ────────────────────────────────────────────────
-        output_dir = Path(settings.AUDIO_OUTPUT_DIR)
-        output_dir.mkdir(parents=True, exist_ok=True)
-        output_path = output_dir / f"{job_id}.{audio_format}"
-        output_path.write_bytes(audio_bytes)
-
-        # Transcode to requested output format if different from generated format
-        output_format = params.get("output_format", "wav")
-        if output_format != "wav" and output_format != audio_format:
-            import subprocess
-
-            codec_map = {"mp3": "libmp3lame", "ogg": "libvorbis"}
-            codec = codec_map.get(output_format)
-            if codec:
-                target_path = output_dir / f"{job_id}.{output_format}"
-                result = subprocess.run(
-                    [
-                        "ffmpeg",
-                        "-y",
-                        "-i",
-                        str(output_path),
-                        "-codec:a",
-                        codec,
-                        str(target_path),
-                    ],
-                    capture_output=True,
-                    timeout=120,
-                )
-                if result.returncode == 0:
-                    output_path.unlink(missing_ok=True)
-                    output_path = target_path
-                    audio_format = output_format
 
         processing_time_ms = int((time.monotonic() - t_start) * 1000)
+        if not move_job(
+            db,
+            job_uuid,
+            JobStatus.COMPLETE,
+            output_path=str(output_path),
+            duration_seconds=duration_seconds,
+            processing_time_ms=processing_time_ms,
+        ):
+            output_path.unlink(missing_ok=True)
+            return _cancelled(job_id)
 
-        # ── Step 5: Update DB ─────────────────────────────────────────────────
-        job.status = JobStatus.COMPLETE
-        job.output_path = str(output_path)
-        job.duration_seconds = duration_seconds
-        job.processing_time_ms = processing_time_ms
-        job.completed_at = datetime.now(UTC)
-        db.commit()
-
-        # Apply keep_alive TTL so unload_all() in finally respects it
-        keep_alive = params.get("keep_alive")
-        if keep_alive is not None:
-            self.manager.set_keep_alive(job.model_id, keep_alive)
-
-        # Trigger speaker-similarity scoring for cloned-voice jobs. Routed to
-        # the always-on ``tts.kokoro`` queue (worker-kokoro carries the
-        # speechbrain ECAPA model per Phase 5). Failures here must never
-        # surface to the user — the TTS job already succeeded.
-        if job.status == JobStatus.COMPLETE and job.voice_profile_id and job.output_path:
-            try:
-                from app.tasks.eval_tasks import compute_similarity
-
-                compute_similarity.apply_async(
-                    args=[str(job.id)],
-                    queue="tts.kokoro",
-                )
-            except ImportError:
-                # eval_tasks not yet deployed (Phase 5) — silently skip.
-                logger.debug("eval_tasks not available; skipping similarity scoring")
-            except Exception:
-                logger.exception("Failed to dispatch similarity task for job %s", job_id)
+        db.refresh(job)
+        _score_similarity(job)
 
         _pub(
             job_id,
@@ -340,46 +337,29 @@ def generate_tts(self: TTSTask, job_id: str) -> dict:
             job_id,
             duration_seconds,
             processing_time_ms,
-            job.model_id,
+            model_id,
         )
 
         return {"job_id": job_id, "status": "complete", "output_path": str(output_path)}
 
     except Exception as exc:
-        logger.exception("Job %s failed (model=%s)", job_id, getattr(job, "model_id", "?"))
-        _pub(job_id, {"type": "error", "message": str(exc)})
-        try:
-            job = db.query(TTSJob).filter(TTSJob.id == uuid.UUID(job_id)).first()
-            if job:
-                job.status = JobStatus.FAILED
-                job.error_message = str(exc)
-                job.completed_at = datetime.now(UTC)
-                db.commit()
-        except Exception:
-            logger.exception("Failed to update job status for %s", job_id)
+        logger.exception("Job %s failed (model=%s)", job_id, model_id)
+        db.rollback()
+        _fail(job_id, str(exc))
         raise
     finally:
-        # Always unload model to free GPU VRAM — on success AND failure.
-        # Prevents broken model state from persisting after errors.
-        try:
-            self.manager.unload_all()
-        except Exception:
-            logger.debug("unload_all failed in finally (non-fatal)")
         db.close()
 
 
 @celery_app.task(
-    bind=True,
-    base=TTSTask,
     name="app.tasks.tts_tasks.clone_voice",
-    queue="tts",
     max_retries=0,
     track_started=True,
     soft_time_limit=300,
     time_limit=360,
 )
-def clone_voice(self: TTSTask, voice_profile_id: str) -> dict:
-    """Generate speaker embedding for a VoiceProfile record.
+def clone_voice(voice_profile_id: str) -> dict:
+    """Record the clone metadata for a VoiceProfile record.
 
     The reference audio must already be saved to disk before calling this task.
     """
@@ -392,19 +372,11 @@ def clone_voice(self: TTSTask, voice_profile_id: str) -> dict:
             raise ValueError(f"VoiceProfile {voice_profile_id} not found")
 
         logger.info("Cloning voice %r with model %s", profile.name, profile.model_id)
-        model = self.manager.load_model(profile.model_id)
-
+        # Every model's clone_voice only records the reference: no weights, no GPU.
+        model = get_registry()[profile.model_id].load_class()()
         if not model.supports_voice_cloning:
             raise ValueError(f"Model {profile.model_id} does not support voice cloning")
-
-        self.manager.mark_in_use()
-        try:
-            metadata = model.clone_voice(
-                audio_path=profile.reference_audio_path,
-                name=profile.name,
-            )
-        finally:
-            self.manager.mark_done()
+        metadata = model.clone_voice(audio_path=profile.reference_audio_path, name=profile.name)
 
         profile.extra_info = metadata
         if "embedding_path" in metadata:
@@ -417,8 +389,4 @@ def clone_voice(self: TTSTask, voice_profile_id: str) -> dict:
         logger.exception("Voice cloning failed for %s", voice_profile_id)
         raise
     finally:
-        try:
-            self.manager.unload_all()
-        except Exception:
-            logger.debug("unload_all failed in clone_voice finally (non-fatal)")
         db.close()

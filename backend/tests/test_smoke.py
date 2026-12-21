@@ -8,7 +8,10 @@ live in test_generation.py and are opt-in via an env flag.
 
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
+
+from app.core.config import settings
 
 
 class TestHealth:
@@ -27,6 +30,18 @@ class TestHealth:
         assert "/api/tts/generate" in paths
         assert "/api/tts/jobs" in paths
         assert "/api/voices" in paths
+
+
+class TestSystemInfo:
+    @pytest.mark.parametrize(
+        ("host_dir", "shown"), [("/srv/models", "/srv/models"), ("", "/models")]
+    )
+    def test_model_folder_is_the_weights_store(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch, host_dir: str, shown: str
+    ) -> None:
+        monkeypatch.setattr(settings, "MODEL_STORE_DIR", host_dir, raising=False)
+        monkeypatch.setattr(settings, "MODEL_STORE_ROOT", "/models")
+        assert client.get("/api/system/info").json()["model_dir"] == shown
 
 
 class TestModelsEndpoint:

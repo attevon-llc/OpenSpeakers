@@ -13,7 +13,32 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.config import settings
+from app.db import model_settings
+from app.gpu import inventory
 from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def _no_optional_weights(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The registry's optional models depend on the machine's model store."""
+    monkeypatch.setattr(settings, "MODEL_STORE_ROOT", str(tmp_path / "store"))
+
+
+@pytest.fixture(autouse=True)
+def _default_model_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No stored settings and no real GPU unless a test brings its own."""
+    monkeypatch.setattr(model_settings, "read_all", lambda _db: {})
+    monkeypatch.setattr(inventory, "visible_gpus", lambda *_args: [])
+
+
+@pytest.fixture(autouse=True)
+def _default_gpu_placement(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stack's own GPU_DEVICE_ID* and ALLOWED_GPUS must not decide what a test expects."""
+    for name in [n for n in os.environ if n.startswith("GPU_DEVICE_ID")]:
+        monkeypatch.delenv(name)
+    monkeypatch.setattr(settings, "GPU_DEVICE_ID", 0)
+    monkeypatch.setattr(settings, "ALLOWED_GPUS", "")
 
 
 @pytest.fixture(scope="session")

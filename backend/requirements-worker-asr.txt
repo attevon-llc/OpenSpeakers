@@ -1,0 +1,7 @@
+# worker-asr: reference-audio transcription on faster-whisper.
+-r requirements-worker.txt
+faster-whisper==1.2.1
+librosa
+numpy
+# The shared task module imports the progress publisher, which lives in a FastAPI module.
+fastapi==0.168.3

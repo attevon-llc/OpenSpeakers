@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
 import tempfile
 import uuid
@@ -14,17 +15,33 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.registry import get_registry, queue_for
 from app.db.models import JobStatus, TTSJob, VoiceProfile
 from app.schemas.voices import (
     MAX_REFERENCE_TEXT_LEN,
     BuiltinVoice,
     SimilarityTestResponse,
+    VoiceFromJob,
     VoiceListResponse,
     VoiceProfileResponse,
     VoiceProfileUpdate,
     _normalise_reference_text,
 )
+from app.services import voice_library
+from app.services.speech import SpeechError, check_reference
+from app.services.voices import model_fit
+from app.tasks.eval_tasks import reference_similarity
 from app.tasks.tts_tasks import clone_voice
+
+logger = logging.getLogger(__name__)
+
+_SCORE_TIMEOUT_SECONDS = 60
+
+
+def _response(profile: VoiceProfile) -> VoiceProfileResponse:
+    response = VoiceProfileResponse.model_validate(profile)
+    response.works_with, response.unfit = model_fit(profile)
+    return response
 
 
 def _attach_similarity_stats(
@@ -66,7 +83,7 @@ def _attach_similarity_stats(
     out: list[VoiceProfileResponse] = []
     for p in profiles:
         avg_sim, count = stats.get(p.id, (None, 0))
-        resp = VoiceProfileResponse.model_validate(p)
+        resp = _response(p)
         resp.avg_similarity = avg_sim
         resp.similarity_count = count
         out.append(resp)
@@ -74,19 +91,6 @@ def _attach_similarity_stats(
 
 
 router = APIRouter(prefix="/voices", tags=["voices"])
-
-# Models that run on dedicated worker queues instead of the default "tts" queue
-QUEUE_MAP: dict[str, str] = {
-    "fish-speech-s2": "tts.fish-speech",
-    "qwen3-tts": "tts.qwen3",
-    "orpheus-3b": "tts.orpheus",
-    "f5-tts": "tts.f5-tts",
-    "chatterbox": "tts.f5-tts",
-    "cosyvoice-2": "tts.f5-tts",
-    "xtts-v2": "tts.xtts",
-    "dia-1b": "tts.dia",
-    "bark": "tts.bark",
-}
 
 # Max reference audio duration in seconds (enforced upstream by the task)
 MAX_REFERENCE_AUDIO_MB = 50
@@ -97,21 +101,22 @@ def list_voices(
     model_id: str | None = None,
     db: Session = Depends(get_db),
 ) -> VoiceListResponse:
-    """List all saved voice profiles."""
-    q = db.query(VoiceProfile)
-    if model_id:
-        q = q.filter(VoiceProfile.model_id == model_id)
-    profiles = q.order_by(VoiceProfile.created_at.desc()).all()
+    """List the saved voices; with ``model_id``, those that model can speak in."""
+    profiles = db.query(VoiceProfile).order_by(VoiceProfile.created_at.desc()).all()
     voices = _attach_similarity_stats(profiles, db)
+    if model_id:
+        voices = [voice for voice in voices if model_id in voice.works_with]
     return VoiceListResponse(voices=voices, total=len(voices))
 
 
 @router.post("", response_model=VoiceProfileResponse, status_code=201)
-async def create_voice_profile(
-    name: str = Form(...),
-    model_id: str = Form(...),
-    reference_audio: UploadFile = File(...),
-    reference_text: str = Form(""),
+def create_voice_profile(
+    name: str = Form(..., min_length=1, max_length=128, description="Usable as `voice` later"),
+    model_id: str = Form(..., description="A model with supports_cloning (GET /api/models)"),
+    reference_audio: UploadFile = File(..., description="Clip of the voice, up to 50 MB"),
+    reference_text: str = Form(
+        "", max_length=MAX_REFERENCE_TEXT_LEN, description="Transcript; auto-detected if empty"
+    ),
     db: Session = Depends(get_db),
 ) -> VoiceProfileResponse:
     """Upload reference audio and create a voice profile.
@@ -120,17 +125,11 @@ async def create_voice_profile(
     reference transcript is auto-detected by faster-whisper unless the caller
     supplied ``reference_text`` (a power-user override that skips ASR).
     """
-    # Normalise / validate the optional manual transcript first so we fail
-    # fast before touching disk. The schema-level cap is enforced via
-    # ``_normalise_reference_text`` semantics.
-    if reference_text and len(reference_text) > MAX_REFERENCE_TEXT_LEN:
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                f"reference_text too long ({len(reference_text)} chars; "
-                f"max {MAX_REFERENCE_TEXT_LEN})"
-            ),
-        )
+    spec = get_registry().get(model_id)
+    if spec is None:
+        raise HTTPException(status_code=404, detail=f"Model {model_id!r} not found")
+    if not spec.supports_cloning:
+        raise HTTPException(status_code=400, detail=f"Model {model_id!r} cannot clone voices")
     try:
         normalised_reference_text = _normalise_reference_text(reference_text)
     except ValueError as exc:
@@ -149,6 +148,9 @@ async def create_voice_profile(
         "audio/x-m4a",
         "audio/aac",
         "video/mp4",  # browsers sometimes report M4A as video/mp4
+        "audio/webm",  # browser recordings
+        "video/webm",
+        "application/octet-stream",  # clients that do not name a type
     }
     content_type = (reference_audio.content_type or "").split(";")[0].strip()
     if content_type and content_type not in ALLOWED_TYPES:
@@ -185,6 +187,12 @@ async def create_voice_profile(
             detail=f"Audio file too large: {size_mb:.1f} MB > {MAX_REFERENCE_AUDIO_MB} MB",
         )
 
+    try:
+        check_reference(spec, str(ref_path))
+    except SpeechError:
+        ref_path.unlink(missing_ok=True)
+        raise
+
     # Create DB record. If the user supplied a transcript, persist it as
     # ``manual`` (and skip ASR entirely); otherwise mark it ``pending`` and
     # dispatch the auto-transcribe task below.
@@ -208,67 +216,85 @@ async def create_voice_profile(
     db.refresh(profile)
 
     # Dispatch embedding generation task (model-specific queue routing).
-    queue = QUEUE_MAP.get(model_id, "tts")
-    clone_voice.apply_async(args=[str(profile.id)], queue=queue)
+    clone_voice.apply_async(args=[str(profile.id)], queue=queue_for(model_id))
 
     # Dispatch auto-transcription unless the user pre-filled the transcript.
     # Sending args by name to keep the call site readable; the task lives in
     # a separate worker container so we route via apply_async + queue.
-    if ref_text_status == "pending" and settings.AUTO_TRANSCRIBE_REFERENCES:
-        from app.tasks.asr_tasks import transcribe_reference
+    # Every clip gets timestamps; a typed transcript is kept and only aligned.
+    if settings.AUTO_TRANSCRIBE_REFERENCES:
+        from app.tasks.asr_tasks import align_reference, transcribe_reference
 
-        transcribe_reference.apply_async(args=[str(profile.id)], queue="tts.asr")
+        task = transcribe_reference if ref_text_status == "pending" else align_reference
+        task.apply_async(args=[str(profile.id)], queue="tts.asr")
 
-    return VoiceProfileResponse.model_validate(profile)
+    return _response(profile)
+
+
+def _profile_or_404(db: Session, voice_id: uuid.UUID) -> VoiceProfile:
+    profile = db.get(VoiceProfile, voice_id)
+    if not profile:
+        raise HTTPException(status_code=404, detail="Voice profile not found")
+    return profile
+
+
+@router.post("/from-job", response_model=VoiceProfileResponse, status_code=201)
+def create_voice_from_job(
+    request: VoiceFromJob, db: Session = Depends(get_db)
+) -> VoiceProfileResponse:
+    """Save a finished result, such as a designed voice, to the voice library."""
+    profile = voice_library.profile_from_job(db, request.job_id, request.name, request.model_id)
+    db.refresh(profile)
+    clone_voice.apply_async(args=[str(profile.id)], queue=queue_for(request.model_id))
+    if settings.AUTO_TRANSCRIBE_REFERENCES:
+        from app.tasks.asr_tasks import align_reference
+
+        align_reference.apply_async(args=[str(profile.id)], queue="tts.asr")
+    return _response(profile)
+
+
+@router.post("/{voice_id}/clips", response_model=VoiceProfileResponse, status_code=201)
+def add_reference_clip(
+    voice_id: uuid.UUID,
+    reference_audio: UploadFile = File(..., description="Another clip of the voice, up to 15 s"),
+    reference_text: str = Form(
+        "", max_length=MAX_REFERENCE_TEXT_LEN, description="Transcript; auto-detected if empty"
+    ),
+    db: Session = Depends(get_db),
+) -> VoiceProfileResponse:
+    """Add a clip for models with the multi_reference capability."""
+    profile = _profile_or_404(db, voice_id)
+    try:
+        text = _normalise_reference_text(reference_text)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    clip_id = voice_library.add_clip(db, profile, reference_audio, text)
+    if not text and settings.AUTO_TRANSCRIBE_REFERENCES:
+        from app.tasks.asr_tasks import transcribe_clip
+
+        transcribe_clip.apply_async(args=[str(profile.id), clip_id], queue="tts.asr")
+    db.refresh(profile)
+    return _response(profile)
+
+
+@router.delete("/{voice_id}/clips/{clip_id}", status_code=204)
+def remove_reference_clip(voice_id: uuid.UUID, clip_id: str, db: Session = Depends(get_db)) -> None:
+    voice_library.remove_clip(db, _profile_or_404(db, voice_id), clip_id)
 
 
 # NOTE: /builtin/{model_id} must come BEFORE /{voice_id} to avoid route conflicts
 @router.get("/builtin/{model_id}", response_model=list[BuiltinVoice])
 def list_builtin_voices(model_id: str) -> list[BuiltinVoice]:
     """List built-in voices for a specific model."""
-    from app.models.manager import ModelManager
-
-    manager = ModelManager.get_instance()
-    if model_id not in manager.registered_ids:
+    spec = get_registry().get(model_id)
+    if spec is None:
         raise HTTPException(status_code=404, detail=f"Model {model_id!r} not found")
 
-    builtin: list[BuiltinVoice] = []
-
-    if model_id == "vibevoice":
-        from app.models.vibevoice import BUILTIN_VOICES
-
-        for voice_id, slug in BUILTIN_VOICES.items():
-            parts = voice_id.split("-")
-            lang = parts[0] if parts else "en"
-            gender = "female" if "woman" in slug else "male"
-            builtin.append(
-                BuiltinVoice(
-                    id=voice_id,
-                    name=voice_id,
-                    language=lang,
-                    gender=gender,
-                    model_id=model_id,
-                )
-            )
-
-    elif model_id == "kokoro":
-        from app.models.kokoro import KOKORO_VOICES
-
-        for voice_id in KOKORO_VOICES:
-            parts = voice_id.split("-")
-            lang = parts[0] if parts else "en"
-            gender = parts[1] if len(parts) > 1 else None
-            builtin.append(
-                BuiltinVoice(
-                    id=voice_id,
-                    name=voice_id,
-                    language=lang,
-                    gender=gender,
-                    model_id=model_id,
-                )
-            )
-
-    return builtin
+    return [
+        BuiltinVoice(model_id=model_id, **{k: v for k, v in voice.items() if k != "hidden"})
+        for voice in spec.voice_meta.values()
+        if not voice.get("hidden")
+    ]
 
 
 @router.get("/{voice_id}", response_model=VoiceProfileResponse)
@@ -328,7 +354,7 @@ def update_voice_profile(
 
         transcribe_reference.apply_async(args=[str(profile.id)], queue="tts.asr")
 
-    return VoiceProfileResponse.model_validate(profile)
+    return _response(profile)
 
 
 @router.post("/{voice_id}/transcribe", response_model=VoiceProfileResponse)
@@ -347,6 +373,7 @@ def retranscribe_voice_profile(
         raise HTTPException(status_code=404, detail="Voice profile not found")
 
     profile.reference_text = None
+    profile.reference_segments = None
     profile.reference_text_status = "pending"
     db.commit()
     db.refresh(profile)
@@ -354,50 +381,48 @@ def retranscribe_voice_profile(
     from app.tasks.asr_tasks import transcribe_reference
 
     transcribe_reference.apply_async(args=[str(profile.id)], queue="tts.asr")
-    return VoiceProfileResponse.model_validate(profile)
+    return _response(profile)
 
 
 @router.post("/{voice_id}/test", response_model=SimilarityTestResponse)
-async def test_voice_similarity(
+def test_voice_similarity(
     voice_id: uuid.UUID,
     audio: UploadFile = File(...),
     db: Session = Depends(get_db),
 ) -> SimilarityTestResponse:
-    """Compute speaker similarity between the profile's reference and an upload.
+    """Speaker similarity between the profile's reference and an uploaded clip.
 
-    Convenience endpoint for debugging without going through the full TTS
-    flow. Delegates to ``app.eval.similarity.reference_similarity`` which is
-    expected to live in the ``worker-kokoro`` container (Phase 5). If
-    speechbrain isn't yet deployed the endpoint will surface a 503.
+    Scored by the Kokoro worker, which has the speaker model; 503 if it does not answer.
     """
-    profile = db.query(VoiceProfile).filter(VoiceProfile.id == voice_id).first()
+    profile = db.get(VoiceProfile, voice_id)
     if not profile:
         raise HTTPException(status_code=404, detail="Voice profile not found")
 
-    # Persist the uploaded clip to a temp file so the eval routine can open
-    # it via path (consistent with how it reads the cached reference).
+    # The worker reads the clip from the shared audio volume.
     suffix = Path(audio.filename or "test.wav").suffix.lower() or ".wav"
-    with tempfile.NamedTemporaryFile(prefix="voice_test_", suffix=suffix, delete=False) as tf:
-        shutil.copyfileobj(audio.file, tf)
-        tmp_path = Path(tf.name)
+    folder = Path(settings.AUDIO_OUTPUT_DIR).resolve() / "voices"
+    folder.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        dir=folder, prefix="test_", suffix=suffix, delete=False
+    ) as handle:
+        shutil.copyfileobj(audio.file, handle)
+        sample = Path(handle.name)
 
     try:
-        try:
-            from app.eval.similarity import reference_similarity
-        except ImportError as exc:
-            raise HTTPException(
-                status_code=503,
-                detail="Speaker-similarity backend not available",
-            ) from exc
-
-        similarity = float(reference_similarity(profile.reference_audio_path, str(tmp_path)))
+        result = reference_similarity.apply_async(
+            args=[profile.reference_audio_path, str(sample)], queue=queue_for("kokoro")
+        )
+        similarity = result.get(timeout=_SCORE_TIMEOUT_SECONDS)
+    except Exception as exc:  # timeout, broker or the worker's own error
+        logger.warning("Similarity test of voice %s failed: %s", voice_id, exc)
+        raise HTTPException(status_code=503, detail="Speaker scoring is not available") from exc
     finally:
-        tmp_path.unlink(missing_ok=True)
+        sample.unlink(missing_ok=True)
 
     return SimilarityTestResponse(similarity=similarity)
 
 
-@router.get("/{voice_id}/audio")
+@router.get("/{voice_id}/audio", response_class=FileResponse)
 def get_voice_audio(voice_id: uuid.UUID, db: Session = Depends(get_db)) -> FileResponse:
     """Return the reference audio file for a voice profile."""
     profile = db.query(VoiceProfile).filter(VoiceProfile.id == voice_id).first()
@@ -438,5 +463,12 @@ def delete_voice_profile(voice_id: uuid.UUID, db: Session = Depends(get_db)) -> 
         if path_str:
             Path(path_str).unlink(missing_ok=True)
 
+    for path in voice_library.clip_paths(profile):
+        path.unlink(missing_ok=True)
+
+    # Finished jobs stay in the history; they only lose the link to the profile.
+    db.query(TTSJob).filter(TTSJob.voice_profile_id == profile.id).update(
+        {TTSJob.voice_profile_id: None}
+    )
     db.delete(profile)
     db.commit()

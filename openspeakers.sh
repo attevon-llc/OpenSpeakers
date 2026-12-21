@@ -65,14 +65,10 @@
 #   worker-dia      tts.dia          Dia 1.6B
 #
 # NOTES
-#   - GPU mode (default) requires NVIDIA Container Toolkit. Falls back to dev
-#     mode automatically if no GPU is detected.
-#   - The script loads .env from the project root if present.
+#   - The script loads .env from the project root if present; COMPOSE_FILE there selects the compose
+#     files (dev, offline, Docker Hub, Open WebUI network).
 #   - docker compose (v2) is required — the old docker-compose (v1) is not supported.
-#   - Run 'start build' on first use or after Dockerfile changes to build images.
-#   - The GPU base image must be built before any worker images:
-#       docker build -t open_speakers-gpu-base:latest \
-#         -f backend/Dockerfile.base-gpu backend/
+#   - Run scripts/download-models.sh first, then 'start build'.
 #
 # =============================================================================
 
@@ -84,7 +80,7 @@ cd "$SCRIPT_DIR"
 # Load .env if present
 if [ -f ".env" ]; then
     set -a
-    # shellcheck source=.env
+    # shellcheck source=/dev/null
     source ./.env
     set +a
 fi
@@ -102,37 +98,31 @@ MAGENTA='\033[0;35m'
 BOLD='\033[1m'
 NC='\033[0m'
 
-log_info()    { echo -e "${BLUE}[INFO]${NC} $1"; }
+log_info() { echo -e "${BLUE}[INFO]${NC} $1"; }
 log_success() { echo -e "${GREEN}[OK]${NC} $1"; }
-log_warn()    { echo -e "${YELLOW}[WARN]${NC} $1"; }
-log_error()   { echo -e "${RED}[ERROR]${NC} $1"; }
-log_step()    { echo -e "${CYAN}[STEP]${NC} $1"; }
-log_header()  { echo ""; echo -e "${BOLD}${MAGENTA}=== $1 ===${NC}"; echo ""; }
+log_warn() { echo -e "${YELLOW}[WARN]${NC} $1"; }
+log_error() { echo -e "${RED}[ERROR]${NC} $1"; }
+log_step() { echo -e "${CYAN}[STEP]${NC} $1"; }
+log_header() {
+    echo ""
+    echo -e "${BOLD}${MAGENTA}=== $1 ===${NC}"
+    echo ""
+}
 
 #######################
 # COMPOSE FILE HELPERS
 #######################
 
-# All workers — used for stop/purge to catch everything
-ALL_COMPOSE="-f docker-compose.yml -f docker-compose.override.yml -f docker-compose.gpu.yml"
-
-# Build compose file list based on mode + GPU availability
-get_compose_files() {
-    local MODE="${1:-dev}"
-    local GPU="${2:-false}"
-    local FILES="-f docker-compose.yml"
-
-    if [ "$MODE" = "offline" ] && [ -f "docker-compose.offline.yml" ]; then
-        FILES="$FILES -f docker-compose.offline.yml"
-    elif [ -f "docker-compose.override.yml" ]; then
-        FILES="$FILES -f docker-compose.override.yml"
+# compose_args <gpu:true|false> [offline]: sets COMPOSE. COMPOSE_FILE from .env wins when set.
+compose_args() {
+    COMPOSE=(docker compose)
+    if [[ -z "${COMPOSE_FILE:-}" || "$1" != true || "${2:-}" == offline ]]; then
+        local overlay=docker-compose.override.yml
+        [[ "${2:-}" == offline ]] && overlay=docker-compose.offline.yml
+        COMPOSE+=(-f docker-compose.yml -f "$overlay")
+        [[ "$1" != true ]] || COMPOSE+=(-f docker-compose.gpu.yml)
+        [[ "$1" != true || "${ALLOWED_GPUS:-}" != *,* ]] || COMPOSE+=(-f docker-compose.multigpu.yml)
     fi
-
-    if [ "$GPU" = "true" ] && [ -f "docker-compose.gpu.yml" ]; then
-        FILES="$FILES -f docker-compose.gpu.yml"
-    fi
-
-    echo "$FILES"
 }
 
 #######################
@@ -151,14 +141,14 @@ check_gpu() {
 }
 
 check_nvidia_docker() {
-    docker info 2>/dev/null | grep -q nvidia
+    docker info 2> /dev/null | grep -q nvidia
 }
 
 detect_hardware() {
     log_header "Detecting Hardware"
 
     if check_gpu; then
-        GPU_INFO=$(nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader 2>/dev/null | head -1)
+        GPU_INFO=$(nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader 2> /dev/null | head -1)
         log_success "NVIDIA GPU: $GPU_INFO"
 
         if check_nvidia_docker; then
@@ -181,7 +171,7 @@ detect_hardware() {
 
 create_required_dirs() {
     local DIRS=(
-        "model_cache/huggingface"
+        "model_store"
         "audio_output"
         "backups"
     )
@@ -220,35 +210,29 @@ start_services() {
     detect_hardware
     create_required_dirs
 
-    local COMPOSE_FILES
-    COMPOSE_FILES=$(get_compose_files "$MODE" "$GPU_ENABLED")
-    log_info "Compose files: $COMPOSE_FILES"
-
     case "$MODE" in
-        gpu)
-            if [ "$GPU_ENABLED" != "true" ]; then
-                log_warn "GPU not available — falling back to dev mode (no workers)"
-                COMPOSE_FILES=$(get_compose_files "dev" "false")
+        gpu | build)
+            compose_args "$GPU_ENABLED"
+            if [[ "$GPU_ENABLED" != "true" ]]; then
+                log_warn "GPU not available — starting core services only"
+                "${COMPOSE[@]}" up -d postgres redis backend frontend
+            elif [[ "$MODE" == build ]]; then
+                log_step "Building and starting all services..."
+                "${COMPOSE[@]}" up -d --build
+            else
+                log_step "Starting all services with GPU workers..."
+                "${COMPOSE[@]}" up -d
             fi
-            log_step "Starting all services with GPU workers..."
-            # shellcheck disable=SC2086
-            docker compose $COMPOSE_FILES up -d
             ;;
-        dev|development)
+        dev | development)
             log_step "Starting core services (no GPU workers)..."
-            # shellcheck disable=SC2086
-            docker compose $COMPOSE_FILES up -d
+            compose_args false
+            "${COMPOSE[@]}" up -d postgres redis backend frontend
             ;;
         offline)
             log_step "Starting in offline mode..."
-            # shellcheck disable=SC2086
-            docker compose $COMPOSE_FILES up -d
-            ;;
-        build)
-            log_step "Building and starting all services..."
-            COMPOSE_FILES=$(get_compose_files "gpu" "$GPU_ENABLED")
-            # shellcheck disable=SC2086
-            docker compose $COMPOSE_FILES up -d --build
+            compose_args "$GPU_ENABLED" offline
+            "${COMPOSE[@]}" up -d
             ;;
         *)
             log_error "Unknown mode: $MODE"
@@ -266,8 +250,8 @@ start_services() {
 stop_services() {
     log_header "Stopping OpenSpeakers"
     check_docker
-    # shellcheck disable=SC2086
-    docker compose $ALL_COMPOSE down 2>/dev/null || docker compose down
+    compose_args true
+    "${COMPOSE[@]}" down
     log_success "All services stopped"
 }
 
@@ -336,10 +320,10 @@ health_check() {
 
     echo ""
     echo -e "  ${BOLD}Workers:${NC}"
-    local WORKERS=(worker worker-kokoro worker-fish worker-qwen3 worker-f5 worker-orpheus worker-dia)
+    local WORKERS=(worker worker-kokoro worker-fish worker-qwen3 worker-f5 worker-orpheus worker-dia worker-asr)
     for W in "${WORKERS[@]}"; do
         echo -n "  $W: "
-        if docker compose ps "$W" 2>/dev/null | grep -q "Up"; then
+        if docker compose ps "$W" 2> /dev/null | grep -q "Up"; then
             echo -e "${GREEN}running${NC}"
         else
             echo -e "${YELLOW}not running${NC}"
@@ -365,10 +349,10 @@ workers_cmd() {
     case "$SUBCMD" in
         status)
             log_header "Worker Status"
-            local WORKERS=(worker worker-kokoro worker-fish worker-qwen3 worker-f5 worker-orpheus worker-dia)
+            local WORKERS=(worker worker-kokoro worker-fish worker-qwen3 worker-f5 worker-orpheus worker-dia worker-asr)
             for W in "${WORKERS[@]}"; do
                 echo -n "  $W: "
-                if docker compose ps "$W" 2>/dev/null | grep -q "Up"; then
+                if docker compose ps "$W" 2> /dev/null | grep -q "Up"; then
                     echo -e "${GREEN}up${NC}"
                 else
                     echo -e "${YELLOW}stopped${NC}"
@@ -389,9 +373,9 @@ workers_cmd() {
                 log_success "$WORKER restarted"
             else
                 log_step "Restarting all workers..."
-                local WORKERS=(worker worker-kokoro worker-fish worker-qwen3 worker-f5 worker-orpheus worker-dia)
+                local WORKERS=(worker worker-kokoro worker-fish worker-qwen3 worker-f5 worker-orpheus worker-dia worker-asr)
                 for W in "${WORKERS[@]}"; do
-                    if docker compose ps "$W" 2>/dev/null | grep -q "Up"; then
+                    if docker compose ps "$W" 2> /dev/null | grep -q "Up"; then
                         docker compose restart "$W"
                         log_success "$W restarted"
                     fi
@@ -402,10 +386,8 @@ workers_cmd() {
             local WORKER="${1:-}"
             if [ -n "$WORKER" ]; then
                 log_step "Rebuilding and restarting $WORKER..."
-                local COMPOSE_FILES
-                COMPOSE_FILES=$(get_compose_files "gpu" "true")
-                # shellcheck disable=SC2086
-                docker compose $COMPOSE_FILES up -d --build "$WORKER"
+                compose_args true
+                "${COMPOSE[@]}" up -d --build "$WORKER"
                 log_success "$WORKER rebuilt"
             else
                 log_error "Please specify a worker (e.g. worker, worker-kokoro, worker-fish)"
@@ -449,9 +431,9 @@ db_cmd() {
                 log_info "Cancelled"
                 exit 0
             fi
-            docker compose stop backend worker worker-kokoro worker-fish worker-qwen3 worker-f5 worker-orpheus worker-dia 2>/dev/null || true
-            docker compose rm -f postgres 2>/dev/null || true
-            docker volume rm open_speakers_postgres_data 2>/dev/null || true
+            docker compose stop backend worker worker-kokoro worker-fish worker-qwen3 worker-f5 worker-orpheus worker-dia 2> /dev/null || true
+            docker compose rm -f postgres 2> /dev/null || true
+            docker volume rm open_speakers_postgres_data 2> /dev/null || true
             docker compose up -d postgres
             sleep 5
             docker compose exec -T backend alembic upgrade head
@@ -502,10 +484,10 @@ open_shell() {
 
     log_info "Opening shell in $SERVICE..."
     case "$SERVICE" in
-        backend|worker|worker-*)
+        backend | worker | worker-*)
             docker compose exec "$SERVICE" /bin/bash || docker compose exec "$SERVICE" /bin/sh
             ;;
-        db|postgres)
+        db | postgres)
             docker compose exec postgres psql \
                 -U "${POSTGRES_USER:-openspeakers}" \
                 "${POSTGRES_DB:-openspeakers}"
@@ -532,18 +514,15 @@ build_containers() {
     log_header "Building Containers"
     detect_hardware
 
-    local COMPOSE_FILES
-    COMPOSE_FILES=$(get_compose_files "gpu" "$GPU_ENABLED")
+    compose_args "$GPU_ENABLED"
 
     if [ -n "$SERVICE" ]; then
         log_step "Rebuilding $SERVICE..."
-        # shellcheck disable=SC2086
-        docker compose $COMPOSE_FILES up -d --build "$SERVICE"
+        "${COMPOSE[@]}" up -d --build "$SERVICE"
         log_success "$SERVICE rebuilt and restarted"
     else
         log_step "Building all containers..."
-        # shellcheck disable=SC2086
-        docker compose $COMPOSE_FILES build
+        "${COMPOSE[@]}" build
         log_success "Build complete — run 'start' to apply"
     fi
 }
@@ -559,7 +538,7 @@ run_tests() {
         models)
             log_header "Testing All Models"
             log_info "Running scripts/test_all_models.py (may take several minutes)..."
-            docker compose exec -T worker python scripts/test_all_models.py
+            python3 scripts/test_all_models.py
             ;;
         backend)
             log_header "Running Backend Tests"
@@ -612,8 +591,8 @@ purge_all() {
         log_info "Cancelled"
         exit 0
     fi
-    # shellcheck disable=SC2086
-    docker compose $ALL_COMPOSE down -v --rmi all 2>/dev/null || docker compose down -v --rmi all
+    compose_args true
+    "${COMPOSE[@]}" down -v --rmi all
     log_success "Purge complete"
 }
 
@@ -695,21 +674,21 @@ COMMAND="$1"
 shift
 
 case "$COMMAND" in
-    start)     start_services "$@" ;;
-    stop)      stop_services ;;
-    restart)   restart_services "$@" ;;
-    status)    show_status ;;
-    logs)      view_logs "$@" ;;
-    health)    health_check ;;
-    workers)   workers_cmd "$@" ;;
-    db)        db_cmd "$@" ;;
-    build)     build_containers "$@" ;;
-    shell)     open_shell "$@" ;;
-    test)      run_tests "$@" ;;
-    gpu)       gpu_status ;;
-    clean)     clean_up ;;
-    purge)     purge_all ;;
-    help|--help|-h) show_help ;;
+    start) start_services "$@" ;;
+    stop) stop_services ;;
+    restart) restart_services "$@" ;;
+    status) show_status ;;
+    logs) view_logs "$@" ;;
+    health) health_check ;;
+    workers) workers_cmd "$@" ;;
+    db) db_cmd "$@" ;;
+    build) build_containers "$@" ;;
+    shell) open_shell "$@" ;;
+    test) run_tests "$@" ;;
+    gpu) gpu_status ;;
+    clean) clean_up ;;
+    purge) purge_all ;;
+    help | --help | -h) show_help ;;
     *)
         log_error "Unknown command: $COMMAND"
         show_help

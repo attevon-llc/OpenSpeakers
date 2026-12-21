@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Every saved voice can be used with every cloning model it fits, on every page and in the API.
+  The voice library shows which models those are.
+- Script mode on the Speech page and `POST /api/tts/script`: long text or up to four speakers,
+  joined into one file.
+- A Transcribe page, `POST /v1/audio/transcriptions`, and `/v1/models`, `/v1/audio/voices` and
+  `/v1/status` with each model's abilities and load state, for other apps (`docs/API.md`).
+- A "Change voice" page: say a recording in a saved voice, or replace some of its words.
+- Saving a result as a voice, further clips for Fish Audio voices, and Dia two-speaker cloning.
+- Optional models: Chatterbox Turbo and Multilingual, Qwen3 0.6B and Voice Design, VibeVoice 7B,
+  and F5-TTS and Orpheus language checkpoints. They are listed once their weights are downloaded.
+- GPU and model settings in the UI, applied without a restart: card, enabled, keep loaded, idle
+  timeout and memory cap. `ALLOWED_GPUS` and `docker-compose.multigpu.yml` for several cards.
+- `API_TOKEN` for `/v1`, and `docker-compose.openwebui.yml` to share a network with Open WebUI.
+- Deleting finished jobs in bulk.
+- Automated cloning evaluation (`scripts/cloning_eval/run.sh`): clones preset voices with each
+  cloning model and scores them on the CPU with ECAPA and pyannote WeSpeaker against a threshold
+  taken from the other-speaker scores, with word error rates.
+
+### Changed
+
+- The UI is rebuilt around the voice library and speech flows.
+- `configs/models.yaml` is the one model registry; voices, settings and tags are served from it.
+- Weights come from one folder, `MODEL_STORE_DIR`, mounted read-only and filled by
+  `scripts/download-models.sh`; containers no longer download models on first use. This replaces
+  `MODEL_CACHE_DIR`.
+- Images are pinned and run as non-root, each worker's Python environment is locked, and the
+  frontend runs on SvelteKit 3, Vite 8 and Tailwind 4.
+- Idle models unload after 300 seconds by default.
+
+### Fixed
+
+- Unloading VibeVoice 7B restarts its worker, which gives back about 18 GB of GPU memory.
+- An error on the generation thread of Orpheus or CosyVoice fails the job instead of hanging it.
+- The backend image carries `VERSION` and `pyproject.toml`, so its version test passes without the
+  development override.
+- GPU handling: one lease per card, no stuck lease or load state, cards mapped by PCI bus order,
+  and model threads kept on the chosen card.
+- Jobs end correctly, including those a stopped worker left running.
+- `/v1` routing, voice resolution and audio encoding.
+- A cloned voice could carry into the next job.
+- Uploads are accepted up to the 50 MB the UI names.
+- The Settings page showed a folder that was not the model folder.
+- Speaker-similarity scoring failed on torchaudio 2.10 (TorchCodec not installed), so cloned-voice
+  jobs got no score.
+- `scripts/test_all_models.py --cloning` sent a field the API ignores, so it generated with the
+  default voice instead of the clone.
+- Dia voice cloning cut the reference's length off the start of the new speech. The prompt now also
+  ends on a speaker tag, and speaker tags alternate after the reference transcript.
+- Chatterbox cloning with references in double precision, and short references are refused up front.
+- The CosyVoice and Chatterbox workers could not save audio; Fish and Dia failed to load
+  tensorboard with a mismatched protobuf.
+
 ## [0.2.0] — 2026-04-29
 
 ### Overview
@@ -149,7 +203,7 @@ integration bugs.
 ### Similarity scores (before → after, ECAPA cosine vs clean human reference)
 
 | Model | Before | After | Notes |
-|-------|--------|-------|-------|
+| ------- | -------- | ------- | ------- |
 | Fish Audio S2-Pro | ~0.20 | **0.62** | empty `text=""` was the killer |
 | F5-TTS | ~0.31 | **0.58** | exposing `nfe_step`/`cfg_strength` matters |
 | CosyVoice 2 | ~0.18 | **0.61** | sample-rate fix alone added ~0.25 |
@@ -226,6 +280,7 @@ streaming, and a SvelteKit UI.
 ### Added
 
 #### 11 TTS Models
+
 - **Kokoro 82M** — Fastest model (~1s), 50+ preset voices, standby mode
 - **VibeVoice 0.5B** — Real-time streaming TTS, 12 built-in voices, 10 languages
 - **VibeVoice 1.5B** — High-quality long-form, multi-speaker dialogue, zero-shot cloning
@@ -239,6 +294,7 @@ streaming, and a SvelteKit UI.
 - **Dia 1.6B** — Multi-speaker dialogue with [S1]/[S2] tags and nonverbal sounds
 
 #### GPU Hot-Swap Architecture
+
 - ModelManager singleton with threading.Lock for GPU serialization
 - Automatic model unloading between tasks (gc.collect + torch.cuda.empty_cache)
 - 60-second idle timer auto-unloads non-standby models
@@ -246,6 +302,7 @@ streaming, and a SvelteKit UI.
 - Ollama-style keep_alive TTL per model (-1 = indefinite, 0 = clear, N = seconds)
 
 #### Worker Architecture
+
 - 7 dedicated Celery worker containers with model-specific queues
 - QUEUE_MAP routing — single source of truth for model-to-queue mapping
 - Shared GPU base image (torch 2.10+cu128) for all secondary workers
@@ -253,6 +310,7 @@ streaming, and a SvelteKit UI.
 - Startup validation warns about unrouted or stale QUEUE_MAP entries
 
 #### API Endpoints
+
 - `POST /api/tts/generate` — Submit TTS job (async, returns job_id)
 - `GET /api/tts/jobs/{id}` — Poll job status
 - `GET /api/tts/jobs/{id}/audio` — Download generated audio
@@ -274,10 +332,12 @@ streaming, and a SvelteKit UI.
 - `GET /api/system/info` — GPU stats, disk usage, registered models
 
 #### WebSocket Endpoints
+
 - `/ws/jobs/{id}` — Real-time job progress (queued, loading, generating, audio_chunk, complete)
 - `/ws/gpu` — Live GPU stats stream (1s interval)
 
 #### Frontend (SvelteKit 2 + Svelte 5)
+
 - **TTS Page** — Model selector with help text, voice picker, speed/pitch/language controls
 - **Dialogue Editor** — Structured multi-speaker turn editor for Dia and VibeVoice 1.5B
 - **Batch Page** — Dynamic add/remove text entries, per-job progress, ZIP download
@@ -295,6 +355,7 @@ streaming, and a SvelteKit UI.
 - Toast notification system
 
 #### Infrastructure
+
 - PostgreSQL for job history, voice profiles, batch tracking
 - Redis for Celery broker and WebSocket pub/sub
 - Alembic migrations (auto-run on backend startup)
@@ -305,8 +366,11 @@ streaming, and a SvelteKit UI.
 - Pre-commit hooks: ruff, bandit, shellcheck, conventional commits
 
 #### Testing
+
 - 18 fast API smoke tests
 - Kokoro end-to-end generation test
 - Full-matrix parametrized test for all 11 models (TEST_ALL_MODELS=1)
 
+[0.2.0]: https://github.com/davidamacey/OpenSpeakers/releases/tag/v0.2.0
+[0.1.1]: https://github.com/davidamacey/OpenSpeakers/releases/tag/v0.1.1
 [0.1.0]: https://github.com/davidamacey/OpenSpeakers/releases/tag/v0.1.0

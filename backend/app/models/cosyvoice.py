@@ -10,7 +10,8 @@ import io
 import logging
 from pathlib import Path
 
-from app.models._ref_audio import prepare_reference_to_file
+from app.models._pcm import pcm16
+from app.models._ref_audio import check_length, prepare_reference_to_file
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
 logger = logging.getLogger(__name__)
@@ -19,16 +20,16 @@ logger = logging.getLogger(__name__)
 class CosyVoice2Model(TTSModelBase):
     model_id = "cosyvoice-2"
     model_name = "CosyVoice 2.0"
-    description = "FunAudioLLM CosyVoice 2.0 — 150ms latency, MOS 5.53, zero-shot + voice design"
+    description = "FunAudioLLM CosyVoice 2.0 — zero-shot cloning, style instructions"
     supports_voice_cloning = True
-    supports_streaming = False  # generate() collects all chunks; stream_generate not implemented
-    supports_speed = False
-    supported_languages = ["en", "zh", "ja", "ko", "fr", "de", "es", "pt", "ar", "ru"]
+    supports_streaming = True
+    supports_speed = True
+    supported_languages = ["en", "zh", "ja", "ko", "fr", "de", "es", "it", "ru"]
     hf_repo = "FunAudioLLM/CosyVoice2-0.5B"
     vram_gb_estimate = 5.0
     help_text = (
-        "Ultra-low latency (150ms). Voice design via text description or reference audio. "
-        "Multilingual. Zero-shot cloning. ~5 GB VRAM."
+        "Zero-shot cloning from a reference clip, with style instructions and tags such as "
+        "[laughter] and <strong>. Multilingual, also across languages. ~5 GB VRAM."
     )
 
     def __init__(self) -> None:
@@ -37,6 +38,7 @@ class CosyVoice2Model(TTSModelBase):
         # profile when no ref_text is available. Keyed by stable id (the
         # voice_id path is effectively the profile id). Cleared on unload().
         self._zero_shot_spk_cache: dict[str, bool] = {}
+        self._llm_errors: list[Exception] = []
 
     _HF_MODEL_ID = "FunAudioLLM/CosyVoice2-0.5B"
 
@@ -73,8 +75,24 @@ class CosyVoice2Model(TTSModelBase):
         from cosyvoice.cli.cosyvoice import CosyVoice2
 
         self._model = CosyVoice2(model_path)
+        self._end_stream_on_llm_error(self._model.model)
         self._loaded = True
         logger.info("CosyVoice 2.0 loaded from %s", model_path)
+
+    def _end_stream_on_llm_error(self, core) -> None:
+        """Upstream runs the LLM on a thread and polls until that sets the end flag, which an
+        error skips: the streaming loop would then spin forever with the GPU lease held."""
+        llm_job = core.llm_job
+
+        def guarded(*args, **kwargs) -> None:
+            try:
+                llm_job(*args, **kwargs)
+            except Exception as exc:
+                self._llm_errors.append(exc)
+                core.llm_end_dict[args[-1]] = True  # the job's uuid comes last
+                raise
+
+        core.llm_job = guarded
 
     def unload(self) -> None:
         self._model = None
@@ -94,11 +112,19 @@ class CosyVoice2Model(TTSModelBase):
     _DEFAULT_ZERO_SHOT_REF = "/opt/cosyvoice/asset/zero_shot_prompt.wav"
 
     def generate(self, request: GenerateRequest) -> GenerateResult:
+        return self._result([chunk["tts_speech"] for chunk in self._speak(request, stream=False)])
+
+    def stream_generate(self, request: GenerateRequest):
+        """Upstream can only change the speed of a whole utterance, so that one is not streamed."""
+        for chunk in self._speak(request, stream=request.speed == 1.0):
+            yield pcm16(chunk["tts_speech"].cpu().numpy())
+
+    def _speak(self, request: GenerateRequest, *, stream: bool):
+        """Upstream's chunks for this request."""
         if not self._loaded or self._model is None:
             raise RuntimeError("CosyVoice 2.0 is not loaded")
 
         import torch
-        import torchaudio
 
         ref_audio = None
         if request.voice_id and Path(request.voice_id).exists():
@@ -127,25 +153,75 @@ class CosyVoice2Model(TTSModelBase):
         # upstream examples pass clips up to ~30 s without truncation.
         prompt_wav_path = str(prepare_reference_to_file(ref_audio, 24000, max_seconds=30))
 
-        all_audio = []
+        if "seed" in request.extra:
+            torch.manual_seed(int(request.extra["seed"]))
+        self._llm_errors.clear()
+        try:
+            yield from self._infer(
+                request, ref_text, instruct_text, prompt_wav_path, ref_audio, stream=stream
+            )
+        finally:
+            # Also over whatever upstream made of the tokens the failed thread left.
+            if self._llm_errors:
+                raise self._llm_errors[0]
 
-        if instruct_text:
+    def _result(self, chunks: list) -> GenerateResult:
+        import soundfile as sf
+        import torch
+
+        audio = torch.cat(chunks, dim=-1)
+        # CosyVoice 2.0 emits at 24 kHz — read the model's own property rather
+        # than hardcoding 22050 (was a ~9% pitch-shift bug).
+        sr = int(self._model.sample_rate)
+        buf = io.BytesIO()
+        sf.write(buf, audio.cpu().numpy().T, sr, format="WAV")
+        return GenerateResult(buf.getvalue(), sr, audio.shape[-1] / sr, "wav")
+
+    def convert(self, source: str, target: str, request: GenerateRequest) -> GenerateResult:
+        """Upstream's inference_vc: the recording's words and timing, the target's voice."""
+        if not self._loaded or self._model is None:
+            raise RuntimeError("CosyVoice 2.0 is not loaded")
+        source = str(prepare_reference_to_file(source, 24000, trim_silence=False))
+        check_length(source)  # the speech tokenizer stops at 30 s
+        target = str(prepare_reference_to_file(target, 24000, max_seconds=30))
+        chunks = self._model.inference_vc(source, target, stream=False, speed=request.speed)
+        return self._result([chunk["tts_speech"] for chunk in chunks])
+
+    def _infer(
+        self,
+        request: GenerateRequest,
+        ref_text: str,
+        instruct_text: str,
+        prompt_wav_path: str,
+        ref_audio: str,
+        *,
+        stream: bool,
+    ):
+        """The inference mode the request calls for, as upstream's chunk generator."""
+        speed = request.speed
+        if request.extra.get("cross_lingual") and not instruct_text:
+            yield from self._model.inference_cross_lingual(
+                request.text, prompt_wav_path, stream=stream, speed=speed
+            )
+        elif instruct_text:
             # Voice-design mode: shape voice with a natural-language instruction.
             # The instruct path always takes the cleaned prompt directly.
-            for chunk in self._model.inference_instruct2(
-                request.text, instruct_text, prompt_wav_path, stream=False
-            ):
-                all_audio.append(chunk["tts_speech"])
+            # Upstream's example ends the instruction with this token.
+            if not instruct_text.endswith("<|endofprompt|>"):
+                instruct_text += "<|endofprompt|>"
+            yield from self._model.inference_instruct2(
+                request.text, instruct_text, prompt_wav_path, stream=stream, speed=speed
+            )
         elif ref_text:
             # Zero-shot cloning with the user's reference transcript — the
             # default upstream path.
-            for chunk in self._model.inference_zero_shot(
+            yield from self._model.inference_zero_shot(
                 request.text,
                 prompt_text=ref_text,
                 prompt_wav=prompt_wav_path,
-                stream=False,
-            ):
-                all_audio.append(chunk["tts_speech"])
+                stream=stream,
+                speed=speed,
+            )
         else:
             # No transcript available: use the upstream "saved zero-shot speaker"
             # trick from cosyvoice2_example(). We register the speaker once per
@@ -173,41 +249,24 @@ class CosyVoice2Model(TTSModelBase):
                 registered = True
 
             if registered:
-                for chunk in self._model.inference_zero_shot(
+                yield from self._model.inference_zero_shot(
                     request.text,
                     "",
                     "",
                     zero_shot_spk_id=spk_id,
-                    stream=False,
-                ):
-                    all_audio.append(chunk["tts_speech"])
+                    stream=stream,
+                    speed=speed,
+                )
             else:
-                for chunk in self._model.inference_zero_shot(
+                yield from self._model.inference_zero_shot(
                     request.text,
                     prompt_text="",
                     prompt_wav=prompt_wav_path,
-                    stream=False,
-                ):
-                    all_audio.append(chunk["tts_speech"])
+                    stream=stream,
+                    speed=speed,
+                )
 
-        audio = torch.cat(all_audio, dim=-1)
-        # CosyVoice 2.0 emits at 24 kHz — read the model's own property rather
-        # than hardcoding 22050 (was a ~9% pitch-shift bug).
-        sr = int(self._model.sample_rate)
-        duration = audio.shape[-1] / sr
-
-        buf = io.BytesIO()
-        torchaudio.save(buf, audio.cpu(), sr, format="wav")
-        buf.seek(0)
-
-        return GenerateResult(
-            audio_bytes=buf.getvalue(),
-            sample_rate=sr,
-            duration_seconds=duration,
-            format="wav",
-        )
-
-    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002
+    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002  # base class signature
         if not Path(audio_path).exists():
             raise FileNotFoundError(f"Reference audio not found: {audio_path}")
         return {"reference_audio_path": audio_path, "model": self.model_id}

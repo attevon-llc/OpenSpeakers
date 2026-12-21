@@ -1,438 +1,375 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/*
+ * Design tokens and control classes, trimmed from Cropwright v0.8.0 (AGPL-3.0,
+ * https://github.com/davidamacey/OpenProcessor). Dark theme only.
+ * Tailwind 4 is CSS-first: `@theme` variables generate the utilities.
+ * https://tailwindcss.com/docs/theme
+ */
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
+@import 'tailwindcss';
 
-/* ============================================================
-   OpenSpeakers — Professional Dark Theme
-   Dark-mode-first design inspired by Apple HIG / Material Dark
-   ============================================================ */
+@theme {
+  --color-surface-0: rgb(9 9 11);
+  --color-surface-1: rgb(20 20 25);
+  --color-surface-2: rgb(28 28 34);
+  --color-surface-3: rgb(38 38 46);
+  --color-line: rgb(255 255 255 / 0.07);
+  --color-line-strong: rgb(255 255 255 / 0.12);
+  --color-field-line: rgb(113 113 125);
+
+  --color-fg-1: rgb(244 244 245);
+  --color-fg-2: rgb(176 176 186);
+  --color-fg-3: rgb(142 142 152);
+
+  --color-accent: rgb(10 132 255);
+  --color-accent-fill: rgb(0 102 214);
+  --color-accent-soft: rgb(10 132 255 / 0.14);
+  --color-accent-line: rgb(10 132 255 / 0.45);
+  --color-accent-text: rgb(191 219 254);
+
+  --color-success: rgb(48 209 88);
+  --color-success-soft: rgb(48 209 88 / 0.12);
+  --color-success-line: rgb(48 209 88 / 0.35);
+  --color-success-text: rgb(134 239 172);
+  --color-warn: rgb(255 159 10);
+  --color-warn-soft: rgb(255 159 10 / 0.12);
+  --color-warn-line: rgb(255 159 10 / 0.35);
+  --color-warn-text: rgb(252 211 77);
+  --color-danger: rgb(255 69 58);
+  --color-danger-soft: rgb(255 69 58 / 0.12);
+  --color-danger-line: rgb(255 69 58 / 0.35);
+  --color-danger-text: rgb(252 165 165);
+  --color-danger-fill: rgb(201 36 28);
+
+  /* One colour per model job. */
+  --color-job-1: rgb(48 209 88);
+  --color-job-2: rgb(64 156 255);
+  --color-job-3: rgb(255 159 10);
+  --color-job-4: rgb(191 90 242);
+
+  --shadow-e1: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 1px 2px rgb(0 0 0 / 0.5);
+  --shadow-e2: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 4px 14px rgb(0 0 0 / 0.45);
+  --shadow-e3: 0 12px 32px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.08);
+
+  --radius-chip: 0.25rem;
+  --radius-control: 0.375rem;
+  --radius-card: 0.625rem;
+  --radius-modal: 0.875rem;
+
+  --text-caption: 0.6875rem;
+  --text-caption--line-height: 1rem;
+  --text-meta: 0.75rem;
+  --text-meta--line-height: 1rem;
+  --text-control: 0.8125rem;
+  --text-control--line-height: 1.25rem;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.375rem;
+  --text-title: 1rem;
+  --text-title--line-height: 1.5rem;
+  --text-h1: 1.25rem;
+  --text-h1--line-height: 1.75rem;
+
+  --font-sans: 'Inter Variable', system-ui, 'Segoe UI', 'Noto Sans', sans-serif;
+  --font-sans--font-feature-settings: 'cv11', 'ss01';
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, Menlo, Consolas, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  /* Sliders, checkboxes and radios match the primary button; the brighter accent is for lines. */
+  accent-color: var(--color-accent-fill);
+  /* Keeps a focused control clear of the sticky bulk bar. */
+  scroll-padding-bottom: 5rem;
+}
 
 @layer base {
-  :root {
-    --color-bg: #f8fafc;
-    --color-surface: #ffffff;
-    --color-surface-elevated: #f1f5f9;
-    --color-border: #e2e8f0;
-    --color-border-emphasis: #cbd5e1;
-    --color-text: #0f172a;
-    --color-text-secondary: #475569;
-    --color-text-muted: #94a3b8;
-    --color-primary: #0ea5e9;
-    --color-primary-hover: #0284c7;
-  }
-
-  .dark {
-    --color-bg: #09090b;
-    --color-surface: #111113;
-    --color-surface-elevated: #18181b;
-    --color-border: #1e1e22;
-    --color-border-emphasis: #2a2a2f;
-    --color-text: #f0f0f3;
-    --color-text-secondary: #a1a1aa;
-    --color-text-muted: #52525b;
-    --color-primary: #38bdf8;
-    --color-primary-hover: #0ea5e9;
-  }
-
-  /* Smooth base transitions for theme switching */
+  /* The page is the one scroller; an open dialog holds it still without shifting it. */
   html {
-    @apply antialiased;
-    scroll-behavior: smooth;
+    scrollbar-gutter: stable;
   }
-
-  body {
-    @apply bg-gray-50 dark:bg-[#09090b] text-gray-900 dark:text-gray-100;
-    transition: background-color 0.2s ease, color 0.2s ease;
+  html:has(dialog:modal) {
+    overflow: hidden;
   }
-
-  /* Subtle dark-mode background texture: faint radial gradient for depth */
-  .dark body {
-    background-image:
-      radial-gradient(ellipse 80% 50% at 50% -20%, rgba(56, 189, 248, 0.04), transparent),
-      radial-gradient(ellipse 60% 40% at 80% 100%, rgba(56, 189, 248, 0.02), transparent);
+  dialog {
+    overscroll-behavior: contain;
   }
-
-  /* -------------------------------------------------------
-     Custom scrollbar styling
-     ------------------------------------------------------- */
-
-  /* WebKit (Chrome, Safari, Edge) */
-  ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  ::-webkit-scrollbar-thumb {
-    @apply bg-gray-300 dark:bg-gray-700 rounded-full;
-    border: 2px solid transparent;
-    background-clip: padding-box;
-  }
-
-  ::-webkit-scrollbar-thumb:hover {
-    @apply bg-gray-400 dark:bg-gray-600;
-  }
-
-  ::-webkit-scrollbar-corner {
-    background: transparent;
-  }
-
-  /* Firefox */
   * {
-    scrollbar-width: thin;
-    scrollbar-color: #52525b transparent;
+    border-color: var(--color-line);
   }
-
-  .dark * {
-    scrollbar-color: #3f3f46 transparent;
+  html,
+  body {
+    background-color: var(--color-surface-0);
+    color: var(--color-fg-1);
+    -webkit-font-smoothing: antialiased;
   }
-
-  /* -------------------------------------------------------
-     Selection highlight
-     ------------------------------------------------------- */
-  ::selection {
-    @apply bg-primary-500/25 text-primary-50;
+  ::placeholder {
+    color: var(--color-fg-3);
   }
-
-  .dark ::selection {
-    @apply bg-primary-400/30 text-white;
+  code,
+  pre {
+    font-family: var(--font-mono);
+    font-size: 0.92em;
   }
 }
 
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Component classes are layered so that utilities can override them. */
 @layer components {
-  /* -------------------------------------------------------
-     Sidebar
-     ------------------------------------------------------- */
-  .sidebar {
-    @apply w-56 flex-shrink-0 flex flex-col
-           bg-white dark:bg-[#111113]
-           border-r border-gray-200 dark:border-[#1e1e22];
-    transition: background-color 0.2s ease, border-color 0.2s ease;
+  .surface {
+    min-width: 0;
+    background-color: var(--color-surface-1);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-e1);
   }
 
-  .sidebar-header {
-    @apply p-4 border-b border-gray-200 dark:border-[#1e1e22];
+  .btn,
+  .btn-sm {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2rem;
+    padding: 0.3125rem 0.75rem;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-control);
+    background-color: var(--color-surface-2);
+    color: var(--color-fg-1);
+    font-size: var(--text-control);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 120ms ease;
   }
-
-  .sidebar-title {
-    @apply font-semibold text-lg tracking-tight
-           text-primary-600 dark:text-primary-400;
+  .btn-sm {
+    gap: 0.375rem;
+    min-height: 1.75rem;
+    padding: 0.25rem 0.5rem;
+    font-size: var(--text-meta);
   }
-
-  .sidebar-subtitle {
-    @apply text-[11px] text-gray-400 dark:text-gray-600 mt-0.5 tracking-wide uppercase;
+  .btn:hover,
+  .btn-sm:hover {
+    background-color: var(--color-surface-3);
   }
-
-  .sidebar-footer {
-    @apply p-4 border-t border-gray-200 dark:border-[#1e1e22];
+  .btn-primary,
+  .btn-primary:hover {
+    background-color: var(--color-accent-fill);
+    border-color: var(--color-accent-fill);
+    color: white;
   }
-
-  /* -------------------------------------------------------
-     Navigation links
-     ------------------------------------------------------- */
-  .nav-link {
-    @apply flex items-center gap-3 px-3 py-2 rounded-lg
-           text-sm font-medium
-           text-gray-500 dark:text-gray-400
-           hover:bg-gray-100 dark:hover:bg-white/[0.04]
-           hover:text-gray-900 dark:hover:text-gray-200
-           transition-all duration-150;
+  .btn-danger,
+  .btn-danger:hover {
+    background-color: var(--color-danger-fill);
+    border-color: var(--color-danger-fill);
+    color: white;
   }
-
-  .nav-link-active {
-    @apply bg-primary-50 dark:bg-primary-500/10
-           text-primary-700 dark:text-primary-400
-           hover:bg-primary-100 dark:hover:bg-primary-500/15;
+  .btn-primary:hover,
+  .btn-danger:hover {
+    /* Darker, so white text keeps its contrast. */
+    filter: brightness(0.9);
   }
-
-  /* -------------------------------------------------------
-     Card
-     ------------------------------------------------------- */
-  .card {
-    @apply rounded-xl border shadow-sm
-           bg-white dark:bg-[#111113]
-           border-gray-200 dark:border-[#1e1e22];
-    transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
-  }
-
-  .card:hover {
-    @apply dark:border-[#2a2a2f];
-  }
-
-  .card-elevated {
-    @apply card dark:bg-[#18181b] dark:border-[#2a2a2f];
-    box-shadow:
-      0 0 0 1px rgba(0, 0, 0, 0.03),
-      0 1px 2px rgba(0, 0, 0, 0.06),
-      0 4px 12px rgba(0, 0, 0, 0.04);
-  }
-
-  .dark .card-elevated {
-    box-shadow:
-      0 0 0 1px rgba(255, 255, 255, 0.02),
-      0 2px 8px rgba(0, 0, 0, 0.3),
-      0 8px 24px rgba(0, 0, 0, 0.2);
-  }
-
-  /* -------------------------------------------------------
-     Buttons
-     ------------------------------------------------------- */
-  .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg
-           bg-primary-600 hover:bg-primary-500
-           active:bg-primary-700
-           text-white font-medium text-sm
-           shadow-sm shadow-primary-600/20
-           disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none
-           transition-all duration-150;
-  }
-
-  .btn-primary:hover:not(:disabled) {
-    @apply shadow-md shadow-primary-500/25;
-  }
-
-  .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg
-           bg-gray-100 hover:bg-gray-200
-           dark:bg-white/[0.06] dark:hover:bg-white/[0.10]
-           text-gray-700 dark:text-gray-300
-           font-medium text-sm
-           border border-gray-200 dark:border-[#2a2a2f]
-           disabled:opacity-40 disabled:cursor-not-allowed
-           transition-all duration-150;
-  }
-
-  .btn-danger {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg
-           bg-red-600 hover:bg-red-500
-           active:bg-red-700
-           text-white font-medium text-sm
-           shadow-sm shadow-red-600/20
-           disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none
-           transition-all duration-150;
-  }
-
-  .btn-danger:hover:not(:disabled) {
-    @apply shadow-md shadow-red-500/25;
-  }
-
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg
-           text-gray-600 dark:text-gray-400
-           hover:bg-gray-100 dark:hover:bg-white/[0.06]
-           hover:text-gray-900 dark:hover:text-gray-200
-           font-medium text-sm
-           disabled:opacity-40 disabled:cursor-not-allowed
-           transition-all duration-150;
+    background-color: transparent;
+    border-color: transparent;
+    color: var(--color-fg-2);
+  }
+  /* `aria-disabled` keeps a button focusable while its own action runs. */
+  .btn:disabled,
+  .btn-sm:disabled,
+  .btn[aria-disabled='true'],
+  .btn-sm[aria-disabled='true'] {
+    background-color: var(--color-surface-2);
+    border-color: var(--color-line);
+    color: var(--color-fg-3);
+    filter: none;
+    cursor: not-allowed;
+  }
+  /* A label around a visually hidden file input. */
+  .file-target:has(:focus-visible) {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  .btn-icon {
+    width: 2rem;
+    padding-inline: 0;
+  }
+  .btn-sm.btn-icon {
+    width: 1.75rem;
+  }
+  .btn[aria-pressed='true'],
+  .btn-sm[aria-pressed='true'] {
+    border-color: var(--color-accent-line);
+    background-color: var(--color-accent-soft);
+    color: var(--color-accent-text);
   }
 
-  /* -------------------------------------------------------
-     Inputs & Forms
-     ------------------------------------------------------- */
-  .input {
-    @apply w-full px-3 py-2 rounded-lg text-sm
-           bg-white dark:bg-white/[0.04]
-           border border-gray-300 dark:border-[#2a2a2f]
-           text-gray-900 dark:text-gray-100
-           placeholder-gray-400 dark:placeholder-gray-600
-           focus:outline-none focus:ring-2 focus:ring-primary-500/40 focus:border-primary-500
-           disabled:opacity-50 disabled:cursor-not-allowed
-           transition-all duration-150;
+  .input,
+  .select {
+    width: 100%;
+    min-height: 2rem;
+    padding: 0.3125rem 0.5rem;
+    border: 1px solid var(--color-field-line);
+    border-radius: var(--radius-control);
+    background-color: var(--color-surface-2);
+    color: var(--color-fg-1);
+    font-size: var(--text-control);
   }
-
-  .input:hover:not(:focus):not(:disabled) {
-    @apply border-gray-400 dark:border-[#3f3f46];
-  }
-
-  select.input {
-    @apply appearance-none cursor-pointer
-           bg-white dark:bg-white/[0.04];
-    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
-    background-position: right 0.5rem center;
-    background-repeat: no-repeat;
-    background-size: 1.25rem 1.25rem;
-    padding-right: 2.5rem;
-  }
-
   textarea.input {
-    @apply resize-y min-h-[80px];
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
   }
-
+  .input:focus,
+  .select:focus {
+    outline: none;
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 3px var(--color-accent-soft);
+  }
+  .input:disabled,
+  .select:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
   .label {
-    @apply block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5;
+    display: block;
+    margin-bottom: 0.25rem;
+    font-size: var(--text-meta);
+    font-weight: 500;
+    color: var(--color-fg-2);
   }
 
-  .label-hint {
-    @apply text-xs text-gray-400 dark:text-gray-600 font-normal ml-1;
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.5rem;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-chip);
+    background-color: var(--color-surface-2);
+    color: var(--color-fg-2);
+    font-size: var(--text-caption);
+    line-height: var(--text-caption--line-height);
+    white-space: nowrap;
+  }
+  button.chip {
+    min-height: 1.5rem;
+    cursor: pointer;
+  }
+  .chip-accent {
+    background-color: var(--color-accent-soft);
+    border-color: var(--color-accent-line);
+    color: var(--color-accent-text);
+  }
+  .chip-success {
+    background-color: var(--color-success-soft);
+    border-color: var(--color-success-line);
+    color: var(--color-success-text);
+  }
+  .chip-warn {
+    background-color: var(--color-warn-soft);
+    border-color: var(--color-warn-line);
+    color: var(--color-warn-text);
+  }
+  .chip-danger {
+    background-color: var(--color-danger-soft);
+    border-color: var(--color-danger-line);
+    color: var(--color-danger-text);
   }
 
-  /* -------------------------------------------------------
-     Range Slider
-     ------------------------------------------------------- */
-  input[type='range'] {
-    @apply appearance-none w-full h-1.5 rounded-full cursor-pointer
-           bg-gray-200 dark:bg-[#2a2a2f];
-    transition: background-color 0.15s ease;
+  .progress {
+    width: 100%;
+    height: 0.375rem;
+    appearance: none;
+    overflow: hidden;
+    border: 0;
+    border-radius: var(--radius-chip);
+    background-color: var(--color-surface-3);
+  }
+  .progress::-webkit-progress-bar {
+    background-color: var(--color-surface-3);
+  }
+  .progress::-webkit-progress-value {
+    background-color: var(--color-accent-fill);
+    transition: width 200ms ease;
+  }
+  .progress::-moz-progress-bar {
+    background-color: var(--color-accent);
   }
 
-  input[type='range']:hover {
-    @apply bg-gray-300 dark:bg-[#3f3f46];
+  /* Drawn here: left native, browsers put a near-white track behind the buttons' blue. */
+  .range {
+    width: 100%;
+    min-height: 1.75rem;
+    appearance: none;
+    background: transparent;
+  }
+  .range::-webkit-slider-runnable-track {
+    height: 0.375rem;
+    border-radius: 999px;
+    background: linear-gradient(
+      to right,
+      var(--color-accent-fill) var(--fill, 0%),
+      var(--color-line-strong) var(--fill, 0%)
+    );
+  }
+  .range::-webkit-slider-thumb {
+    appearance: none;
+    width: 1rem;
+    height: 1rem;
+    margin-top: -0.3125rem;
+    border-radius: 999px;
+    background: var(--color-accent-fill);
+  }
+  .range::-moz-range-track {
+    height: 0.375rem;
+    border-radius: 999px;
+    background: var(--color-line-strong);
+  }
+  .range::-moz-range-progress {
+    height: 0.375rem;
+    border-radius: 999px;
+    background: var(--color-accent-fill);
+  }
+  .range::-moz-range-thumb {
+    width: 1rem;
+    height: 1rem;
+    border: 0;
+    border-radius: 999px;
+    background: var(--color-accent-fill);
+  }
+  .range:disabled {
+    opacity: 0.5;
   }
 
-  input[type='range']::-webkit-slider-thumb {
-    @apply appearance-none w-4 h-4 rounded-full
-           bg-primary-500 dark:bg-primary-400
-           border-2 border-white dark:border-[#111113]
-           shadow-sm;
-    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  .card-grid {
+    display: grid;
+    gap: 0.75rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
   }
 
-  input[type='range']::-webkit-slider-thumb:hover {
-    transform: scale(1.15);
-    @apply shadow-md shadow-primary-500/30;
-  }
-
-  input[type='range']::-webkit-slider-thumb:active {
-    transform: scale(1.05);
-  }
-
-  input[type='range']::-moz-range-thumb {
-    @apply w-4 h-4 rounded-full border-0
-           bg-primary-500 dark:bg-primary-400;
-    box-shadow: 0 0 0 2px #111113;
-  }
-
-  input[type='range']::-moz-range-track {
-    @apply h-1.5 rounded-full
-           bg-gray-200 dark:bg-[#2a2a2f];
-  }
-
-  /* -------------------------------------------------------
-     Badges
-     ------------------------------------------------------- */
-  .badge-loaded {
-    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium
-           bg-emerald-100 text-emerald-700
-           dark:bg-emerald-500/15 dark:text-emerald-400
-           border border-emerald-200 dark:border-emerald-500/20;
-  }
-
-  .badge-available {
-    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium
-           bg-gray-100 text-gray-600
-           dark:bg-white/[0.06] dark:text-gray-400
-           border border-gray-200 dark:border-[#2a2a2f];
-  }
-
-  .badge-loading {
-    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium
-           bg-amber-100 text-amber-700
-           dark:bg-amber-500/15 dark:text-amber-400
-           border border-amber-200 dark:border-amber-500/20;
-  }
-
-  .badge-error {
-    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium
-           bg-red-100 text-red-700
-           dark:bg-red-500/15 dark:text-red-400
-           border border-red-200 dark:border-red-500/20;
-  }
-
-  /* -------------------------------------------------------
-     Section / Page headings
-     ------------------------------------------------------- */
-  .page-header {
-    @apply mb-6;
-  }
-
-  .page-title {
-    @apply text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100;
-  }
-
-  .page-description {
-    @apply text-sm text-gray-500 dark:text-gray-500 mt-1;
-  }
-
-  .section-title {
-    @apply text-base font-semibold text-gray-800 dark:text-gray-200;
-  }
-
-  /* -------------------------------------------------------
-     Dividers
-     ------------------------------------------------------- */
-  .divider {
-    @apply border-t border-gray-200 dark:border-[#1e1e22];
-  }
-
-  .divider-emphasis {
-    @apply border-t border-gray-300 dark:border-[#2a2a2f];
-  }
-
-  /* -------------------------------------------------------
-     Audio player styling (native audio element, hidden by custom player)
-     ------------------------------------------------------- */
-  audio {
-    @apply hidden;
-  }
-
-  /* -------------------------------------------------------
-     Loading spinner
-     ------------------------------------------------------- */
-  .spinner {
-    @apply w-5 h-5 border-2 border-gray-300 dark:border-gray-700
-           border-t-primary-500 dark:border-t-primary-400
-           rounded-full animate-spin;
-  }
-
-  .spinner-sm {
-    @apply w-4 h-4 border-2 border-gray-300 dark:border-gray-700
-           border-t-primary-500 dark:border-t-primary-400
-           rounded-full animate-spin;
-  }
-
-  /* -------------------------------------------------------
-     Tooltip
-     ------------------------------------------------------- */
-  .tooltip {
-    @apply absolute z-50 px-2 py-1 text-xs font-medium rounded-md shadow-lg
-           bg-gray-900 dark:bg-gray-200
-           text-gray-100 dark:text-gray-900
-           pointer-events-none;
-  }
-
-  /* -------------------------------------------------------
-     Transitions & Animations
-     ------------------------------------------------------- */
-  .fade-in {
-    animation: fadeIn 0.2s ease-out;
-  }
-
-  @keyframes fadeIn {
-    from {
-      opacity: 0;
-      transform: translateY(4px);
+  /* Below 768px controls become 44px finger targets (WCAG 2.5.5). */
+  @media (pointer: coarse), (width < 48rem) {
+    .btn,
+    .btn-sm,
+    .input,
+    .select {
+      min-height: 2.75rem;
     }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  .slide-up {
-    animation: slideUp 0.25s ease-out;
-  }
-
-  @keyframes slideUp {
-    from {
-      opacity: 0;
-      transform: translateY(8px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
+    .btn-icon,
+    .btn-sm.btn-icon {
+      width: 2.75rem;
     }
   }
 }

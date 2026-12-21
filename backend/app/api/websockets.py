@@ -33,22 +33,42 @@ import uuid
 
 import redis.asyncio as aioredis
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi.concurrency import run_in_threadpool
 from fastapi.websockets import WebSocketState
 
-from app.api.endpoints.system import _get_nvidia_smi_stats, _get_pynvml_info
+from app.api.endpoints.system import gpu_stats
+from app.core import database
 from app.core.config import settings
 from app.db.models import JobStatus, TTSJob
-from app.models.manager import ModelManager
+from app.gpu.state import current_model, read_states
+from app.services.events import job_channel
 
 logger = logging.getLogger(__name__)
 
 ws_router = APIRouter()
 
-_REDIS_URL = settings.CELERY_BROKER_URL  # same Redis as Celery
+_POLL = 0.2
+_RECHECK_SECONDS = 5
 
 
-def job_channel(job_id: str) -> str:
-    return f"job:{job_id}"
+def _terminal_event(job_id: uuid.UUID) -> dict | None:
+    """The closing event of a job that has ended, or None while it has not."""
+    with database.SessionLocal() as db:
+        job = db.get(TTSJob, job_id)
+        if job is None:
+            return {"type": "error", "message": "Job not found"}
+        if job.status == JobStatus.COMPLETE:
+            return {
+                "type": "complete",
+                "job_id": str(job_id),
+                "audio_url": f"/api/tts/jobs/{job_id}/audio",
+                "duration": job.duration_seconds,
+            }
+        if job.status == JobStatus.FAILED:
+            return {"type": "error", "message": job.error_message or "Job failed"}
+        if job.status == JobStatus.CANCELLED:
+            return {"type": "error", "message": "Job cancelled"}
+    return None
 
 
 @ws_router.websocket("/ws/jobs/{job_id}")
@@ -64,87 +84,36 @@ async def job_progress_ws(websocket: WebSocket, job_id: str) -> None:
         await websocket.close(code=1008)
         return
 
-    # Check if job is already complete (no need to subscribe)
-    from app.core.database import SessionLocal
-
-    db = SessionLocal()
+    redis_client = aioredis.from_url(settings.CELERY_BROKER_URL, decode_responses=True)
+    pubsub = redis_client.pubsub()
     try:
-        job = db.query(TTSJob).filter(TTSJob.id == job_uuid).first()
-        if not job:
-            await websocket.send_json({"type": "error", "message": "Job not found"})
-            await websocket.close(code=1008)
-            return
-
-        if job.status == JobStatus.COMPLETE:
-            audio_url = f"/api/tts/jobs/{job_id}/audio"
+        # Subscribe before reading the row, or an end published in between is lost.
+        try:
+            await pubsub.subscribe(job_channel(job_id))
+        except aioredis.RedisError as exc:
+            logger.warning("No live events for job %s: %s", job_id, exc)
+        event = await run_in_threadpool(_terminal_event, job_uuid)
+        if event is None:
             await websocket.send_json(
-                {
-                    "type": "complete",
-                    "job_id": job_id,
-                    "audio_url": audio_url,
-                    "duration": job.duration_seconds,
-                }
+                {"type": "status", "status": "pending", "detail": "Job queued, waiting for worker…"}
             )
-            await websocket.close()
-            return
-
-        if job.status == JobStatus.FAILED:
-            await websocket.send_json(
-                {
-                    "type": "error",
-                    "message": job.error_message or "Job failed",
-                }
-            )
-            await websocket.close()
-            return
-    finally:
-        db.close()
-
-    # Subscribe to Redis pub/sub channel
-    redis_client: aioredis.Redis | None = None
-    pubsub = None
-    try:
-        redis_client = aioredis.from_url(_REDIS_URL, decode_responses=True)
-        pubsub = redis_client.pubsub()
-        await pubsub.subscribe(job_channel(job_id))
-
-        # Send initial status so the user sees something immediately
-        await websocket.send_json(
-            {
-                "type": "status",
-                "status": "pending",
-                "detail": "Job queued, waiting for worker…",
-            }
-        )
-
-        # Listen for messages until complete/error or WS disconnect
-        timeout_seconds = 300  # 5 minutes max
-        elapsed = 0
-        poll_interval = 0.2
-
-        while elapsed < timeout_seconds:
-            if websocket.client_state != WebSocketState.CONNECTED:
-                break
-
-            message = await pubsub.get_message(
-                ignore_subscribe_messages=True, timeout=poll_interval
-            )
-            if message and message["type"] == "message":
-                data = message["data"]
-                try:
-                    event = json.loads(data)
-                except (json.JSONDecodeError, TypeError):
-                    continue
-
-                await websocket.send_json(event)
-
-                # Close after terminal events
-                if event.get("type") in ("complete", "error"):
-                    break
-            else:
-                elapsed += poll_interval
+        idle = 0.0
+        while event is None and websocket.client_state == WebSocketState.CONNECTED:
+            message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=_POLL)
+            if message is None:
+                idle += _POLL
+                if idle >= _RECHECK_SECONDS:  # a dead worker publishes nothing
+                    idle = 0.0
+                    event = await run_in_threadpool(_terminal_event, job_uuid)
                 await asyncio.sleep(0)
-
+                continue
+            data = json.loads(message["data"])
+            if data.get("type") in ("complete", "error"):
+                event = data
+            else:
+                await websocket.send_json(data)
+        if event is not None:
+            await websocket.send_json(event)
     except WebSocketDisconnect:
         logger.debug("WebSocket disconnected for job %s", job_id)
     except Exception:
@@ -152,48 +121,18 @@ async def job_progress_ws(websocket: WebSocket, job_id: str) -> None:
         with contextlib.suppress(Exception):
             await websocket.send_json({"type": "error", "message": "Internal server error"})
     finally:
-        if pubsub:
-            await pubsub.unsubscribe(job_channel(job_id))
-            await pubsub.close()
-        if redis_client:
+        with contextlib.suppress(aioredis.RedisError):
+            await pubsub.aclose()
             await redis_client.aclose()
         if websocket.client_state == WebSocketState.CONNECTED:
             await websocket.close()
 
 
 def _build_gpu_stats_payload() -> dict:
-    """Build the GPU stats payload using pynvml (primary) or torch (fallback)."""
-    manager = ModelManager.get_instance()
-    device_id = settings.GPU_DEVICE_ID
-
-    # Try pynvml first — works without torch in the API container
-    gpu_info = _get_pynvml_info(device_id)
-
-    if not gpu_info:
-        try:
-            import torch
-
-            if torch.cuda.is_available():
-                gpu_info = {
-                    "available": True,
-                    "device_id": device_id,
-                    "device_name": torch.cuda.get_device_name(device_id),
-                    "vram_total_gb": round(
-                        torch.cuda.get_device_properties(device_id).total_memory / 1e9, 1
-                    ),
-                    "vram_used_gb": round(torch.cuda.memory_allocated(device_id) / 1e9, 2),
-                    "vram_reserved_gb": round(torch.cuda.memory_reserved(device_id) / 1e9, 2),
-                    "nvidia_smi": _get_nvidia_smi_stats(device_id),
-                }
-            else:
-                gpu_info = {"available": False}
-        except ImportError:
-            gpu_info = {"available": False}
-
     return {
         "type": "gpu_stats",
-        "gpu": gpu_info,
-        "current_model": manager.current_model_id,
+        "gpu": gpu_stats(settings.default_gpu),
+        "current_model": current_model(read_states()),
     }
 
 
@@ -235,19 +174,3 @@ async def gpu_stats_ws(websocket: WebSocket) -> None:
         if websocket.client_state == WebSocketState.CONNECTED:
             await websocket.close()
         logger.debug("GPU stats WebSocket closed")
-
-
-def publish_progress_sync(job_id: str, event: dict) -> None:
-    """Publish a progress event from a Celery task using the synchronous Redis client.
-
-    asyncio.run() inside Celery tasks is unreliable (event-loop conflicts), so we
-    use the plain synchronous redis client here instead of redis.asyncio.
-    """
-    import redis as sync_redis
-
-    try:
-        client = sync_redis.from_url(_REDIS_URL, decode_responses=True)
-        client.publish(job_channel(job_id), json.dumps(event))
-        client.close()
-    except Exception:
-        logger.exception("Failed to publish progress for job %s", job_id)

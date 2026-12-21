@@ -39,6 +39,9 @@ class ReferenceAudioError(RuntimeError):
     """Raised when reference audio cannot be prepared (corrupt, silent, too short)."""
 
 
+# Containers an upload may use; every cloning model accepts all of them.
+AUDIO_SUFFIXES = {".wav", ".mp3", ".flac", ".m4a", ".ogg", ".opus", ".aac", ".mp4", ".webm"}
+
 # Threshold (linear RMS) below which a stereo channel is considered "dead".
 # Anything weaker than this is well below ambient noise on a quiet recording.
 _DEAD_CHANNEL_RMS = 1e-4
@@ -110,7 +113,7 @@ def _to_mono(audio: np.ndarray) -> np.ndarray:
     return audio.mean(axis=-1)
 
 
-def _resample(audio: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
+def resample(audio: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
     """Resample ``audio`` to ``target_sr``. Prefers torchaudio (fast, available
     in worker containers); falls back to librosa when torch is absent (e.g., the
     API container). Both produce comparable quality at speech rates."""
@@ -230,7 +233,7 @@ def prepare_reference(
     # conversions); clip before downstream processing so RMS/peak math is sane.
     audio = np.clip(audio, -1.0, 1.0)
 
-    audio = _resample(audio, orig_sr, target_sr)
+    audio = resample(audio, orig_sr, target_sr)
 
     if trim_silence:
         audio = _trim_silence(audio)
@@ -334,3 +337,14 @@ def prepare_reference_to_file(
 
     sf.write(str(cache_path), audio, sr, subtype="PCM_16")
     return cache_path
+
+
+def check_length(path: str, max_seconds: float = 30.0) -> None:
+    """Refuse a recording a model cannot take whole."""
+    import soundfile as sf
+
+    seconds = sf.info(path).duration
+    if seconds > max_seconds:
+        raise ReferenceAudioError(
+            f"the recording is {seconds:.0f} s long; this model takes at most {max_seconds:.0f} s"
+        )

@@ -1,325 +1,221 @@
-<!-- Job History Page -->
 <script lang="ts">
-  import { untrack } from 'svelte';
-  import { listJobs, getAudioUrl, cancelJob, type JobStatus } from '$api/tts';
-  import { models } from '$stores/models';
-  import AudioPlayer from '$components/AudioPlayer.svelte';
-  import { addToast } from '$lib/stores/toasts';
+  import { onMount } from 'svelte';
+  import { announce, focusMain } from '#lib/announce.svelte.js';
+  import { errorText } from '#lib/api/client.js';
+  import {
+    cancelJob,
+    deleteJobs,
+    getAudioUrl,
+    isFinished,
+    listJobs,
+    type JobStatus,
+    type TTSJob,
+  } from '#lib/api/tts.js';
+  import { sortByMatch } from '#lib/jobs.js';
+  import { Selection } from '#lib/selection.svelte.js';
+  import { modelStore } from '#lib/stores/models.svelte.js';
+  import { toast } from '#lib/stores/toast.svelte.js';
+  import BulkBar from '#lib/components/BulkBar.svelte';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+  import JobCard from '#lib/components/jobs/JobCard.svelte';
+  import JobDrawer from '#lib/components/jobs/JobDrawer.svelte';
+  import ModelSelect from '#lib/components/ModelSelect.svelte';
+  import EmptyState from '#lib/components/ui/EmptyState.svelte';
+  import ErrorState from '#lib/components/ui/ErrorState.svelte';
+  import Icon from '#lib/components/ui/Icon.svelte';
+  import PageHeader from '#lib/components/ui/PageHeader.svelte';
+  import PageShell from '#lib/components/ui/PageShell.svelte';
+  import Skeleton from '#lib/components/ui/Skeleton.svelte';
 
-  interface Job {
-    id: string;
-    model_id: string;
-    text: string;
-    status: string;
-    duration_seconds: number | null;
-    processing_time_ms: number | null;
-    created_at: string;
-    completed_at: string | null;
-    output_path: string | null;
-    speaker_similarity?: number | null;
-  }
-
-  type SortKey = 'created_at' | 'similarity';
-  type SortDir = 'asc' | 'desc';
-
-  let jobs = $state<Job[]>([]);
+  let jobs = $state<TTSJob[]>([]);
   let total = $state(0);
-  let page = $state(1);
-  const PAGE_SIZE = 20;
-  let loading = $state(false);
-  let statusFilter = $state('all');
-  let modelFilter = $state('all');
-  let searchQuery = $state('');
-  let searchTimeout: ReturnType<typeof setTimeout>;
-  let expandedJobId = $state<string | null>(null);
-  // Client-side sort applied to the current page of results.
-  let sortKey = $state<SortKey>('created_at');
-  let sortDir = $state<SortDir>('desc');
+  let pageNumber = 1;
+  let loading = $state(true);
+  let problem = $state('');
+  let model = $state('');
+  let status = $state<JobStatus | ''>('');
+  let search = $state('');
+  let order = $state<'date' | 'match'>('date');
+  let openId = $state('');
+  let confirming = $state(false);
+  let request = 0;
+  const selection = new Selection();
+  const open = $derived(jobs.find((j) => j.id === openId));
+  // Sorts what is loaded; the server pages by date.
+  const shown = $derived(order === 'match' ? sortByMatch(jobs) : jobs);
 
-  const STATUS_OPTIONS = [
-    { value: 'all', label: 'All' },
-    { value: 'complete', label: 'Complete' },
-    { value: 'running', label: 'Running' },
-    { value: 'pending', label: 'Pending' },
-    { value: 'failed', label: 'Failed' },
-    { value: 'cancelled', label: 'Cancelled' },
-  ];
-
-  const STATUS_COLORS: Record<string, string> = {
-    complete: 'bg-green-900/50 text-green-300 border-green-700',
-    running: 'bg-blue-900/50 text-blue-300 border-blue-700',
-    pending: 'bg-yellow-900/50 text-yellow-300 border-yellow-700',
-    failed: 'bg-red-900/50 text-red-300 border-red-700',
-    cancelled: 'bg-gray-700/50 text-gray-400 border-gray-600',
-  };
-
-  async function load() {
+  async function load(next = 1) {
+    const mine = ++request;
     loading = true;
+    problem = '';
     try {
-      const params: NonNullable<Parameters<typeof listJobs>[0]> = {
-        page,
-        page_size: PAGE_SIZE,
-      };
-      if (statusFilter !== 'all') params.status = statusFilter as JobStatus;
-      if (modelFilter !== 'all') params.model_id = modelFilter;
-      if (searchQuery) params.search = searchQuery;
-
-      const res = await listJobs(params);
-      jobs = res.jobs as Job[];
+      const res = await listJobs({
+        page: next,
+        page_size: 24,
+        model_id: model || undefined,
+        status: status || undefined,
+        search: search.trim() || undefined,
+      });
+      if (mine !== request) return;
+      const known = new Set(next === 1 ? [] : jobs.map((j) => j.id));
+      jobs = [...(next === 1 ? [] : jobs), ...res.jobs.filter((j) => !known.has(j.id))];
       total = res.total;
+      pageNumber = next;
+      announce(`${jobs.length} of ${total} shown`);
+      selection.keep(jobs.map((j) => j.id));
     } catch (err) {
-      console.error('Failed to load job history:', err);
-      addToast('error', 'Failed to load job history');
+      if (mine === request) problem = errorText(err);
     } finally {
-      loading = false;
+      if (mine === request) loading = false;
     }
   }
 
-  function onSearchInput() {
-    clearTimeout(searchTimeout);
-    // searchQuery isn't in $effect deps (debounced), so call load() directly
-    searchTimeout = setTimeout(() => { page = 1; load(); }, 300);
+  let debounce: ReturnType<typeof setTimeout>;
+  function searchSoon() {
+    clearTimeout(debounce);
+    debounce = setTimeout(() => load(), 300);
   }
 
-  // $effect runs after initial render AND whenever page/statusFilter/modelFilter change.
-  // This replaces onMount for initial load and removes the need to call load() explicitly
-  // from filter/pagination handlers.
-  $effect(() => {
-    // Explicitly track only these — untrack prevents searchQuery inside load() from
-    // becoming a dep (it has its own 300ms debounce via onSearchInput).
-    const _p = page;
-    const _s = statusFilter;
-    const _m = modelFilter;
-    untrack(() => load());
+  onMount(() => {
+    void load();
+    return () => clearTimeout(debounce);
   });
 
-  const totalPages = $derived(Math.ceil(total / PAGE_SIZE));
-
-  function formatDate(dateStr: string): string {
-    return new Date(dateStr).toLocaleString();
-  }
-
-  function formatDuration(s: number | null): string {
-    if (!s) return '—';
-    return `${s.toFixed(1)}s`;
-  }
-
-  function formatGenTime(ms: number | null): string {
-    if (!ms) return '—';
-    return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
-  }
-
-  function truncateText(text: string, max = 80): string {
-    return text.length > max ? text.slice(0, max) + '…' : text;
-  }
-
-  function similarityClass(score: number | null | undefined): string {
-    if (score == null) return 'text-gray-500';
-    if (score >= 0.5) return 'text-green-400';
-    if (score >= 0.3) return 'text-amber-400';
-    return 'text-red-400';
-  }
-
-  function toggleSort(key: SortKey): void {
-    if (sortKey === key) {
-      sortDir = sortDir === 'asc' ? 'desc' : 'asc';
-    } else {
-      sortKey = key;
-      sortDir = key === 'similarity' ? 'desc' : 'desc';
+  async function cancel(id: string) {
+    try {
+      await cancelJob(id);
+      openId = '';
+      await load();
+    } catch (err) {
+      toast.error(errorText(err));
     }
   }
 
-  // Client-side sort for the visible page. Server already returns
-  // newest-first; this re-sorts only the current page when the user picks a
-  // different column.
-  const sortedJobs = $derived.by(() => {
-    const arr = [...jobs];
-    arr.sort((a, b) => {
-      let cmp = 0;
-      if (sortKey === 'similarity') {
-        const av = a.speaker_similarity ?? -Infinity;
-        const bv = b.speaker_similarity ?? -Infinity;
-        cmp = av - bv;
-      } else {
-        cmp = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
-      }
-      return sortDir === 'asc' ? cmp : -cmp;
-    });
-    return arr;
-  });
+  function download() {
+    for (const job of jobs) {
+      if (!selection.has(job.id) || job.status !== 'complete') continue;
+      const link = document.createElement('a');
+      link.href = getAudioUrl(job.id);
+      link.download = '';
+      link.click();
+    }
+  }
+
+  async function remove() {
+    confirming = false;
+    const ids = jobs.filter((j) => selection.has(j.id) && isFinished(j.status)).map((j) => j.id);
+    if (!ids.length) return void toast.info('Only finished generations can be deleted.');
+    try {
+      await deleteJobs(ids);
+      toast.success(`${ids.length} deleted`);
+      selection.clear();
+      await load();
+      focusMain();
+    } catch (err) {
+      toast.error(errorText(err));
+    }
+  }
 </script>
 
-<svelte:head><title>Job History — OpenSpeakers</title></svelte:head>
+<PageShell title="History">
+  <PageHeader title="History" description="Everything you have generated." />
 
-<div class="max-w-6xl mx-auto p-6">
-  <h1 class="text-2xl font-bold text-white mb-6">Job History</h1>
-
-  <!-- Filters -->
-  <div class="flex flex-wrap gap-3 mb-6">
-    <!-- Search input -->
+  <div class="mb-4 flex flex-wrap gap-2">
     <input
-      type="text"
-      placeholder="Search text..."
-      bind:value={searchQuery}
-      oninput={onSearchInput}
-      class="bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white text-sm placeholder-gray-500 focus:border-primary-500 focus:outline-none min-w-48"
+      class="input max-w-xs"
+      type="search"
+      aria-label="Search text"
+      placeholder="Search text"
+      bind:value={search}
+      oninput={searchSoon}
     />
-
-    <!-- Status filter chips -->
-    <div class="flex flex-wrap gap-1">
-      {#each STATUS_OPTIONS as opt}
-        <button
-          class="px-3 py-1.5 rounded-full text-xs font-medium transition-colors border"
-          class:bg-primary-600={statusFilter === opt.value}
-          class:border-primary-500={statusFilter === opt.value}
-          class:text-white={statusFilter === opt.value}
-          class:bg-gray-800={statusFilter !== opt.value}
-          class:border-gray-600={statusFilter !== opt.value}
-          class:text-gray-400={statusFilter !== opt.value}
-          onclick={() => { statusFilter = opt.value; page = 1; }}
-        >{opt.label}</button>
-      {/each}
+    <div class="w-full max-w-xs">
+      <ModelSelect
+        models={modelStore.list}
+        bind:value={
+          () => model,
+          (v) => {
+            model = v;
+            void load();
+          }
+        }
+        anyLabel="All models"
+      />
     </div>
-
-    <!-- Model filter -->
-    <select
-      bind:value={modelFilter}
-      onchange={() => { page = 1; }}
-      class="bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white text-sm focus:border-primary-500 focus:outline-none"
-    >
-      <option value="all">All models</option>
-      {#each models as m}
-        <option value={m.id}>{m.name}</option>
-      {/each}
+    <select class="select max-w-40" aria-label="Status" bind:value={status} onchange={() => load()}>
+      <option value="">Any status</option>
+      <option value="complete">Done</option>
+      <option value="running">Running</option>
+      <option value="pending">Queued</option>
+      <option value="failed">Failed</option>
+      <option value="cancelled">Cancelled</option>
     </select>
-
-    <span class="text-gray-500 text-sm self-center">{total} jobs</span>
+    <select class="select max-w-48" aria-label="Sort" bind:value={order}>
+      <option value="date">Newest first</option>
+      <option value="match">Best voice match first</option>
+    </select>
+    <button type="button" class="btn btn-ghost btn-icon" aria-label="Refresh" onclick={() => load()}>
+      <Icon name="refresh-cw" />
+    </button>
   </div>
 
-  <!-- Sort toggle row -->
-  {#if !loading && jobs.length > 0}
-    <div class="flex items-center gap-3 mb-2 text-xs text-gray-400">
-      <span>Sort:</span>
-      <button
-        type="button"
-        class="px-2 py-1 rounded transition-colors {sortKey === 'created_at' ? 'bg-gray-700 text-white' : 'hover:bg-gray-800'}"
-        onclick={() => toggleSort('created_at')}
-      >
-        Date {sortKey === 'created_at' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
-      </button>
-      <button
-        type="button"
-        class="px-2 py-1 rounded transition-colors {sortKey === 'similarity' ? 'bg-gray-700 text-white' : 'hover:bg-gray-800'}"
-        onclick={() => toggleSort('similarity')}
-      >
-        Match {sortKey === 'similarity' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
-      </button>
-    </div>
-  {/if}
-
-  <!-- Job list -->
-  {#if loading}
-    <div class="flex justify-center py-12 text-gray-400">Loading…</div>
-  {:else if jobs.length === 0}
-    <div class="text-center py-12 text-gray-400">No jobs found</div>
+  {#if problem}
+    <ErrorState message={problem} onretry={() => load()} />
+  {:else if loading && !jobs.length}
+    <Skeleton count={6} />
+  {:else if !jobs.length}
+    <EmptyState icon="history" title="Nothing here yet">
+      {#snippet action()}
+        <a href="/tts" class="btn btn-primary">Generate speech</a>
+      {/snippet}
+    </EmptyState>
   {:else}
-    <div class="space-y-2">
-      {#each sortedJobs as job (job.id)}
-        <div class="bg-gray-800 rounded-xl border border-gray-700 overflow-hidden">
-          <!-- Job row -->
-          <div class="flex items-center gap-3 px-4 py-3">
-            <!-- Model badge -->
-            <span class="text-xs bg-gray-700 text-gray-300 px-2 py-0.5 rounded font-mono shrink-0">
-              {job.model_id}
-            </span>
-
-            <!-- Text (clickable to expand) -->
-            <button
-              type="button"
-              class="flex-1 min-w-0 text-left text-sm text-gray-300 truncate hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 rounded"
-              onclick={() => expandedJobId = expandedJobId === job.id ? null : job.id}
-              title={job.text}
-              aria-expanded={expandedJobId === job.id}
-            >{truncateText(job.text)}</button>
-
-            <!-- Status badge -->
-            <span class="text-xs px-2 py-0.5 rounded border shrink-0 {STATUS_COLORS[job.status] ?? 'bg-gray-700/50 text-gray-400 border-gray-600'}">
-              {job.status}
-            </span>
-
-            <!-- Duration -->
-            <span class="text-xs text-gray-500 shrink-0 w-12 text-right">{formatDuration(job.duration_seconds)}</span>
-
-            <!-- Gen time -->
-            <span class="text-xs text-gray-500 shrink-0 w-16 text-right">{formatGenTime(job.processing_time_ms)}</span>
-
-            <!-- Speaker similarity -->
-            <span
-              class="text-xs shrink-0 w-12 text-right tabular-nums {similarityClass(job.speaker_similarity)}"
-              title={job.speaker_similarity != null
-                ? `Voice match: ${job.speaker_similarity.toFixed(2)}`
-                : 'No similarity score (no voice profile or scoring not yet run)'}
-            >
-              {job.speaker_similarity != null ? job.speaker_similarity.toFixed(2) : '—'}
-            </span>
-
-            <!-- Date -->
-            <span class="text-xs text-gray-500 shrink-0 hidden md:block">{formatDate(job.created_at)}</span>
-
-            <!-- Actions -->
-            <div class="flex gap-1 shrink-0">
-              {#if job.status === 'complete' && job.id}
-                <button
-                  class="text-xs text-primary-400 hover:text-primary-300 px-2 py-1 rounded hover:bg-gray-700 transition-colors"
-                  onclick={() => expandedJobId = expandedJobId === job.id ? null : job.id}
-                  aria-label="Play audio"
-                >▶</button>
-                <a
-                  href={getAudioUrl(job.id)}
-                  download
-                  class="text-xs text-gray-400 hover:text-white px-2 py-1 rounded hover:bg-gray-700 transition-colors"
-                  aria-label="Download"
-                >↓</a>
-              {/if}
-              {#if job.status === 'pending' || job.status === 'running'}
-                <button
-                  class="text-xs text-red-400 hover:text-red-300 px-2 py-1 rounded hover:bg-gray-700 transition-colors"
-                  onclick={async () => {
-                    try { await cancelJob(job.id); addToast('info', 'Job cancelled'); load(); }
-                    catch { addToast('error', 'Failed to cancel'); }
-                  }}
-                  aria-label="Cancel job"
-                >✕</button>
-              {/if}
-            </div>
-          </div>
-
-          <!-- Expanded audio player -->
-          {#if expandedJobId === job.id && job.status === 'complete'}
-            <div class="px-4 pb-4 border-t border-gray-700 pt-3">
-              <p class="text-xs text-gray-500 mb-2 select-all break-all">{job.text}</p>
-              <AudioPlayer src={getAudioUrl(job.id)} />
-            </div>
-          {/if}
-        </div>
+    <div class="card-grid">
+      {#each shown as job (job.id)}
+        <JobCard
+          {job}
+          modelName={modelStore.get(job.model_id)?.name ?? job.model_id}
+          selected={selection.has(job.id)}
+          onselect={() => selection.toggle(job.id)}
+          onopen={() => (openId = job.id)}
+        />
       {/each}
     </div>
-
-    <!-- Pagination -->
-    {#if totalPages > 1}
-      <div class="flex items-center justify-center gap-4 mt-6">
-        <button
-          disabled={page <= 1}
-          onclick={() => { page--; }}
-          class="px-4 py-2 rounded-lg bg-gray-700 text-white disabled:opacity-40 disabled:cursor-not-allowed hover:bg-gray-600 transition-colors text-sm"
-        >← Previous</button>
-        <span class="text-gray-400 text-sm">Page {page} of {totalPages}</span>
-        <button
-          disabled={page >= totalPages}
-          onclick={() => { page++; }}
-          class="px-4 py-2 rounded-lg bg-gray-700 text-white disabled:opacity-40 disabled:cursor-not-allowed hover:bg-gray-600 transition-colors text-sm"
-        >Next →</button>
+    {#if jobs.length < total}
+      <div class="mt-4 text-center">
+        <button type="button" class="btn" disabled={loading} onclick={() => load(pageNumber + 1)}>
+          Load more ({jobs.length} of {total})
+        </button>
       </div>
     {/if}
   {/if}
-</div>
+
+  <BulkBar {selection} all={jobs.map((j) => j.id)}>
+    {#snippet actions()}
+      <button type="button" class="btn-sm" onclick={download}>
+        <Icon name="download" size={14} /> Download
+      </button>
+      <button type="button" class="btn-sm btn-danger" onclick={() => (confirming = true)}>
+        <Icon name="trash-2" size={14} /> Delete
+      </button>
+    {/snippet}
+  </BulkBar>
+</PageShell>
+
+{#if open}
+  <JobDrawer
+    job={open}
+    modelName={modelStore.get(open.model_id)?.name ?? open.model_id}
+    oncancel={() => cancel(open.id)}
+    onclose={() => (openId = '')}
+  />
+{/if}
+
+{#if confirming}
+  <ConfirmDialog
+    title="Delete the selected generations?"
+    message="Finished jobs and their audio are removed. This cannot be undone."
+    onconfirm={remove}
+    oncancel={() => (confirming = false)}
+  />
+{/if}

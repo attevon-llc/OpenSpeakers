@@ -1,0 +1,5 @@
+# worker-orpheus. vllm 0.19.x is the last line built for torch 2.10.
+-r requirements-worker.txt
+orpheus-speech==0.1.0
+vllm==0.19.1
+snac
