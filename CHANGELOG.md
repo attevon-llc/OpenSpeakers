@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Automated cloning evaluation (`scripts/cloning_eval/run.sh`, with the stack up): clones Kokoro
+  preset voices with every cloning model and scores them on the CPU with ECAPA and pyannote
+  WeSpeaker against a threshold taken from the other-speaker scores, with word error rates from the
+  app's transcription. The report is `.claude/work/clone-eval/report.md`; `--score-only` rescores.
+
+### Fixed
+
+- Speaker-similarity scoring failed on torchaudio 2.10 (TorchCodec not installed), so cloned-voice
+  jobs got no score.
+- `scripts/test_all_models.py --cloning` sent a field the API ignores, so it generated with the
+  default voice instead of the clone.
+
 ## [0.2.0] — 2026-04-29
 
 ### Overview

@@ -52,7 +52,7 @@ The stated concern is fake audio of real people. If this app serves other users,
 
 Summarised from papers, competitor tables, blogs and GitHub issues in `docs/MARKET_RESEARCH.md` section 9.8, with evidence quality marked there. Short version: strong for long multi-speaker audio (the authors' report and a competitor's table both put the 7B level with or ahead of Gemini 2.5 and ElevenLabs); on short-clip cloning Chatterbox and F5-TTS are rated at least as well; known problems are random background music, English and Chinese only, no overlapping speech. No Reddit or leaderboard data was found.
 
-Our own measurement, ECAPA-TDNN cosine similarity against a clean 5.3 s human reference with a 12 s generation, end to end through Celery (v0.2.0 baseline, noise about ±0.05; above 0.5 is the usual same-speaker threshold): F5-TTS 0.80, Chatterbox 0.75, CosyVoice 2 0.70, **VibeVoice 1.5B 0.70**, Qwen3-TTS 0.62, Fish S2 0.51, Dia 0.43. One reference clip and one text; no 7B or new-model scores yet. Re-run with `scripts/test_all_models.py --cloning`.
+Our own measurement, ECAPA-TDNN cosine similarity against a clean 5.3 s human reference with a 12 s generation, end to end through Celery (v0.2.0 baseline, noise about ±0.05; above 0.5 is the usual same-speaker threshold): F5-TTS 0.80, Chatterbox 0.75, CosyVoice 2 0.70, **VibeVoice 1.5B 0.70**, Qwen3-TTS 0.62, Fish S2 0.51, Dia 0.43. One reference clip and one text; no 7B or new-model scores yet. Re-run with `scripts/cloning_eval/run.sh`, which clones four Kokoro voices per model and takes its pass threshold from the other-speaker scores (synthetic references, so not comparable with the numbers above).
 
 ### 2.4 What is on disk
 
