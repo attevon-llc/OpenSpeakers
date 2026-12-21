@@ -5,13 +5,14 @@ from __future__ import annotations
 import io
 import uuid
 import zipfile
-from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, StreamingResponse
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core.celery import celery_app
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.registry import ModelSpec, get_registry
@@ -26,8 +27,9 @@ from app.schemas.tts import (
     JobListResponse,
     JobResponse,
 )
-from app.services.jobs import delete_finished_jobs
-from app.services.speech import SpeechError, new_job, resolve_voice, submit
+from app.services.events import publish_progress
+from app.services.jobs import delete_finished_jobs, move_job
+from app.services.speech import new_job, resolve_voice, submit
 
 router = APIRouter(prefix="/tts", tags=["tts"])
 
@@ -54,10 +56,7 @@ def create_tts_job(request: GenerateRequest, db: Session = Depends(get_db)) -> G
         "extra": request.extra,
         "keep_alive": request.keep_alive,
     }
-    try:
-        voice_id, profile = resolve_voice(db, spec, request.voice_id)
-    except SpeechError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+    voice_id, profile = resolve_voice(db, spec, request.voice_id)
     job = new_job(spec, request.text, voice_id, profile, parameters)
     submit(db, [job])
     return GenerateResponse(job_id=job.id, status=JobStatus.PENDING)
@@ -72,7 +71,7 @@ def get_job(job_id: uuid.UUID, db: Session = Depends(get_db)) -> JobResponse:
     return JobResponse.model_validate(job)
 
 
-@router.get("/jobs/{job_id}/audio")
+@router.get("/jobs/{job_id}/audio", response_class=FileResponse)
 def get_job_audio(job_id: uuid.UUID, db: Session = Depends(get_db)):
     """Download the generated audio file for a completed job."""
     job = db.query(TTSJob).filter(TTSJob.id == job_id).first()
@@ -129,20 +128,18 @@ def list_jobs(
 @router.delete("/jobs/{job_id}", status_code=204)
 def cancel_job(job_id: uuid.UUID, db: Session = Depends(get_db)) -> None:
     """Cancel a pending or running TTS job."""
-    job = db.query(TTSJob).filter(TTSJob.id == job_id).first()
+    job = db.get(TTSJob, job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
-    if job.status not in (JobStatus.PENDING, JobStatus.RUNNING):
+    task_id = job.celery_task_id
+    if not move_job(db, job_id, JobStatus.CANCELLED):
         raise HTTPException(
             status_code=409, detail=f"Cannot cancel job with status: {job.status.value}"
         )
-    if job.celery_task_id:
-        from app.core.celery import celery_app
-
-        celery_app.control.revoke(job.celery_task_id, terminate=True, signal="SIGTERM")
-    job.status = JobStatus.CANCELLED
-    job.completed_at = datetime.now(UTC)
-    db.commit()
+    # A queued task is dropped; a running one finishes and its audio is discarded.
+    if task_id:
+        celery_app.control.revoke(task_id)
+    publish_progress(str(job_id), {"type": "error", "message": "Job cancelled"})
 
 
 @router.post("/jobs/delete", status_code=204)
@@ -157,10 +154,7 @@ def batch_generate(
 ) -> BatchGenerateResponse:
     """Submit multiple TTS lines as a batch."""
     spec = _spec_or_404(request.model_id)
-    try:
-        voice_id, profile = resolve_voice(db, spec, request.voice_id)
-    except SpeechError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+    voice_id, profile = resolve_voice(db, spec, request.voice_id)
     parameters = {
         "speed": request.speed,
         "language": request.language,
@@ -190,8 +184,6 @@ def get_batch(
     paginated ``jobs`` list. Default page size of 100 matches the batch submission
     cap, so a single call is sufficient for ordinary use.
     """
-    from sqlalchemy import func
-
     # Aggregate counts in the DB — avoids loading every row just to count statuses.
     rows = (
         db.query(TTSJob.status, func.count(TTSJob.id))
@@ -225,7 +217,7 @@ def get_batch(
     )
 
 
-@router.get("/batches/{batch_id}/zip")
+@router.get("/batches/{batch_id}/zip", response_class=StreamingResponse)
 def get_batch_zip(batch_id: uuid.UUID, db: Session = Depends(get_db)) -> StreamingResponse:
     """Download a ZIP archive of all completed audio files in a batch."""
     jobs = (

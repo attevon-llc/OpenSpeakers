@@ -16,18 +16,24 @@ import secrets
 import time
 import uuid
 from pathlib import Path
+from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response, Security
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
+from app.api.endpoints.system import gpu_stats
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.registry import ModelSpec, get_registry, resolve_model
+from app.core.registry import ModelSpec, get_registry, gpu_for, model_info, resolve_model
 from app.db.models import JobStatus, TTSJob, VoiceProfile
+from app.gpu.state import read_states
+from app.schemas.models import FeedModel, FeedPool, StatusFeed
 from app.services.audio import FORMATS, convert
+from app.services.jobs import move_job
 from app.services.speech import is_builtin_voice, new_job, submit
 from app.services.voices import find_profile
 
@@ -36,12 +42,14 @@ logger = logging.getLogger(__name__)
 _POLL_SECONDS = 0.25
 
 
-def require_token(authorization: str = Header("")) -> None:
+_bearer = HTTPBearer(auto_error=False, description="Required only when API_TOKEN is set")
+
+
+def require_token(credentials: HTTPAuthorizationCredentials | None = Security(_bearer)) -> None:
     if not settings.API_TOKEN:
         return
-    scheme, _, token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not secrets.compare_digest(
-        token.encode(), settings.API_TOKEN.encode()
+    if not credentials or not secrets.compare_digest(
+        credentials.credentials.encode(), settings.API_TOKEN.encode()
     ):
         raise HTTPException(401, detail="Invalid API token", headers={"WWW-Authenticate": "Bearer"})
 
@@ -55,22 +63,33 @@ def _parse_keep_alive(value: str | int | None) -> int | None:
         return value
     text = value.strip().lower()
     unit = {"s": 1, "m": 60, "h": 3600, "d": 86400}.get(text[-1:])
-    try:
-        return int(text[:-1]) * unit if unit else int(text)
-    except ValueError:
-        return None
+    return int(text[:-1]) * unit if unit else int(text)
+
+
+class VoiceRef(BaseModel):
+    id: str
 
 
 class OpenAISpeechRequest(BaseModel):
-    model: str = "tts-1"
+    model: str = Field("tts-1", description="A model id or alias from /v1/models")
     input: str = Field(..., min_length=1, max_length=4096)
-    voice: str = "alloy"
-    response_format: str = "mp3"
-    speed: float = Field(1.0, ge=0.25, le=4.0)
+    voice: str | VoiceRef = Field(
+        "alloy",
+        description="OpenAI voice name, built-in voice, or a saved voice's id or name "
+        "(/v1/audio/voices)",
+    )
+    response_format: Literal["mp3", "wav", "opus", "aac", "flac", "pcm"] = "mp3"
+    speed: float = Field(1.0, ge=0.25, le=4.0, description="Limited to 0.5-2.0 by the models")
+    stream_format: Literal["audio"] | None = Field(None, description="SSE is not supported")
     keep_alive: str | int | None = Field(
         None,
         description='Ollama-style: -1 keep loaded, 0 unload after, "5m"; null = idle timeout.',
     )
+
+    @field_validator("keep_alive")
+    @classmethod
+    def _keep_alive_is_a_duration(cls, value: str | int | None) -> int | None:
+        return _parse_keep_alive(value)
 
 
 def _openai_voice_names() -> list[str]:
@@ -101,9 +120,8 @@ def _create_job(db: Session, req: OpenAISpeechRequest) -> uuid.UUID:
     spec = resolve_model(req.model)
     if spec is None:
         raise HTTPException(404, detail=f"Unknown model {req.model!r}; see /v1/models")
-    if req.response_format not in FORMATS:
-        raise HTTPException(400, detail=f"response_format must be one of {', '.join(FORMATS)}")
-    spec, voice_id, profile = _voice_for(db, spec, req.model, req.voice)
+    voice = req.voice.id if isinstance(req.voice, VoiceRef) else req.voice
+    spec, voice_id, profile = _voice_for(db, spec, req.model, voice)
     if spec.requires_voice and profile is None:
         raise HTTPException(400, detail=f"Model {spec.id} needs a cloned voice")
     parameters = {
@@ -111,7 +129,7 @@ def _create_job(db: Session, req: OpenAISpeechRequest) -> uuid.UUID:
         "language": "en",
         "output_format": "wav",  # converted on the way out
         "extra": {},
-        "keep_alive": _parse_keep_alive(req.keep_alive),
+        "keep_alive": req.keep_alive,
     }
     job = new_job(spec, req.input, voice_id, profile, parameters)
     submit(db, [job])
@@ -120,16 +138,11 @@ def _create_job(db: Session, req: OpenAISpeechRequest) -> uuid.UUID:
 
 def _poll(db: Session, job_id: uuid.UUID) -> tuple[JobStatus, str | None, str | None]:
     job = db.get(TTSJob, job_id, populate_existing=True)
+    if job is None:
+        raise HTTPException(500, detail="The job was deleted")
     state = (job.status, job.output_path, job.error_message)
     db.rollback()  # hand the connection back between polls
     return state
-
-
-def _cancel(db: Session, job_id: uuid.UUID) -> None:
-    db.query(TTSJob).filter(
-        TTSJob.id == job_id, TTSJob.status.in_([JobStatus.PENDING, JobStatus.RUNNING])
-    ).update({TTSJob.status: JobStatus.CANCELLED})
-    db.commit()
 
 
 async def _wait_for_audio(db: Session, job_id: uuid.UUID) -> Path:
@@ -143,7 +156,7 @@ async def _wait_for_audio(db: Session, job_id: uuid.UUID) -> Path:
             raise HTTPException(500, detail="Speech generation failed")
         if time.monotonic() >= deadline:
             # A job nobody waits for must not occupy the GPU later.
-            await run_in_threadpool(_cancel, db, job_id)
+            await run_in_threadpool(move_job, db, job_id, JobStatus.CANCELLED)
             raise HTTPException(504, detail="Generation timed out")
         await asyncio.sleep(_POLL_SECONDS)
     if not output_path or not Path(output_path).is_file():
@@ -151,7 +164,19 @@ async def _wait_for_audio(db: Session, job_id: uuid.UUID) -> Path:
     return Path(output_path)
 
 
-@router.post("/audio/speech")
+@router.post(
+    "/audio/speech",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "The audio, in response_format (default mp3)",
+            "content": {
+                media_type: {"schema": {"type": "string", "format": "binary"}}
+                for media_type, _args in FORMATS.values()
+            },
+        }
+    },
+)
 async def openai_speech(req: OpenAISpeechRequest, db: Session = Depends(get_db)) -> Response:
     """OpenAI-compatible TTS. Responds when the audio is ready."""
     job_id = await run_in_threadpool(_create_job, db, req)
@@ -167,19 +192,77 @@ async def openai_speech(req: OpenAISpeechRequest, db: Session = Depends(get_db))
     )
 
 
-def _model_ids() -> list[str]:
-    return [name for spec in get_registry().values() for name in (spec.id, *spec.aliases)]
+def _models() -> list[dict]:
+    """Every id and alias, with llama-swap's "is it cold" status of the model behind it."""
+    states = read_states()
+    models = []
+    for spec in get_registry().values():
+        warm = states.get(spec.id, {}).get("state") in ("loading", "loaded")
+        for name in (spec.id, *spec.aliases):
+            models.append(
+                {
+                    "id": name,
+                    "object": "model",
+                    "owned_by": "openspeakers",
+                    "status": {"value": "loaded" if warm else "unloaded"},
+                }
+            )
+    return models
 
 
 @router.get("/models")
 def openai_list_models() -> dict:
-    models = [{"id": i, "object": "model", "owned_by": "openspeakers"} for i in _model_ids()]
-    return {"object": "list", "data": models}
+    return {"object": "list", "data": _models()}
+
+
+@router.get("/models/{model_id}")
+def openai_get_model(model_id: str) -> dict:
+    for model in _models():
+        if model["id"] == model_id:
+            return model
+    raise HTTPException(404, detail=f"Unknown model {model_id!r}; see /v1/models")
 
 
 @router.get("/audio/models")
 def openai_audio_models() -> dict:
-    return {"models": [{"id": i} for i in _model_ids()]}
+    return {"models": [{"id": model["id"]} for model in _models()]}
+
+
+_FEED_STATES = {"idle": "stopped", "loaded": "ready"}
+
+
+def _pool(gpu: int) -> FeedPool:
+    nvml = gpu_stats(gpu).get("nvidia_smi", {})
+    return FeedPool(
+        name=f"gpu{gpu}",
+        gpu=gpu,
+        limit_mb=nvml.get("memory_total_mb"),
+        used_mb=nvml.get("memory_used_mb"),
+    )
+
+
+@router.get("/status", response_model=StatusFeed)
+def status_feed() -> StatusFeed:
+    """Load state and GPU placement of every model, for a gateway or dashboard to poll."""
+    states = read_states()
+    models = []
+    for spec in get_registry().values():
+        state = states.get(spec.id, {})
+        name = state.get("state", "idle")
+        models.append(
+            FeedModel(
+                id=spec.id,
+                name=model_info(spec)["name"],
+                state=_FEED_STATES.get(name, name),
+                gpu=state.get("gpu", gpu_for(spec)),
+                vram_mb=round(spec.vram_gb * 1024),
+                expected_load_s=spec.load_seconds,
+                since=state.get("since"),
+                busy=state.get("busy", False),
+            )
+        )
+    pools = [_pool(gpu) for gpu in sorted({model.gpu for model in models})]
+    return StatusFeed(updated_at=int(time.time()), pools=pools, models=models)
 
 
 @router.get("/audio/voices")

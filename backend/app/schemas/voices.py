@@ -30,17 +30,6 @@ def _normalise_reference_text(value: str | None) -> str | None:
     return cleaned
 
 
-class VoiceProfileCreate(BaseModel):
-    name: str = Field(..., min_length=1, max_length=128)
-    model_id: str = Field(..., description="Which model this voice is for")
-    reference_text: str | None = Field(default=None, max_length=MAX_REFERENCE_TEXT_LEN)
-
-    @field_validator("reference_text", mode="before")
-    @classmethod
-    def _validate_reference_text(cls, v: str | None) -> str | None:
-        return _normalise_reference_text(v)
-
-
 class VoiceProfileResponse(BaseModel):
     id: uuid.UUID
     name: str

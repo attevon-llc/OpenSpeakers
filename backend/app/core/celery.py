@@ -44,6 +44,7 @@ celery_app.conf.update(
         # Speaker-similarity scoring runs on worker-kokoro (the always-on
         # container that ships with speechbrain installed).
         "eval.compute_similarity": {"queue": "tts.kokoro"},
+        "eval.reference_similarity": {"queue": "tts.kokoro"},
         # Reference-audio auto-transcription runs on the dedicated worker-asr
         # container (CPU by default; flip to GPU via WHISPER_DEVICE).
         "asr.transcribe_reference": {"queue": "tts.asr"},

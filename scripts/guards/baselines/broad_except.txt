@@ -5,6 +5,6 @@ backend/app/models/fish_speech.py	1	adopted: existed when the guard landed; fix 
 backend/app/models/kokoro.py	1	adopted: existed when the guard landed; fix and run --tighten
 backend/app/models/vibevoice.py	1	adopted: existed when the guard landed; fix and run --tighten
 backend/app/tasks/eval_tasks.py	2	adopted: existed when the guard landed; fix and run --tighten
-backend/app/tasks/tts_tasks.py	2	adopted: existed when the guard landed; fix and run --tighten
+backend/app/tasks/tts_tasks.py	1	adopted: existed when the guard landed; fix and run --tighten
 scripts/eval_speaker_similarity.py	1	adopted: existed when the guard landed; fix and run --tighten
 scripts/test_all_models.py	7	adopted: existed when the guard landed; fix and run --tighten

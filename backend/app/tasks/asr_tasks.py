@@ -73,11 +73,18 @@ def transcribe_reference(voice_profile_id: str) -> dict:
 
         try:
             result = transcribe(profile.reference_audio_path)
+            db.refresh(profile)  # the user may have typed a transcript meanwhile
         except Exception:
             # Re-raise after marking the row failed so Celery's retry kicks
             # in (autoretry_for=Exception, max_retries=2).
-            profile.reference_text_status = "failed"
+            db.refresh(profile)
+            if profile.reference_text_status != "manual":
+                profile.reference_text_status = "failed"
             raise
+
+        if profile.reference_text_status == "manual":
+            profile.reference_segments = result.segments
+            return {"voice_profile_id": voice_profile_id, "status": "manual"}
 
         profile.reference_text = result.text
         profile.reference_language = result.language

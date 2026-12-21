@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
 import tempfile
 import uuid
@@ -25,7 +26,12 @@ from app.schemas.voices import (
     VoiceProfileUpdate,
     _normalise_reference_text,
 )
+from app.tasks.eval_tasks import reference_similarity
 from app.tasks.tts_tasks import clone_voice
+
+logger = logging.getLogger(__name__)
+
+_SCORE_TIMEOUT_SECONDS = 60
 
 
 def _attach_similarity_stats(
@@ -95,11 +101,13 @@ def list_voices(
 
 
 @router.post("", response_model=VoiceProfileResponse, status_code=201)
-async def create_voice_profile(
-    name: str = Form(...),
-    model_id: str = Form(...),
-    reference_audio: UploadFile = File(...),
-    reference_text: str = Form(""),
+def create_voice_profile(
+    name: str = Form(..., min_length=1, max_length=128, description="Usable as `voice` later"),
+    model_id: str = Form(..., description="A model with supports_cloning (GET /api/models)"),
+    reference_audio: UploadFile = File(..., description="Clip of the voice, up to 50 MB"),
+    reference_text: str = Form(
+        "", max_length=MAX_REFERENCE_TEXT_LEN, description="Transcript; auto-detected if empty"
+    ),
     db: Session = Depends(get_db),
 ) -> VoiceProfileResponse:
     """Upload reference audio and create a voice profile.
@@ -108,19 +116,11 @@ async def create_voice_profile(
     reference transcript is auto-detected by faster-whisper unless the caller
     supplied ``reference_text`` (a power-user override that skips ASR).
     """
-    if model_id not in get_registry():
+    spec = get_registry().get(model_id)
+    if spec is None:
         raise HTTPException(status_code=404, detail=f"Model {model_id!r} not found")
-    # Normalise / validate the optional manual transcript first so we fail
-    # fast before touching disk. The schema-level cap is enforced via
-    # ``_normalise_reference_text`` semantics.
-    if reference_text and len(reference_text) > MAX_REFERENCE_TEXT_LEN:
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                f"reference_text too long ({len(reference_text)} chars; "
-                f"max {MAX_REFERENCE_TEXT_LEN})"
-            ),
-        )
+    if not spec.supports_cloning:
+        raise HTTPException(status_code=400, detail=f"Model {model_id!r} cannot clone voices")
     try:
         normalised_reference_text = _normalise_reference_text(reference_text)
     except ValueError as exc:
@@ -139,6 +139,9 @@ async def create_voice_profile(
         "audio/x-m4a",
         "audio/aac",
         "video/mp4",  # browsers sometimes report M4A as video/mp4
+        "audio/webm",  # browser recordings
+        "video/webm",
+        "application/octet-stream",  # clients that do not name a type
     }
     content_type = (reference_audio.content_type or "").split(";")[0].strip()
     if content_type and content_type not in ALLOWED_TYPES:
@@ -327,46 +330,44 @@ def retranscribe_voice_profile(
 
 
 @router.post("/{voice_id}/test", response_model=SimilarityTestResponse)
-async def test_voice_similarity(
+def test_voice_similarity(
     voice_id: uuid.UUID,
     audio: UploadFile = File(...),
     db: Session = Depends(get_db),
 ) -> SimilarityTestResponse:
-    """Compute speaker similarity between the profile's reference and an upload.
+    """Speaker similarity between the profile's reference and an uploaded clip.
 
-    Convenience endpoint for debugging without going through the full TTS
-    flow. Delegates to ``app.eval.similarity.reference_similarity`` which is
-    expected to live in the ``worker-kokoro`` container (Phase 5). If
-    speechbrain isn't yet deployed the endpoint will surface a 503.
+    Scored by the Kokoro worker, which has the speaker model; 503 if it does not answer.
     """
-    profile = db.query(VoiceProfile).filter(VoiceProfile.id == voice_id).first()
+    profile = db.get(VoiceProfile, voice_id)
     if not profile:
         raise HTTPException(status_code=404, detail="Voice profile not found")
 
-    # Persist the uploaded clip to a temp file so the eval routine can open
-    # it via path (consistent with how it reads the cached reference).
+    # The worker reads the clip from the shared audio volume.
     suffix = Path(audio.filename or "test.wav").suffix.lower() or ".wav"
-    with tempfile.NamedTemporaryFile(prefix="voice_test_", suffix=suffix, delete=False) as tf:
-        shutil.copyfileobj(audio.file, tf)
-        tmp_path = Path(tf.name)
+    folder = Path(settings.AUDIO_OUTPUT_DIR).resolve() / "voices"
+    folder.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        dir=folder, prefix="test_", suffix=suffix, delete=False
+    ) as handle:
+        shutil.copyfileobj(audio.file, handle)
+        sample = Path(handle.name)
 
     try:
-        try:
-            from app.eval.similarity import reference_similarity
-        except ImportError as exc:
-            raise HTTPException(
-                status_code=503,
-                detail="Speaker-similarity backend not available",
-            ) from exc
-
-        similarity = float(reference_similarity(profile.reference_audio_path, str(tmp_path)))
+        result = reference_similarity.apply_async(
+            args=[profile.reference_audio_path, str(sample)], queue=queue_for("kokoro")
+        )
+        similarity = result.get(timeout=_SCORE_TIMEOUT_SECONDS)
+    except Exception as exc:  # timeout, broker or the worker's own error
+        logger.warning("Similarity test of voice %s failed: %s", voice_id, exc)
+        raise HTTPException(status_code=503, detail="Speaker scoring is not available") from exc
     finally:
-        tmp_path.unlink(missing_ok=True)
+        sample.unlink(missing_ok=True)
 
     return SimilarityTestResponse(similarity=similarity)
 
 
-@router.get("/{voice_id}/audio")
+@router.get("/{voice_id}/audio", response_class=FileResponse)
 def get_voice_audio(voice_id: uuid.UUID, db: Session = Depends(get_db)) -> FileResponse:
     """Return the reference audio file for a voice profile."""
     profile = db.query(VoiceProfile).filter(VoiceProfile.id == voice_id).first()

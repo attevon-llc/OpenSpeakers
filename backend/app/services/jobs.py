@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -11,6 +12,20 @@ from app.core.config import settings
 from app.db.models import JobStatus, TTSJob
 
 _FINISHED = (JobStatus.COMPLETE, JobStatus.FAILED, JobStatus.CANCELLED)
+
+
+def move_job(db: Session, job_id: uuid.UUID, to: JobStatus, **values) -> bool:
+    """Set an unfinished job's status; False when it already ended (a cancel wins)."""
+    unfinished = TTSJob.status.in_((JobStatus.PENDING, JobStatus.RUNNING))
+    if to in _FINISHED:
+        values["completed_at"] = datetime.now(UTC)
+    moved = (
+        db.query(TTSJob)
+        .filter(TTSJob.id == job_id, unfinished)
+        .update({"status": to, **values}, synchronize_session=False)
+    )
+    db.commit()
+    return bool(moved)
 
 
 def delete_finished_jobs(db: Session, job_ids: list[uuid.UUID]) -> None:
