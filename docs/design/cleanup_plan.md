@@ -395,3 +395,14 @@ Owner request 2026-12-21. Starts after the backend review merges; comes before s
 - UI: Models page gets a card picker and the settings above, showing free memory and refusing a model
   that cannot fit.
 - Checks: unit tests for resolution and fit; a live move of one model between two allowed cards.
+
+## 11. Requests from the client app (relayed 2026-12-21)
+
+Built together with section 10, after the current models pass.
+
+- `POST /v1/audio/transcriptions` (OpenAI shape: file, model, language, `json` / `verbose_json` with
+  timestamps), served by the ASR worker.
+- `/v1/audio/speech`: complete files with a correct duration, bounded chunking of long text, and an
+  `X-Audio-Seconds` response header.
+- `/v1/models` and `configs/models.yaml`: `kind` (speech or transcription), capabilities, GPU,
+  `best_for`; the status feed includes both kinds and reports errors.
