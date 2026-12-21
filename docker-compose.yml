@@ -1,23 +1,91 @@
-# OpenSpeakers Base Configuration
-# This file contains common configuration for all environments
+# OpenSpeakers base stack. Alone it is a production-like build from this checkout.
 #
-# Usage:
-#   Development/GPU:  docker compose up -d
-#     (COMPOSE_FILE in .env auto-loads override + gpu overlays)
-#   Offline:  docker compose -f docker-compose.yml -f docker-compose.offline.yml -f docker-compose.gpu.yml up -d
+#   Development:  docker-compose.yml:docker-compose.override.yml:docker-compose.gpu.yml  (COMPOSE_FILE in .env)
+#   Offline:      docker-compose.yml:docker-compose.offline.yml:docker-compose.gpu.yml
+#   Docker Hub:   docker-compose.yml:docker-compose.prod.yml:docker-compose.gpu.yml
+#   Open WebUI:   append :docker-compose.openwebui.yml to any of them
+#
+# Weights come from MODEL_STORE_DIR, mounted read-only; scripts/download-models.sh fills it.
+
+x-env: &env
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: ${POSTGRES_DB:-openspeakers}
+  POSTGRES_USER: ${POSTGRES_USER:-openspeakers}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-openspeakers}
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  CELERY_BROKER_URL: redis://redis:6379/0
+  CELERY_RESULT_BACKEND: redis://redis:6379/1
+  AUDIO_OUTPUT_DIR: /app/audio_output
+  GPU_DEVICE_ID: ${GPU_DEVICE_ID:-0}
+  GPU_MEMORY_LIMIT_GB: ${GPU_MEMORY_LIMIT_GB:-}
+  MODEL_IDLE_TIMEOUT: ${MODEL_IDLE_TIMEOUT:-300}
+  API_TOKEN: ${API_TOKEN:-}
+  CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:5173,http://localhost:5200,http://localhost:3000,http://frontend:5173}
+  # Optional remote speech-to-text service for reference transcripts; empty = the local worker-asr.
+  ASR_BASE_URL: ${ASR_BASE_URL:-}
+  ASR_API_KEY: ${ASR_API_KEY:-}
+  ASR_MODEL: ${ASR_MODEL:-}
+  WHISPER_MODEL: ${WHISPER_MODEL:-large-v3-turbo}
+  HF_HOME: /models/open_speakers/huggingface
+  HF_HUB_OFFLINE: "1"
+  TORCH_HOME: /models/open_speakers/torch
+  VIBEVOICE_MODEL_PATH: /models/vibevoice/VibeVoice-Realtime-0.5B
+  VIBEVOICE_1P5B_MODEL_PATH: /models/vibevoice/VibeVoice-1.5B
+  FISH_SPEECH_MODEL_PATH: /models/fish-speech/s2-pro
+  TORCHINDUCTOR_CACHE_DIR: /tmp/torchinductor_cache
+
+x-service: &service
+  restart: always
+  env_file:
+    - path: .env
+      required: false
+  security_opt:
+    - no-new-privileges:true
+
+x-volumes: &volumes
+  - ${MODEL_STORE_DIR:-./model_store}:/models:ro
+  - ${AUDIO_OUTPUT_DIR:-./audio_output}:/app/audio_output
+  - ./configs:/app/configs:ro
+
+x-build: &build
+  context: ./backend
+  additional_contexts:
+    configs: ./configs
+
+# Workers built on the shared GPU base: compose builds gpu-base first.
+x-gpu-build: &gpu-build
+  context: ./backend
+  additional_contexts:
+    configs: ./configs
+    open_speakers-gpu-base: service:gpu-base
+
+x-worker: &worker
+  <<: *service
+  environment: *env
+  volumes: *volumes
+  depends_on:
+    backend:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+x-healthcheck: &healthcheck
+  interval: 30s
+  timeout: 10s
+  retries: 3
+  start_period: 120s
 
 services:
   postgres:
+    <<: *service
     container_name: open_speakers-postgres
-    image: postgres:17.5-alpine
-    restart: always
-    env_file: .env
+    image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     environment:
-      - POSTGRES_DB=${POSTGRES_DB:-openspeakers}
-      - POSTGRES_USER=${POSTGRES_USER:-openspeakers}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-openspeakers}
-    security_opt:
-      - no-new-privileges:true
+      POSTGRES_DB: ${POSTGRES_DB:-openspeakers}
+      POSTGRES_USER: ${POSTGRES_USER:-openspeakers}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-openspeakers}
     volumes:
       - postgres_data:/var/lib/postgresql/data/
     ports:
@@ -29,11 +97,9 @@ services:
       retries: 5
 
   redis:
+    <<: *service
     container_name: open_speakers-redis
-    image: redis:8.2.2-alpine3.22
-    restart: always
-    security_opt:
-      - no-new-privileges:true
+    image: redis:8.2.13-alpine@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
@@ -45,21 +111,14 @@ services:
       retries: 10
 
   backend:
+    <<: *service
     container_name: open_speakers-backend
-    restart: always
-    env_file: .env
-    security_opt:
-      - no-new-privileges:true
-    volumes:
-      - ${AUDIO_OUTPUT_DIR:-./audio_output}:/app/audio_output
+    image: open_speakers-backend:latest
+    build: *build
+    environment: *env
+    volumes: *volumes
     ports:
-      - "${BACKEND_PORT:-8080}:8080"
-    environment:
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - AUDIO_OUTPUT_DIR=/app/audio_output
+      - "${API_BIND_ADDRESS:-0.0.0.0}:${BACKEND_PORT:-8080}:8080"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
       interval: 10s
@@ -72,324 +131,171 @@ services:
       redis:
         condition: service_healthy
 
-  worker:
-    container_name: open_speakers-worker
-    restart: always
-    env_file: .env
-    security_opt:
-      - no-new-privileges:true
-    # concurrency=1: only ONE generation at a time to prevent GPU memory contention
-    # max-tasks-per-child=1000: keep worker alive across many requests
-    command: >
-      celery -A app.core.celery worker
-      --loglevel=info
-      -Q tts
-      --pool=threads
-      --concurrency=1
-      --max-tasks-per-child=1000
-      --hostname tts-worker@%h
-      -E
-    volumes:
-      - ${MODEL_CACHE_DIR:-./model_cache}/huggingface:/home/appuser/.cache/huggingface
-      - ${MODEL_CACHE_DIR:-./model_cache}/torch:/home/appuser/.cache/torch
-      - ${AUDIO_OUTPUT_DIR:-./audio_output}:/app/audio_output
-    environment:
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - AUDIO_OUTPUT_DIR=/app/audio_output
-      - HF_HOME=/home/appuser/.cache/huggingface
-      - HOME=/home/appuser
-    healthcheck:
-      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d tts-worker@$$HOSTNAME"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
-    depends_on:
-      backend:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-
-  worker-kokoro:
-    container_name: open_speakers-worker-kokoro
-    restart: always
-    env_file: .env
-    security_opt:
-      - no-new-privileges:true
-    # Dedicated Kokoro worker — always-on standby model gets its own queue
-    # so it is never blocked by longer-running VibeVoice jobs on the main queue.
-    command: >
-      celery -A app.core.celery worker
-      --loglevel=info
-      -Q tts.kokoro
-      --pool=threads
-      --concurrency=1
-      --max-tasks-per-child=1000
-      --hostname kokoro-worker@%h
-      -E
-    volumes:
-      - ${MODEL_CACHE_DIR:-./model_cache}/huggingface:/home/appuser/.cache/huggingface
-      - ${MODEL_CACHE_DIR:-./model_cache}/torch:/home/appuser/.cache/torch
-      - ${AUDIO_OUTPUT_DIR:-./audio_output}:/app/audio_output
-    environment:
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - AUDIO_OUTPUT_DIR=/app/audio_output
-      - HF_HOME=/home/appuser/.cache/huggingface
-      - HOME=/home/appuser
-    healthcheck:
-      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d kokoro-worker@$$HOSTNAME"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
-    depends_on:
-      backend:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-
-  worker-fish:
-    container_name: open_speakers-worker-fish
-    restart: always
-    env_file: .env
-    security_opt:
-      - no-new-privileges:true
-    command: >
-      celery -A app.core.celery worker
-      --loglevel=info
-      -Q tts.fish-speech
-      --pool=threads
-      --concurrency=1
-      --hostname fish-worker@%h
-      -E
-    volumes:
-      - ${MODEL_CACHE_DIR:-./model_cache}/huggingface:/root/.cache/huggingface
-      - ${AUDIO_OUTPUT_DIR:-./audio_output}:/app/audio_output
-    environment:
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - AUDIO_OUTPUT_DIR=/app/audio_output
-    healthcheck:
-      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d fish-worker@$$HOSTNAME"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 120s
-    depends_on:
-      backend:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-
-  worker-qwen3:
-    container_name: open_speakers-worker-qwen3
-    restart: always
-    env_file: .env
-    security_opt:
-      - no-new-privileges:true
-    command: >
-      celery -A app.core.celery worker
-      --loglevel=info
-      -Q tts.qwen3
-      --pool=threads
-      --concurrency=1
-      --hostname qwen3-worker@%h
-      -E
-    volumes:
-      - ${MODEL_CACHE_DIR:-./model_cache}/huggingface:/root/.cache/huggingface
-      - ${AUDIO_OUTPUT_DIR:-./audio_output}:/app/audio_output
-    environment:
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - AUDIO_OUTPUT_DIR=/app/audio_output
-    healthcheck:
-      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d qwen3-worker@$$HOSTNAME"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 120s
-    depends_on:
-      backend:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-
-  worker-f5:
-    container_name: open_speakers-worker-f5
-    restart: always
-    env_file: .env
-    security_opt:
-      - no-new-privileges:true
-    command: >
-      celery -A app.core.celery worker
-      --loglevel=info
-      -Q tts.f5-tts
-      --pool=threads
-      --concurrency=1
-      --hostname f5-worker@%h
-      -E
-    volumes:
-      - ${MODEL_CACHE_DIR:-./model_cache}/huggingface:/root/.cache/huggingface
-      - ${AUDIO_OUTPUT_DIR:-./audio_output}:/app/audio_output
-      - /mnt/nas/models:/models
-    environment:
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - AUDIO_OUTPUT_DIR=/app/audio_output
-    healthcheck:
-      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d f5-worker@$$HOSTNAME"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 120s
-    depends_on:
-      backend:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-
-  worker-orpheus:
-    container_name: open_speakers-worker-orpheus
-    restart: always
-    env_file: .env
-    security_opt:
-      - no-new-privileges:true
-    shm_size: '2gb'
-    command: >
-      celery -A app.core.celery worker
-      --loglevel=info
-      -Q tts.orpheus
-      --pool=threads
-      --concurrency=1
-      --hostname orpheus-worker@%h
-      -E
-    volumes:
-      - ${MODEL_CACHE_DIR:-./model_cache}/huggingface:/root/.cache/huggingface
-      - ${AUDIO_OUTPUT_DIR:-./audio_output}:/app/audio_output
-      - /mnt/nas/models:/models
-    environment:
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - AUDIO_OUTPUT_DIR=/app/audio_output
-    healthcheck:
-      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d orpheus-worker@$$HOSTNAME"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 120s
-    depends_on:
-      backend:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-
-  worker-dia:
-    container_name: open_speakers-worker-dia
-    restart: always
-    env_file: .env
-    security_opt:
-      - no-new-privileges:true
-    command: >
-      celery -A app.core.celery worker
-      --loglevel=info
-      -Q tts.dia
-      --pool=threads
-      --concurrency=1
-      --hostname dia-worker@%h
-      -E
-    volumes:
-      - ${MODEL_CACHE_DIR:-./model_cache}/huggingface:/root/.cache/huggingface
-      - ${AUDIO_OUTPUT_DIR:-./audio_output}:/app/audio_output
-      - /mnt/nas/models:/models
-    environment:
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - AUDIO_OUTPUT_DIR=/app/audio_output
-    healthcheck:
-      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d dia-worker@$$HOSTNAME"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 120s
-    depends_on:
-      backend:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-
-  worker-asr:
-    container_name: open_speakers-worker-asr
-    restart: unless-stopped
-    env_file: .env
-    security_opt:
-      - no-new-privileges:true
-    # CPU-only by default — faster-whisper `base` model in ~80 MB int8 mode.
-    # No GPU reservation here; flip via the docker-compose.gpu.yml fragment
-    # if you want the model on GPU 0.
+  # Build-only: the image the GPU workers start FROM. Never runs a container.
+  gpu-base:
+    image: open_speakers-gpu-base:latest
     build:
       context: ./backend
-      dockerfile: Dockerfile.worker-asr
-    image: open_speakers-worker-asr:latest
+      dockerfile: Dockerfile.base-gpu
+    deploy:
+      replicas: 0
+
+  worker:
+    <<: *worker
+    container_name: open_speakers-worker
+    image: open_speakers-worker:latest
+    build:
+      <<: *gpu-build
+      dockerfile: Dockerfile.worker
     command: >
-      celery -A app.core.celery worker
-      --loglevel=info
-      -Q tts.asr
-      --pool=threads
-      --concurrency=1
-      --max-tasks-per-child=1000
-      --hostname asr-worker@%h
-      -E
-    volumes:
-      - ./backend:/app
-      - ./configs:/app/configs:ro
-      - ${MODEL_CACHE_DIR:-./model_cache}/huggingface:/home/appuser/.cache/huggingface
-      - ${AUDIO_OUTPUT_DIR:-./audio_output}:/app/audio_output
+      celery -A app.core.celery worker --loglevel=info -Q tts
+      --pool=threads --concurrency=1 --max-tasks-per-child=1000
+      --hostname tts-worker@%h -E
     environment:
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - AUDIO_OUTPUT_DIR=/app/audio_output
-      - HF_HOME=/home/appuser/.cache/huggingface
-      - HOME=/home/appuser
-      - PYTHONPATH=/app
-      # Whisper defaults — override in .env to switch to GPU mode.
-      - WHISPER_MODEL=${WHISPER_MODEL:-small}
-      - WHISPER_DEVICE=${WHISPER_DEVICE:-cpu}
-      - WHISPER_COMPUTE_TYPE=${WHISPER_COMPUTE_TYPE:-int8}
+      <<: *env
+      PYTHONPATH: /app:/opt/vibevoice
+    volumes:
+      - ${MODEL_STORE_DIR:-./model_store}:/models:ro
+      - ${AUDIO_OUTPUT_DIR:-./audio_output}:/app/audio_output
+      - ./configs:/app/configs:ro
+      # VibeVoice code (not on PyPI); scripts/download-models.sh clones it here.
+      - ${VIBEVOICE_REPO_PATH:-./vibevoice-repo}:/opt/vibevoice:ro
     healthcheck:
+      <<: *healthcheck
+      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d tts-worker@$$HOSTNAME"]
+
+  worker-kokoro:
+    <<: *worker
+    container_name: open_speakers-worker-kokoro
+    image: open_speakers-worker:latest
+    pull_policy: never  # the image that `worker` builds
+    command: >
+      celery -A app.core.celery worker --loglevel=info -Q tts.kokoro
+      --pool=threads --concurrency=1 --max-tasks-per-child=1000
+      --hostname kokoro-worker@%h -E
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d kokoro-worker@$$HOSTNAME"]
+
+  worker-fish:
+    <<: *worker
+    container_name: open_speakers-worker-fish
+    image: open_speakers-worker-fish:latest
+    build:
+      <<: *gpu-build
+      dockerfile: Dockerfile.worker-fish
+    command: >
+      celery -A app.core.celery worker --loglevel=info -Q tts.fish-speech
+      --pool=threads --concurrency=1 --max-tasks-per-child=1000
+      --hostname fish-worker@%h -E
+    environment:
+      <<: *env
+      PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d fish-worker@$$HOSTNAME"]
+
+  worker-qwen3:
+    <<: *worker
+    container_name: open_speakers-worker-qwen3
+    image: open_speakers-worker-qwen3:latest
+    build:
+      <<: *gpu-build
+      dockerfile: Dockerfile.worker-qwen3
+    command: >
+      celery -A app.core.celery worker --loglevel=info -Q tts.qwen3
+      --pool=threads --concurrency=1 --max-tasks-per-child=1000
+      --hostname qwen3-worker@%h -E
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d qwen3-worker@$$HOSTNAME"]
+
+  worker-f5:
+    <<: *worker
+    container_name: open_speakers-worker-f5
+    image: open_speakers-worker-f5:latest
+    build:
+      <<: *gpu-build
+      dockerfile: Dockerfile.worker-f5
+    command: >
+      celery -A app.core.celery worker --loglevel=info -Q tts.f5-tts
+      --pool=threads --concurrency=1 --max-tasks-per-child=1000
+      --hostname f5-worker@%h -E
+    environment:
+      <<: *env
+      PYTHONPATH: /app:/opt/cosyvoice:/opt/cosyvoice/third_party/Matcha-TTS
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d f5-worker@$$HOSTNAME"]
+
+  worker-orpheus:
+    <<: *worker
+    container_name: open_speakers-worker-orpheus
+    image: open_speakers-worker-orpheus:latest
+    build:
+      <<: *gpu-build
+      dockerfile: Dockerfile.worker-orpheus
+    shm_size: 2gb
+    command: >
+      celery -A app.core.celery worker --loglevel=info -Q tts.orpheus
+      --pool=threads --concurrency=1 --max-tasks-per-child=1000
+      --hostname orpheus-worker@%h -E
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d orpheus-worker@$$HOSTNAME"]
+
+  worker-dia:
+    <<: *worker
+    container_name: open_speakers-worker-dia
+    image: open_speakers-worker-dia:latest
+    build:
+      <<: *gpu-build
+      dockerfile: Dockerfile.worker-dia
+    command: >
+      celery -A app.core.celery worker --loglevel=info -Q tts.dia
+      --pool=threads --concurrency=1 --max-tasks-per-child=1000
+      --hostname dia-worker@%h -E
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d dia-worker@$$HOSTNAME"]
+
+  # CPU-only by default; see docker-compose.gpu.yml to move Whisper onto the GPU.
+  worker-asr:
+    <<: *worker
+    restart: unless-stopped
+    container_name: open_speakers-worker-asr
+    image: open_speakers-worker-asr:latest
+    build:
+      <<: *build
+      dockerfile: Dockerfile.worker-asr
+    command: >
+      celery -A app.core.celery worker --loglevel=info -Q tts.asr
+      --pool=threads --concurrency=1 --max-tasks-per-child=1000
+      --hostname asr-worker@%h -E
+    environment:
+      <<: *env
+      WHISPER_DEVICE: ${WHISPER_DEVICE:-cpu}
+      WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
+    healthcheck:
+      <<: *healthcheck
       test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d asr-worker@$$HOSTNAME"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
 
   frontend:
+    <<: *service
+    env_file: []
     container_name: open_speakers-frontend
-    restart: always
-    security_opt:
-      - no-new-privileges:true
+    image: open_speakers-frontend:latest
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+    ports:
+      - "${FRONTEND_PORT:-5200}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     depends_on:
       backend:
         condition: service_healthy

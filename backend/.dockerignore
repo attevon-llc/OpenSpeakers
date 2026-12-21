@@ -1,0 +1,12 @@
+**/__pycache__
+**/*.py[cod]
+.env*
+.venv
+venv
+.pytest_cache
+.ruff_cache
+.mypy_cache
+audio_output
+model_cache
+model_store
+Dockerfile*

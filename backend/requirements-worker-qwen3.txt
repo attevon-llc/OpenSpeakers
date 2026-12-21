@@ -1,0 +1,6 @@
+# worker-qwen3.
+-r requirements-worker.txt
+qwen-tts==0.1.1
+vector-quantize-pytorch
+librosa
+numpy

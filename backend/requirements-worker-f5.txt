@@ -1,0 +1,31 @@
+# worker-f5: F5-TTS, Chatterbox, CosyVoice 2 (cloned from a pinned commit), Parler.
+-r requirements-worker.txt
+f5-tts
+chatterbox-tts==0.1.6
+parler-tts==0.2.3
+transformers==4.46.3
+accelerate
+librosa
+numpy
+scipy
+HyperPyYAML
+modelscope
+onnxruntime
+openai-whisper
+inflect
+conformer==0.3.2
+diffusers==0.29.0
+omegaconf
+hydra-core
+pyworld
+lightning
+gdown
+wget
+pyarrow
+x-transformers
+matplotlib
+rich
+einops
+wetext
+regex
+tiktoken

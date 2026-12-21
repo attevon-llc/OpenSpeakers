@@ -1,31 +1,17 @@
-# Qwen3 TTS worker — separate container because qwen-tts needs transformers 5.x
-# (the main worker pins transformers 4.51.3 for VibeVoice compatibility)
-#
-# Build base first:
-#   docker build -t open_speakers-gpu-base:latest \
-#     -f Dockerfile.base-gpu .
-
+# Qwen3 TTS (qwen-tts pins its own transformers).
+# Dependencies are locked: scripts/lock-worker-requirements.sh.
 FROM open_speakers-gpu-base:latest
 
+USER root
 WORKDIR /app
 
-# Qwen3 TTS — installs its own transformers version; accelerate already in base
-RUN pip install --no-cache-dir \
-    "qwen-tts" \
-    "vector_quantize_pytorch"
+RUN apt-get update && apt-get install -y --no-install-recommends sox \
+    && rm -rf /var/lib/apt/lists/*
 
-# OpenSpeakers backend deps (celery, DB, API framework)
-RUN pip install --no-cache-dir \
-    "celery>=5.4.0" \
-    "redis>=5.0.0" \
-    "sqlalchemy>=2.0.30" \
-    "alembic>=1.13.0" \
-    "psycopg2-binary>=2.9.9" \
-    "pydantic>=2.6.0" \
-    "pydantic-settings>=2.3.0" \
-    "python-dotenv>=1.0.0"
+COPY requirements-worker-qwen3.lock /tmp/requirements.lock
+RUN pip install --no-cache-dir --no-deps -r /tmp/requirements.lock
 
-# Application code
-COPY . .
+COPY --chown=appuser:appuser . .
+RUN --mount=type=bind,from=configs,target=/tmp/configs cp -R /tmp/configs /app/configs
 
-RUN mkdir -p /app/audio_output
+USER 1000

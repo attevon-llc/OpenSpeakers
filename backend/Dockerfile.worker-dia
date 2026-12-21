@@ -1,39 +1,17 @@
-# Dia 1.6B worker — dialogue TTS with [S1]/[S2] speaker tags
-# Listens on the `tts.dia` Celery queue.
-#
-# Build base first:
-#   docker build -t open_speakers-gpu-base:latest \
-#     -f Dockerfile.base-gpu .
-
+# Dia 1.6B dialogue model.
+# Dependencies are locked: scripts/lock-worker-requirements.sh.
 FROM open_speakers-gpu-base:latest
 
+USER root
 WORKDIR /app
 
-# Dia TTS from GitHub — installs its own torch from PyPI; reinstall cu128 after
-RUN pip install --no-cache-dir \
-    git+https://github.com/nari-labs/dia.git
+COPY requirements-worker-dia.lock /tmp/requirements.lock
+RUN pip install --no-cache-dir --no-deps -r /tmp/requirements.lock
 
-# Dia may have overwritten torch/CUDA libs; reinstate cu128 versions.
-# --no-deps is intentionally omitted so nvidia-cuda-cupti and other CUDA libs are also
-# reinstalled — skipping them causes "undefined symbol: cuptiActivityEnableDriverApi".
-RUN pip install --no-cache-dir \
-    "torch==2.10.0" "torchaudio==2.10.0" \
-    --index-url https://download.pytorch.org/whl/cu128 \
-    --force-reinstall
+ARG DIA_COMMIT=876125e461a03b157ec905b0fe8b57a0f8b9e7a0
+RUN pip install --no-cache-dir --no-deps "git+https://github.com/nari-labs/dia.git@$DIA_COMMIT"
 
-# OpenSpeakers backend deps
-RUN pip install --no-cache-dir \
-    "celery>=5.4.0" \
-    "redis>=5.0.0" \
-    "sqlalchemy>=2.0.30" \
-    "alembic>=1.13.0" \
-    "psycopg2-binary>=2.9.9" \
-    "pydantic>=2.6.0" \
-    "pydantic-settings>=2.3.0" \
-    "python-dotenv>=1.0.0" \
-    "fastapi>=0.115.0"
+COPY --chown=appuser:appuser . .
+RUN --mount=type=bind,from=configs,target=/tmp/configs cp -R /tmp/configs /app/configs
 
-# Application code
-COPY . .
-
-RUN mkdir -p /app/audio_output
+USER 1000

@@ -1,0 +1,31 @@
+# worker-fish: runtime imports of fish-speech, which is installed --no-deps from a pinned commit.
+-r requirements-worker.txt
+transformers<=4.57.3
+accelerate
+librosa
+numpy
+scipy
+natsort
+loralib
+lightning
+pytorch-lightning
+tiktoken
+descript-audio-codec
+descript-audiotools
+hydra-core
+einops
+silero-vad
+loguru
+antlr4-python3-runtime
+julius
+randomname
+argbind
+pyrootutils
+rich
+ormsgpack
+wandb
+tqdm
+click
+einx[torch]==0.2.2
+pydantic
+safetensors
