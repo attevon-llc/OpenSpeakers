@@ -129,7 +129,9 @@ download() {
         cosyvoice-2) cached FunAudioLLM/CosyVoice2-0.5B ;;
         parler-tts) cached parler-tts/parler-tts-mini-v1 ;;
         orpheus-3b)
-            cached canopylabs/orpheus-3b-0.1-ft
+            # The repo also holds about 40 GB of training state that inference never reads.
+            cached canopylabs/orpheus-3b-0.1-ft --exclude optimizer.bin --exclude pytorch_model_fsdp.bin \
+                --exclude 'rng_state_*' --exclude scheduler.pt --exclude training_args.bin
             cached hubertsiuzdak/snac_24khz
             ;;
         dia-1b)

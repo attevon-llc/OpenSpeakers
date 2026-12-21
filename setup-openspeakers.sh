@@ -235,10 +235,7 @@ fi
 
 print_header "Validating configuration"
 
-compose_error=$(docker compose config -q 2>&1)
-exit_code=$?
-
-if [[ $exit_code -eq 0 ]]; then
+if compose_error=$(docker compose config -q 2>&1); then
     print_success "Docker Compose configuration valid"
 else
     print_error "Docker Compose configuration validation failed"

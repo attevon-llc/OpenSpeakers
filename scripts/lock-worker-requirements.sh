@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # Regenerate backend/requirements-worker-*.lock from the matching .txt files (resolve only, installs
-# nothing). The images install the locks with --no-deps, so a lock is the whole environment.
+# nothing). The images install the locks with --no-deps, so a lock is the whole environment. torch comes
+# from the base image and is never in a lock.
 #
-# ML packages resolve as of ML_CUTOFF, the last date the app was known to work. The app layer is newer;
-# its packages are exempted below. torch comes from the base image and is never in a lock.
+# Every lock takes the newest releases up to CUTOFF, held back only by the constraints below. Orpheus is
+# the exception: its in-process vLLM is old, so its whole environment stays as of that vLLM.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../backend"
 
-ML_CUTOFF=2026-04-29
-APP_CUTOFF=2026-12-20
+CUTOFF=2026-12-20
+# vllm 0.19.1 is the last release for torch 2.10 (0.20.0 requires torch 2.11 and CUDA 13:
+# https://github.com/vllm-project/vllm/releases/tag/v0.20.0).
+VLLM_ERA=2026-04-29
+# The app layer (requirements-worker.txt) is current in the Orpheus lock too.
 APP_PACKAGES=(alembic annotated-types billiard celery greenlet kombu
     mako nvidia-ml-py psycopg psycopg-binary pydantic pydantic-core pydantic-settings python-dotenv
     redis sqlalchemy typing-extensions typing-inspection vine
@@ -22,7 +26,7 @@ printf 'gradio\ngradio-client\n' > "$tmp/excludes"
 
 exempt=()
 for package in "${APP_PACKAGES[@]}"; do
-    exempt+=(--exclude-newer-package "$package=$APP_CUTOFF")
+    exempt+=(--exclude-newer-package "$package=$CUTOFF")
 done
 
 for input in requirements-worker-*.txt; do
@@ -31,18 +35,30 @@ for input in requirements-worker-*.txt; do
     # torchcodec 0.10 is the build for torch 2.10; setuptools 81 dropped pkg_resources, which
     # resemble-perth and openai-whisper still import.
     printf 'torch==2.10.0\ntorchaudio==2.10.0\ntorchcodec==0.10.0\nsetuptools<81\n' > "$tmp/overrides"
+    # librosa 1.0 and huggingface-hub 2.0 are new major lines that the model packages predate.
+    printf 'librosa<1\nhuggingface-hub<2\n' > "$tmp/constraints"
+    age=(--exclude-newer "$CUTOFF")
     case "$name" in
-        # parler-tts pins 4.46.1 and chatterbox 4.46.3; both run on 4.46.3. chatterbox 0.1.6 caps
-        # numpy below 1.26, the first line with Python 3.12 wheels.
-        f5) printf 'transformers==4.46.3\nnumpy==1.26.4\n' >> "$tmp/overrides" ;;
+        # faster-whisper 1.2.1 cannot decode audio with PyAV 19
+        # (https://github.com/SYSTRAN/faster-whisper/issues/1738); 18 fixes a resampler leak (#1761).
+        asr) printf 'av>=18,<19\n' >> "$tmp/constraints" ;;
+        # parler-tts pins transformers 4.46.1 and chatterbox-tts 0.1.6 pins 4.46.3; both run on 4.46.3.
+        # chatterbox-tts 0.1.7 needs transformers 5.2.0, which parler-tts cannot use. 0.1.6 caps numpy
+        # below 1.26, the first line with Python 3.12 wheels.
+        f5)
+            printf 'transformers==4.46.3\nnumpy==1.26.4\n' >> "$tmp/overrides"
+            # CosyVoice's text frontend predates the wetext 0.2 line.
+            printf 'wetext<0.2\n' >> "$tmp/constraints"
+            ;;
         # descript-audiotools caps protobuf below 3.20; fish-speech upstream overrides it the same way.
         fish | dia) printf 'protobuf>=4.25,<6\n' >> "$tmp/overrides" ;;
+        orpheus) age=(--exclude-newer "$VLLM_ERA" "${exempt[@]}") ;;
     esac
     echo "== $name"
-    uv pip compile "$input" \
+    uv pip compile "$input" --upgrade \
         --python-version 3.12 --python-platform x86_64-manylinux_2_36 \
-        --exclude-newer "$ML_CUTOFF" "${exempt[@]}" \
-        --overrides "$tmp/overrides" --excludes "$tmp/excludes" \
+        "${age[@]}" \
+        --overrides "$tmp/overrides" --constraints "$tmp/constraints" --excludes "$tmp/excludes" \
         --no-emit-package torch --no-emit-package torchaudio \
         --custom-compile-command scripts/lock-worker-requirements.sh \
         --no-annotate --output-file "requirements-worker-$name.lock" --quiet

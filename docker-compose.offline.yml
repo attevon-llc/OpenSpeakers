@@ -7,7 +7,7 @@ services:
     image: postgres:17.12-alpine
     pull_policy: never
   redis:
-    image: redis:8.2.13-alpine
+    image: redis:8.12.2-alpine
     pull_policy: never
   backend:
     image: open_speakers-backend:latest

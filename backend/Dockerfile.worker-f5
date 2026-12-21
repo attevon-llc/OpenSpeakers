@@ -9,7 +9,7 @@ COPY requirements-worker-f5.lock /tmp/requirements.lock
 RUN pip install --no-cache-dir --no-deps -r /tmp/requirements.lock
 
 # CosyVoice has no package; it and its Matcha-TTS submodule go on PYTHONPATH.
-ARG COSYVOICE_COMMIT=ace7c47f41bbd303aa6bf1ea80e6f9fbd595cd40
+ARG COSYVOICE_COMMIT=06becc8476ae40d1cb9afe8143e7311e650a301c
 RUN git init -q /opt/cosyvoice \
     && git -C /opt/cosyvoice remote add origin https://github.com/FunAudioLLM/CosyVoice.git \
     && git -C /opt/cosyvoice fetch -q --depth 1 origin "$COSYVOICE_COMMIT" \
