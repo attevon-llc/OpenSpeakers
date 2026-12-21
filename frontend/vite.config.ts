@@ -22,9 +22,6 @@ export default defineConfig({
   resolve: {
     alias: {
       $lib: fromHere('./src/lib'),
-      $components: fromHere('./src/components'),
-      $stores: fromHere('./src/lib/stores'),
-      $api: fromHere('./src/lib/api'),
     },
   },
   server: {

@@ -11,10 +11,7 @@
     "types": ["$app/types", "node"],
     "paths": {
       "$lib": ["./src/lib"],
-      "$lib/*": ["./src/lib/*"],
-      "$components/*": ["./src/components/*"],
-      "$stores/*": ["./src/lib/stores/*"],
-      "$api/*": ["./src/lib/api/*"]
+      "$lib/*": ["./src/lib/*"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.svelte", "vite.config.ts"]

@@ -1,41 +1,54 @@
-import { listModels, type ModelInfo } from '$api/models';
+import { errorText } from '$lib/api/client';
+import { getModelsStatus, listModels } from '$lib/api/models';
+import { mergeStatus, type ModelInfo, type ModelsStatus } from '$lib/models';
 
-// Array state — exported const, mutated in-place (never reassigned)
-export const models: ModelInfo[] = $state([]);
+class ModelStore {
+  list = $state<ModelInfo[]>([]);
+  gpu = $state<ModelsStatus['gpu']>(null);
+  idleSeconds = $state<number | null>(null);
+  loading = $state(true);
+  error = $state('');
+  #pending: Promise<void> | null = null;
 
-// Primitive state — private, exposed through getter functions (Svelte 5 module pattern)
-let _loading = $state(false);
-let _error: string | null = $state(null);
+  get active(): ModelInfo[] {
+    return this.list.filter((m) => m.state !== 'idle');
+  }
 
-export function modelsLoading(): boolean { return _loading; }
-export function modelsError(): string | null { return _error; }
+  get(id: string): ModelInfo | undefined {
+    return this.list.find((m) => m.id === id);
+  }
 
-export function loadedModel(): ModelInfo | null {
-  return models.find((m) => m.status === 'loaded') ?? null;
-}
+  /** Concurrent callers share one request. */
+  refresh(): Promise<void> {
+    this.#pending ??= this.#read().finally(() => (this.#pending = null));
+    return this.#pending;
+  }
 
-export function voiceCloningModels(): ModelInfo[] {
-  return models.filter((m) => m.supports_voice_cloning);
-}
-
-// Dedupe concurrent calls — multiple components calling refreshModels at the same time
-// share a single in-flight request instead of racing.
-let _pending: Promise<void> | null = null;
-
-export function refreshModels(): Promise<void> {
-  if (_pending) return _pending;
-  _pending = (async () => {
-    _loading = true;
-    _error = null;
+  async #read(): Promise<void> {
     try {
-      const list = await listModels();
-      models.splice(0, Infinity, ...list);
+      const [list, status] = await Promise.all([
+        listModels(),
+        getModelsStatus().catch(() => null),
+      ]);
+      this.list = mergeStatus(list, status);
+      this.gpu = status?.gpu ?? null;
+      this.idleSeconds = status?.idle_unload_seconds ?? null;
+      this.error = '';
     } catch (err) {
-      _error = err instanceof Error ? err.message : 'Failed to load models';
+      this.error = errorText(err);
     } finally {
-      _loading = false;
-      _pending = null;
+      this.loading = false;
     }
-  })();
-  return _pending;
+  }
+
+  /** Polls while the tab is visible; returns the stop function. */
+  watch(intervalMs = 4000): () => void {
+    void this.refresh();
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void this.refresh();
+    }, intervalMs);
+    return () => clearInterval(timer);
+  }
 }
+
+export const modelStore = new ModelStore();

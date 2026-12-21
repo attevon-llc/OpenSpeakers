@@ -1,0 +1,53 @@
+<script lang="ts">
+  import { getVoiceAudioUrl, type VoiceProfile } from '$lib/api/voices';
+  import { matchTier } from '$lib/format';
+  import Icon from '../ui/Icon.svelte';
+  import TranscriptChip from './TranscriptChip.svelte';
+
+  let {
+    voice,
+    modelName,
+    selected,
+    onselect,
+    onopen,
+    onuse,
+  }: {
+    voice: VoiceProfile;
+    modelName: string;
+    selected: boolean;
+    onselect: () => void;
+    onopen: () => void;
+    onuse: () => void;
+  } = $props();
+</script>
+
+<article class="surface flex flex-col gap-2 p-3 {selected ? 'ring-2 ring-accent' : ''}">
+  <div class="flex items-start gap-2">
+    <input
+      type="checkbox"
+      class="mt-1"
+      checked={selected}
+      onchange={onselect}
+      aria-label="Select {voice.name}"
+    />
+    <div class="min-w-0 flex-1">
+      <h2 class="truncate text-title font-semibold">{voice.name}</h2>
+      <p class="truncate text-meta text-fg-3">{modelName}</p>
+    </div>
+  </div>
+  <div class="flex flex-wrap gap-1.5">
+    <TranscriptChip status={voice.reference_text_status} />
+    {#if voice.avg_similarity != null}
+      <span class="chip {matchTier(voice.avg_similarity).chip}">
+        Match {voice.avg_similarity.toFixed(2)}
+      </span>
+    {/if}
+  </div>
+  <audio controls preload="none" src={getVoiceAudioUrl(voice.id)} class="w-full"></audio>
+  <div class="mt-auto flex gap-2">
+    <button type="button" class="btn-sm btn-primary flex-1" onclick={onuse}>
+      <Icon name="audio-lines" size={14} /> Use this voice
+    </button>
+    <button type="button" class="btn-sm" onclick={onopen}>Details</button>
+  </div>
+</article>
