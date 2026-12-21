@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { errorText, http } from '$lib/api/client';
-  import ConnectCard from '$lib/components/ConnectCard.svelte';
-  import ErrorState from '$lib/components/ui/ErrorState.svelte';
-  import PageHeader from '$lib/components/ui/PageHeader.svelte';
-  import PageShell from '$lib/components/ui/PageShell.svelte';
-  import Skeleton from '$lib/components/ui/Skeleton.svelte';
+  import { errorText, http } from '#lib/api/client.js';
+  import ConnectCard from '#lib/components/ConnectCard.svelte';
+  import ErrorState from '#lib/components/ui/ErrorState.svelte';
+  import PageHeader from '#lib/components/ui/PageHeader.svelte';
+  import PageShell from '#lib/components/ui/PageShell.svelte';
+  import Skeleton from '#lib/components/ui/Skeleton.svelte';
 
   interface SystemInfo {
     gpu?: {

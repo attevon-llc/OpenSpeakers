@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { apiBaseUrl, openWebUiEnv } from './connect';
+import { apiBaseUrl, curlExample, openWebUiEnv } from './connect';
 
 describe('connect', () => {
   it('ends the base URL in /v1 once', () => {
     expect(apiBaseUrl('http://host:8080/')).toBe('http://host:8080/v1');
+  });
+
+  it('lets the shell expand the token', () => {
+    expect(curlExample('http://h')).toContain('"Authorization: Bearer $API_TOKEN"');
   });
 
   it('puts the base URL in the Open WebUI settings', () => {

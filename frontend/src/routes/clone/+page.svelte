@@ -2,23 +2,24 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import { errorText } from '$lib/api/client';
-  import { deleteVoiceProfile, listVoices, type VoiceProfile } from '$lib/api/voices';
-  import { Selection } from '$lib/selection.svelte';
-  import { modelStore } from '$lib/stores/models.svelte';
-  import { toast } from '$lib/stores/toast.svelte';
-  import BulkBar from '$lib/components/BulkBar.svelte';
-  import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
-  import ModelSelect from '$lib/components/ModelSelect.svelte';
-  import EmptyState from '$lib/components/ui/EmptyState.svelte';
-  import ErrorState from '$lib/components/ui/ErrorState.svelte';
-  import Icon from '$lib/components/ui/Icon.svelte';
-  import PageHeader from '$lib/components/ui/PageHeader.svelte';
-  import PageShell from '$lib/components/ui/PageShell.svelte';
-  import Skeleton from '$lib/components/ui/Skeleton.svelte';
-  import CloneDialog from '$lib/components/voices/CloneDialog.svelte';
-  import VoiceCard from '$lib/components/voices/VoiceCard.svelte';
-  import VoiceDrawer from '$lib/components/voices/VoiceDrawer.svelte';
+  import { focusMain } from '#lib/announce.svelte.js';
+  import { errorText } from '#lib/api/client.js';
+  import { deleteVoiceProfile, listVoices, type VoiceProfile } from '#lib/api/voices.js';
+  import { Selection } from '#lib/selection.svelte.js';
+  import { modelStore } from '#lib/stores/models.svelte.js';
+  import { toast } from '#lib/stores/toast.svelte.js';
+  import BulkBar from '#lib/components/BulkBar.svelte';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+  import ModelSelect from '#lib/components/ModelSelect.svelte';
+  import EmptyState from '#lib/components/ui/EmptyState.svelte';
+  import ErrorState from '#lib/components/ui/ErrorState.svelte';
+  import Icon from '#lib/components/ui/Icon.svelte';
+  import PageHeader from '#lib/components/ui/PageHeader.svelte';
+  import PageShell from '#lib/components/ui/PageShell.svelte';
+  import Skeleton from '#lib/components/ui/Skeleton.svelte';
+  import CloneDialog from '#lib/components/voices/CloneDialog.svelte';
+  import VoiceCard from '#lib/components/voices/VoiceCard.svelte';
+  import VoiceDrawer from '#lib/components/voices/VoiceDrawer.svelte';
 
   let voices = $state<VoiceProfile[]>([]);
   let loading = $state(true);
@@ -77,6 +78,8 @@
     else toast.success(ids.length === 1 ? 'Voice deleted' : `${ids.length} voices deleted`);
     if (ids.includes(openId)) openId = '';
     await load();
+    // The card or button that opened the confirmation is gone.
+    focusMain();
   }
 </script>
 
@@ -114,7 +117,7 @@
 
   {#if problem}
     <ErrorState message={problem} onretry={load} />
-  {:else if loading}
+  {:else if loading && !voices.length}
     <Skeleton count={6} height="h-40" />
   {:else if !shown.length}
     <EmptyState

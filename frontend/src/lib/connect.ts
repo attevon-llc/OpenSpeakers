@@ -17,7 +17,7 @@ export function curlExample(origin: string): string {
   return [
     `curl ${apiBaseUrl(origin)}/audio/speech \\`,
     `  -H 'Content-Type: application/json' \\`,
-    `  -H 'Authorization: Bearer $API_TOKEN' \\`,
+    `  -H "Authorization: Bearer $API_TOKEN" \\`,
     `  -d '{"model":"tts-1","voice":"alloy","input":"Hello"}' \\`,
     '  -o speech.mp3',
   ].join('\n');

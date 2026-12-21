@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { errorText, isMissingEndpoint } from '$lib/api/client';
+  import { announce, focusMain } from '#lib/announce.svelte.js';
+  import { errorText } from '#lib/api/client.js';
   import {
     cancelJob,
     deleteJobs,
@@ -9,21 +10,21 @@
     listJobs,
     type JobStatus,
     type TTSJob,
-  } from '$lib/api/tts';
-  import { Selection } from '$lib/selection.svelte';
-  import { modelStore } from '$lib/stores/models.svelte';
-  import { toast } from '$lib/stores/toast.svelte';
-  import BulkBar from '$lib/components/BulkBar.svelte';
-  import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
-  import JobCard from '$lib/components/jobs/JobCard.svelte';
-  import JobDrawer from '$lib/components/jobs/JobDrawer.svelte';
-  import ModelSelect from '$lib/components/ModelSelect.svelte';
-  import EmptyState from '$lib/components/ui/EmptyState.svelte';
-  import ErrorState from '$lib/components/ui/ErrorState.svelte';
-  import Icon from '$lib/components/ui/Icon.svelte';
-  import PageHeader from '$lib/components/ui/PageHeader.svelte';
-  import PageShell from '$lib/components/ui/PageShell.svelte';
-  import Skeleton from '$lib/components/ui/Skeleton.svelte';
+  } from '#lib/api/tts.js';
+  import { Selection } from '#lib/selection.svelte.js';
+  import { modelStore } from '#lib/stores/models.svelte.js';
+  import { toast } from '#lib/stores/toast.svelte.js';
+  import BulkBar from '#lib/components/BulkBar.svelte';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+  import JobCard from '#lib/components/jobs/JobCard.svelte';
+  import JobDrawer from '#lib/components/jobs/JobDrawer.svelte';
+  import ModelSelect from '#lib/components/ModelSelect.svelte';
+  import EmptyState from '#lib/components/ui/EmptyState.svelte';
+  import ErrorState from '#lib/components/ui/ErrorState.svelte';
+  import Icon from '#lib/components/ui/Icon.svelte';
+  import PageHeader from '#lib/components/ui/PageHeader.svelte';
+  import PageShell from '#lib/components/ui/PageShell.svelte';
+  import Skeleton from '#lib/components/ui/Skeleton.svelte';
 
   let jobs = $state<TTSJob[]>([]);
   let total = $state(0);
@@ -56,6 +57,7 @@
       jobs = [...(next === 1 ? [] : jobs), ...res.jobs.filter((j) => !known.has(j.id))];
       total = res.total;
       pageNumber = next;
+      announce(`${jobs.length} of ${total} shown`);
       selection.keep(jobs.map((j) => j.id));
     } catch (err) {
       if (mine === request) problem = errorText(err);
@@ -98,15 +100,15 @@
   async function remove() {
     confirming = false;
     const ids = jobs.filter((j) => selection.has(j.id) && isFinished(j.status)).map((j) => j.id);
+    if (!ids.length) return void toast.info('Only finished generations can be deleted.');
     try {
       await deleteJobs(ids);
       toast.success(`${ids.length} deleted`);
       selection.clear();
       await load();
+      focusMain();
     } catch (err) {
-      toast.error(
-        isMissingEndpoint(err) ? 'This server cannot delete history yet.' : errorText(err)
-      );
+      toast.error(errorText(err));
     }
   }
 </script>

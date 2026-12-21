@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { JobStatus } from '$lib/api/tts';
+  import type { JobStatus } from '#lib/api/tts.js';
 
   let { status }: { status: JobStatus } = $props();
 

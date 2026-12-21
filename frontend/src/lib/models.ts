@@ -1,28 +1,25 @@
 export type ModelState = 'idle' | 'loading' | 'loaded' | 'unloading';
-/** `live`: fast and streaming. `quality`: larger and slower. Older backends send neither. */
+/** `live`: fast and streaming. `quality`: larger and slower. */
 export type Tier = 'live' | 'quality';
 
-/** `/api/models` as served by either backend generation; newer fields are optional. */
+/** The `/api/models` fields the UI reads. */
 export interface RawModel {
   id: string;
   name: string;
-  description?: string;
-  help_text?: string;
-  license?: string;
-  tier?: string;
-  status?: string;
-  supports_voice_cloning?: boolean;
-  supports_cloning?: boolean;
-  supports_streaming?: boolean;
-  supports_speed?: boolean;
-  supports_pitch?: boolean;
-  supports_dialogue?: boolean;
-  dialogue_format?: string;
-  languages?: string[];
-  supported_languages?: string[];
-  vram_gb?: number;
-  vram_gb_estimate?: number;
-  load_seconds?: number;
+  description: string;
+  help_text: string;
+  license: string;
+  tier: Tier;
+  status: 'available' | Exclude<ModelState, 'idle'>;
+  supports_cloning: boolean;
+  supports_streaming: boolean;
+  supports_speed: boolean;
+  supports_pitch: boolean;
+  supports_dialogue: boolean;
+  dialogue_format: string;
+  languages: string[];
+  vram_gb: number;
+  load_seconds: number | null;
 }
 
 export interface ModelInfo {
@@ -30,8 +27,8 @@ export interface ModelInfo {
   name: string;
   description: string;
   help: string;
-  license: string | null;
-  tier: Tier | null;
+  license: string;
+  tier: Tier;
   state: ModelState;
   cloning: boolean;
   streaming: boolean;
@@ -40,54 +37,47 @@ export interface ModelInfo {
   dialogue: boolean;
   dialogueFormat: string;
   languages: string[];
-  vramGb: number | null;
+  vramGb: number;
   loadSeconds: number | null;
 }
 
 export interface ModelsStatus {
-  gpu: { index: number; vram_used_gb: number; vram_total_gb: number } | null;
-  idle_unload_seconds: number | null;
-  models: { id: string; state: ModelState; vram_used_gb?: number | null }[];
-}
-
-function toState(status: string | undefined): ModelState {
-  return status === 'loaded' || status === 'loading' || status === 'unloading' ? status : 'idle';
+  gpu: { index: number; vram_used_gb: number | null; vram_total_gb: number | null };
+  idle_unload_seconds: number;
+  models: { id: string; state: ModelState }[];
 }
 
 export function normalizeModel(raw: RawModel): ModelInfo {
   return {
     id: raw.id,
     name: raw.name,
-    description: raw.description ?? '',
-    help: raw.help_text ?? '',
-    license: raw.license ?? null,
-    tier: raw.tier === 'live' || raw.tier === 'quality' ? raw.tier : null,
-    state: toState(raw.status),
-    cloning: !!(raw.supports_cloning ?? raw.supports_voice_cloning),
-    streaming: !!raw.supports_streaming,
-    speed: !!raw.supports_speed,
-    pitch: !!raw.supports_pitch,
-    dialogue: !!raw.supports_dialogue,
-    dialogueFormat: raw.dialogue_format ?? '',
-    languages: raw.languages ?? raw.supported_languages ?? [],
-    vramGb: raw.vram_gb ?? raw.vram_gb_estimate ?? null,
-    loadSeconds: raw.load_seconds ?? null,
+    description: raw.description,
+    help: raw.help_text,
+    license: raw.license,
+    tier: raw.tier,
+    state: raw.status === 'available' ? 'idle' : raw.status,
+    cloning: raw.supports_cloning,
+    streaming: raw.supports_streaming,
+    speed: raw.supports_speed,
+    pitch: raw.supports_pitch,
+    dialogue: raw.supports_dialogue,
+    dialogueFormat: raw.dialogue_format,
+    languages: raw.languages,
+    vramGb: raw.vram_gb,
+    loadSeconds: raw.load_seconds,
   };
 }
 
 /** The status endpoint is the authority on what is in GPU memory. */
-export function mergeStatus(models: ModelInfo[], status: ModelsStatus | null): ModelInfo[] {
-  if (!status) return models;
+export function mergeStatus(models: ModelInfo[], status: ModelsStatus): ModelInfo[] {
   const states = new Map(status.models.map((m) => [m.id, m.state]));
   return models.map((m) => ({ ...m, state: states.get(m.id) ?? m.state }));
 }
 
-/** Live, then Quality; models without a tier stay in one unnamed group. */
 export function groupByTier(models: ModelInfo[]): { label: string; models: ModelInfo[] }[] {
   const groups = [
     { label: 'Live: fast, streaming', models: models.filter((m) => m.tier === 'live') },
     { label: 'Quality: larger, slower', models: models.filter((m) => m.tier === 'quality') },
-    { label: 'Models', models: models.filter((m) => m.tier === null) },
   ];
   return groups.filter((g) => g.models.length > 0);
 }

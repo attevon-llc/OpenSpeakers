@@ -1,29 +1,29 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { page } from '$app/state';
-  import { errorText } from '$lib/api/client';
-  import { getAudioUrl, getJob, listJobs, type TTSJob } from '$lib/api/tts';
+  import { errorText } from '#lib/api/client.js';
+  import { getAudioUrl, getJob, listJobs, type TTSJob } from '#lib/api/tts.js';
   import {
     listBuiltinVoices,
     listVoices,
     type BuiltinVoice,
     type VoiceProfile,
-  } from '$lib/api/voices';
-  import { Generation } from '$lib/generation.svelte';
-  import { buildExtra, defaultValues, MODEL_TAGS, type ParamValues } from '$lib/params';
-  import { modelStore } from '$lib/stores/models.svelte';
-  import { toast } from '$lib/stores/toast.svelte';
-  import AudioPlayer from '$lib/components/AudioPlayer.svelte';
-  import DialogueEditor from '$lib/components/DialogueEditor.svelte';
-  import GenerationStatus from '$lib/components/GenerationStatus.svelte';
-  import JobCard from '$lib/components/jobs/JobCard.svelte';
-  import ModelSelect from '$lib/components/ModelSelect.svelte';
-  import ModelState from '$lib/components/ModelState.svelte';
-  import ParamFields from '$lib/components/ParamFields.svelte';
-  import ErrorState from '$lib/components/ui/ErrorState.svelte';
-  import PageHeader from '$lib/components/ui/PageHeader.svelte';
-  import PageShell from '$lib/components/ui/PageShell.svelte';
-  import VoiceMatch from '$lib/components/VoiceMatch.svelte';
+  } from '#lib/api/voices.js';
+  import { Generation } from '#lib/generation.svelte.js';
+  import { buildExtra, defaultValues, MODEL_TAGS, type ParamValues } from '#lib/params.js';
+  import { modelStore } from '#lib/stores/models.svelte.js';
+  import { toast } from '#lib/stores/toast.svelte.js';
+  import AudioPlayer from '#lib/components/AudioPlayer.svelte';
+  import DialogueEditor from '#lib/components/DialogueEditor.svelte';
+  import GenerationStatus from '#lib/components/GenerationStatus.svelte';
+  import JobCard from '#lib/components/jobs/JobCard.svelte';
+  import ModelSelect from '#lib/components/ModelSelect.svelte';
+  import ModelState from '#lib/components/ModelState.svelte';
+  import ParamFields from '#lib/components/ParamFields.svelte';
+  import ErrorState from '#lib/components/ui/ErrorState.svelte';
+  import PageHeader from '#lib/components/ui/PageHeader.svelte';
+  import PageShell from '#lib/components/ui/PageShell.svelte';
+  import VoiceMatch from '#lib/components/VoiceMatch.svelte';
 
   const MODEL_KEY = 'openspeakers:selected_model';
   const MAX_CHARS = 4096;
@@ -48,7 +48,10 @@
   $effect(() => () => run.reset());
 
   const model = $derived(modelStore.get(modelId));
-  const canGenerate = $derived(!!model && !!text.trim() && !run.busy);
+  const canGenerate = $derived(
+    !!model && !!text.trim() && text.length <= MAX_CHARS && !run.busy
+  );
+  let generateButton = $state<HTMLButtonElement>();
   const job = $derived(run.phase === 'complete' ? run.job : null);
 
   onMount(() => {
@@ -203,7 +206,8 @@
           <button
             type="button"
             class="btn btn-primary"
-            disabled={!canGenerate}
+            bind:this={generateButton}
+            aria-disabled={!canGenerate}
             title="Ctrl+Enter"
             onclick={generate}
           >
@@ -214,13 +218,13 @@
 
       {#if run.phase !== 'idle'}
         <section class="surface space-y-3 p-4" aria-label="Result">
-          <GenerationStatus {run} onretry={generate} />
+          <GenerationStatus
+            {run}
+            onretry={generate}
+            oncancel={() => generateButton?.focus()}
+          />
           {#if job}
-            <AudioPlayer
-              src={getAudioUrl(job.id)}
-              autoplay={!run.streaming}
-              filename="speech-{job.id}.{format}"
-            />
+            <AudioPlayer src={getAudioUrl(job.id)} autoplay={!run.streaming} />
             {#if job.processing_time_ms}
               <p class="text-meta text-fg-3">
                 Generated in {(job.processing_time_ms / 1000).toFixed(1)} s

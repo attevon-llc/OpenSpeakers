@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { getAudioUrl, type TTSJob } from '$lib/api/tts';
-  import { formatDate, formatTime } from '$lib/format';
+  import { getAudioUrl, type TTSJob } from '#lib/api/tts.js';
+  import { formatDate, formatTime } from '#lib/format.js';
   import JobStatusChip from './JobStatusChip.svelte';
 
   let {
@@ -38,11 +38,13 @@
     <span>{formatDate(job.created_at)}</span>
   </div>
   {#if job.status === 'complete'}
-    <audio controls preload="none" src={getAudioUrl(job.id)} class="w-full"></audio>
+    <audio aria-label="Audio: {job.text.slice(0, 40)}" controls preload="none" src={getAudioUrl(job.id)} class="w-full"></audio>
   {:else if job.error_message}
     <p class="line-clamp-2 text-meta text-danger-text">{job.error_message}</p>
   {/if}
   {#if onopen}
-    <button type="button" class="btn-sm mt-auto self-start" onclick={onopen}>Details</button>
+    <button type="button" class="btn-sm mt-auto self-start" onclick={onopen}>
+      Details<span class="sr-only">: {job.text.slice(0, 40)}</span>
+    </button>
   {/if}
 </article>

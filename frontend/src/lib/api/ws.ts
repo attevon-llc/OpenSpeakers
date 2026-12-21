@@ -37,6 +37,9 @@ export class JobProgressSocket {
   private reconnectAttempts = 0;
   private maxReconnects = 3;
   private disconnected = false;
+  private finish!: () => void;
+  /** Resolves after the terminal event, or when the socket is closed for good. */
+  readonly done = new Promise<void>((resolve) => (this.finish = resolve));
 
   constructor(jobId: string, onProgress: ProgressCallback) {
     this.jobId = jobId;
@@ -82,6 +85,7 @@ export class JobProgressSocket {
 
   disconnect(): void {
     this.disconnected = true;
+    this.finish();
     if (this.ws) {
       this.ws.close();
       this.ws = null;

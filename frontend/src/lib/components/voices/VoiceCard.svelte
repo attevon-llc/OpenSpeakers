@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { getVoiceAudioUrl, type VoiceProfile } from '$lib/api/voices';
-  import { matchTier } from '$lib/format';
+  import { getVoiceAudioUrl, type VoiceProfile } from '#lib/api/voices.js';
+  import { matchTier } from '#lib/format.js';
   import Icon from '../ui/Icon.svelte';
   import TranscriptChip from './TranscriptChip.svelte';
 
@@ -43,11 +43,13 @@
       </span>
     {/if}
   </div>
-  <audio controls preload="none" src={getVoiceAudioUrl(voice.id)} class="w-full"></audio>
+  <audio aria-label="Reference audio of {voice.name}" controls preload="none" src={getVoiceAudioUrl(voice.id)} class="w-full"></audio>
   <div class="mt-auto flex gap-2">
     <button type="button" class="btn-sm btn-primary flex-1" onclick={onuse}>
-      <Icon name="audio-lines" size={14} /> Use this voice
+      <Icon name="audio-lines" size={14} /> Use this voice<span class="sr-only">: {voice.name}</span>
     </button>
-    <button type="button" class="btn-sm" onclick={onopen}>Details</button>
+    <button type="button" class="btn-sm" aria-label="Details of {voice.name}" onclick={onopen}>
+      Details
+    </button>
   </div>
 </article>

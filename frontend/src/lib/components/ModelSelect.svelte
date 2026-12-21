@@ -1,6 +1,6 @@
 <!-- A model dropdown grouped into Live and Quality. -->
 <script lang="ts">
-  import { groupByTier, type ModelInfo } from '$lib/models';
+  import { groupByTier, type ModelInfo } from '#lib/models.js';
 
   let {
     models,
@@ -17,7 +17,8 @@
   } = $props();
 </script>
 
-<select {id} class="select" bind:value {disabled}>
+<!-- With `anyLabel` it is a filter with no visible label, so it names itself. -->
+<select {id} class="select" bind:value {disabled} aria-label={anyLabel && 'Filter by model'}>
   {#if anyLabel}<option value="">{anyLabel}</option>{/if}
   {#each groupByTier(models) as group (group.label)}
     <optgroup label={group.label}>

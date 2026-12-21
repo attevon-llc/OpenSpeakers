@@ -1,7 +1,7 @@
 <!-- How close a cloned result is to its reference. -->
 <script lang="ts">
-  import { getVoiceAudioUrl } from '$lib/api/voices';
-  import { matchTier } from '$lib/format';
+  import { getVoiceAudioUrl } from '#lib/api/voices.js';
+  import { matchTier } from '#lib/format.js';
 
   let { voiceId, score }: { voiceId: string; score: number | null | undefined } = $props();
 </script>
@@ -15,7 +15,7 @@
       </span>
     {/if}
   </div>
-  <audio controls preload="none" src={getVoiceAudioUrl(voiceId)} class="w-full"></audio>
+  <audio aria-label="Original reference" controls preload="none" src={getVoiceAudioUrl(voiceId)} class="w-full"></audio>
   {#if score != null && score < 0.5}
     <p class="text-meta text-fg-2">
       For a closer match, use 15 to 30 seconds of clean speech from one person, and check that the

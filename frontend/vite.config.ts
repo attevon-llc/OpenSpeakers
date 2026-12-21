@@ -1,12 +1,9 @@
-import { fileURLToPath } from 'node:url';
-
 import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-static';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vitest/config';
 
-const fromHere = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const api = { target: 'http://backend:8080', changeOrigin: true };
 
 export default defineConfig({
@@ -19,11 +16,6 @@ export default defineConfig({
       adapter: adapter({ fallback: 'index.html' }),
     }),
   ],
-  resolve: {
-    alias: {
-      $lib: fromHere('./src/lib'),
-    },
-  },
   server: {
     host: '0.0.0.0',
     port: 5173,

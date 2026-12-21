@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import { getAudioUrl, type TTSJob } from '$lib/api/tts';
-  import { formatDate } from '$lib/format';
+  import { getAudioUrl, type TTSJob } from '#lib/api/tts.js';
+  import { formatDate } from '#lib/format.js';
   import AudioPlayer from '../AudioPlayer.svelte';
   import Modal from '../Modal.svelte';
   import VoiceMatch from '../VoiceMatch.svelte';
@@ -31,7 +31,7 @@
   <div class="space-y-4">
     <JobStatusChip status={job.status} />
     {#if job.status === 'complete'}
-      <AudioPlayer src={getAudioUrl(job.id)} filename="speech-{job.id}" />
+      <AudioPlayer src={getAudioUrl(job.id)} />
     {:else if job.status === 'pending' || job.status === 'running'}
       <button type="button" class="btn" onclick={oncancel}>Cancel this job</button>
     {/if}

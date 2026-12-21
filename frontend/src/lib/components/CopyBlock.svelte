@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { toast } from '$lib/stores/toast.svelte';
+  import { toast } from '#lib/stores/toast.svelte.js';
   import Icon from './ui/Icon.svelte';
 
   let { label, text }: { label: string; text: string } = $props();
@@ -22,6 +22,7 @@
       <Icon name="copy" size={14} /> Copy
     </button>
   </div>
+  <!-- Wraps rather than scrolls, so nothing is out of the keyboard's reach. -->
   <pre
-    class="overflow-x-auto rounded-control border border-line bg-surface-0 p-3 text-meta select-all">{text}</pre>
+    class="break-all whitespace-pre-wrap rounded-control border border-line bg-surface-0 p-3 text-meta select-all">{text}</pre>
 </div>

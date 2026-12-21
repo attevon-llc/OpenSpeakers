@@ -1,27 +1,20 @@
 import axios from 'axios';
 
-export class ApiError extends Error {
-  status: number;
-  constructor(message: string, status: number) {
-    super(message);
-    this.status = status;
-  }
-}
-
-/** An older or different backend simply does not have the route. */
-export function isMissingEndpoint(err: unknown): boolean {
-  return err instanceof ApiError && (err.status === 404 || err.status === 405);
-}
-
 export const http = axios.create({ baseURL: '/api', timeout: 30_000 });
+
+/** The backend answers errors as `{error}`; request validation as `{detail: [...]}`. */
+export function errorMessage(data: unknown, fallback: string): string {
+  const { error, detail } = (data ?? {}) as { error?: unknown; detail?: unknown };
+  const value = error ?? detail;
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) return value.map((v: { msg?: string }) => v.msg).join('; ');
+  return fallback;
+}
 
 http.interceptors.response.use(
   (response) => response,
-  (error) => {
-    const detail = error.response?.data?.detail;
-    const message = typeof detail === 'string' ? detail : (error.message ?? 'Request failed');
-    return Promise.reject(new ApiError(message, error.response?.status ?? 0));
-  }
+  (error) =>
+    Promise.reject(new Error(errorMessage(error.response?.data, error.message ?? 'Request failed')))
 );
 
 export function errorText(err: unknown): string {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ReferenceTextStatus } from '$lib/api/voices';
+  import type { ReferenceTextStatus } from '#lib/api/voices.js';
 
   let { status }: { status: ReferenceTextStatus } = $props();
 

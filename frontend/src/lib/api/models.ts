@@ -1,23 +1,18 @@
-import { http, isMissingEndpoint } from './client';
-import { normalizeModel, type ModelInfo, type ModelsStatus, type RawModel } from '$lib/models';
+import { http } from './client';
+import { normalizeModel, type ModelInfo, type ModelsStatus, type RawModel } from '#lib/models.js';
 
 export async function listModels(): Promise<ModelInfo[]> {
   const res = await http.get<RawModel[]>('/models');
   return res.data.map(normalizeModel);
 }
 
-/** `null` when the backend has no status endpoint. */
-export async function getModelsStatus(): Promise<ModelsStatus | null> {
-  try {
-    return (await http.get<ModelsStatus>('/models/status')).data;
-  } catch (err) {
-    if (isMissingEndpoint(err)) return null;
-    throw err;
-  }
+export async function getModelsStatus(): Promise<ModelsStatus> {
+  return (await http.get<ModelsStatus>('/models/status')).data;
 }
 
+/** Both answer 202: a worker does the work, and the status endpoint shows progress. */
 export async function loadModel(id: string): Promise<void> {
-  await http.post(`/models/${id}/load`, {}, { timeout: 600_000 });
+  await http.post(`/models/${id}/load`);
 }
 
 export async function unloadModel(id: string): Promise<void> {

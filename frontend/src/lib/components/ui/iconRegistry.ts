@@ -1,7 +1,6 @@
 /** Lucide icons (ISC), one deep import each so the bundle holds only these. */
 import type { LucideIcon } from '@lucide/svelte';
 import AudioLines from '@lucide/svelte/icons/audio-lines';
-import Check from '@lucide/svelte/icons/check';
 import Columns2 from '@lucide/svelte/icons/columns-2';
 import Copy from '@lucide/svelte/icons/copy';
 import Cpu from '@lucide/svelte/icons/cpu';
@@ -24,7 +23,6 @@ import X from '@lucide/svelte/icons/x';
 
 export const ICONS = {
   'audio-lines': AudioLines,
-  check: Check,
   'columns-2': Columns2,
   copy: Copy,
   cpu: Cpu,

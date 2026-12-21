@@ -1,5 +1,7 @@
 <!-- Turn-by-turn input for models that take multi-speaker scripts. -->
 <script lang="ts">
+  import { tick, untrack } from 'svelte';
+  import { formatScript, parseScript } from '#lib/dialogue.js';
   import Icon from './ui/Icon.svelte';
 
   let {
@@ -8,32 +10,37 @@
     disabled = false,
   }: { format: string; value?: string; disabled?: boolean } = $props();
 
-  const FORMATS = {
-    dia: { speakers: ['[S1]', '[S2]'], separator: ' ', join: ' ' },
-    vibevoice: { speakers: ['Speaker 0', 'Speaker 1'], separator: ': ', join: '\n' },
-  };
-  const spec = $derived(format === 'dia' ? FORMATS.dia : FORMATS.vibevoice);
+  // Seeded once from the text already typed, padded to two turns.
+  const seed = untrack(() => parseScript(value));
+  while (seed.length < 2) seed.push({ speaker: seed.length ? 1 : 0, text: '' });
+  let turns = $state(seed.map((turn, id) => ({ id, ...turn })));
+  let nextId = seed.length;
+  let box = $state<HTMLDivElement>();
 
-  let nextId = 2;
-  let turns = $state([
-    { id: 0, speaker: 0, text: '' },
-    { id: 1, speaker: 1, text: '' },
-  ]);
+  const sync = () => (value = formatScript(format, turns));
+  const focusLine = (index: number) =>
+    box?.querySelectorAll('textarea')[Math.max(0, index)]?.focus();
 
-  function sync() {
-    value = turns
-      .filter((t) => t.text.trim())
-      .map((t) => `${spec.speakers[t.speaker]}${spec.separator}${t.text.trim()}`)
-      .join(spec.join);
+  async function remove(index: number) {
+    turns.splice(index, 1);
+    sync();
+    await tick();
+    focusLine(index - 1);
+  }
+
+  async function add() {
+    turns.push({ id: nextId++, speaker: turns.at(-1)?.speaker === 0 ? 1 : 0, text: '' });
+    await tick();
+    focusLine(turns.length - 1);
   }
 </script>
 
-<div class="space-y-2">
-  {#each turns as turn (turn.id)}
+<div class="space-y-2" bind:this={box}>
+  {#each turns as turn, i (turn.id)}
     <div class="flex items-start gap-2">
       <select
         class="select w-32"
-        aria-label="Speaker"
+        aria-label="Speaker for line {i + 1}"
         bind:value={turn.speaker}
         onchange={sync}
         {disabled}
@@ -44,32 +51,22 @@
       <textarea
         class="input"
         rows="2"
-        aria-label="Line"
+        aria-label="Line {i + 1}"
         bind:value={turn.text}
         oninput={sync}
-        {disabled}
-      ></textarea>
+        {disabled}></textarea>
       <button
         type="button"
         class="btn btn-ghost btn-icon"
-        aria-label="Remove line"
+        aria-label="Remove line {i + 1}"
         disabled={disabled || turns.length === 1}
-        onclick={() => {
-          turns = turns.filter((t) => t.id !== turn.id);
-          sync();
-        }}
+        onclick={() => remove(i)}
       >
         <Icon name="x" />
       </button>
     </div>
   {/each}
-  <button
-    type="button"
-    class="btn-sm"
-    disabled={disabled || turns.length >= 50}
-    onclick={() =>
-      turns.push({ id: nextId++, speaker: 1 - (turns.at(-1)?.speaker ?? 1), text: '' })}
-  >
+  <button type="button" class="btn-sm" disabled={disabled || turns.length >= 50} onclick={add}>
     <Icon name="plus" size={14} /> Add line
   </button>
 </div>

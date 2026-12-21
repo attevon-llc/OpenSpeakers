@@ -1,6 +1,6 @@
 <!-- How an OpenAI-compatible app (Open WebUI, scripts) reaches this server. -->
 <script lang="ts">
-  import { apiBaseUrl, curlExample, openWebUiEnv } from '$lib/connect';
+  import { apiBaseUrl, curlExample, openWebUiEnv } from '#lib/connect.js';
   import CopyBlock from './CopyBlock.svelte';
 
   // The UI proxies /v1; another host can also call the API port directly.
@@ -17,7 +17,7 @@
   <CopyBlock label="Open WebUI environment" text={openWebUiEnv(origin)} />
   <CopyBlock label="Test with curl" text={curlExample(origin)} />
   <p class="text-meta text-fg-3">
-    For access from another machine set API_BIND_ADDRESS=0.0.0.0, and API_TOKEN to require a key.
-    The token protects /v1 only, so keep the server on a trusted network.
+    The API port listens on your network by default (API_BIND_ADDRESS). Set API_TOKEN to require a
+    key; it protects /v1 only, so keep the server on a trusted network.
   </p>
 </section>

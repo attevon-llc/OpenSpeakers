@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { errorText } from '$lib/api/client';
-  import { createVoiceProfile, type VoiceProfile } from '$lib/api/voices';
-  import type { ModelInfo } from '$lib/models';
-  import { toast } from '$lib/stores/toast.svelte';
+  import { errorText } from '#lib/api/client.js';
+  import { createVoiceProfile, type VoiceProfile } from '#lib/api/voices.js';
+  import type { ModelInfo } from '#lib/models.js';
+  import { toast } from '#lib/stores/toast.svelte.js';
   import Modal from '../Modal.svelte';
   import ModelSelect from '../ModelSelect.svelte';
   import AudioInput from './AudioInput.svelte';

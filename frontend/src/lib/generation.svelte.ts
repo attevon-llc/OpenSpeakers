@@ -2,7 +2,7 @@
  * One generation from submit to audio. Polling the job is the source of truth; the
  * WebSocket only adds the loading/generating phase and streamed audio.
  */
-import { errorText } from '$lib/api/client';
+import { errorText } from '#lib/api/client.js';
 import {
   cancelJob,
   generateTTS,
@@ -10,9 +10,9 @@ import {
   pollJob,
   type GenerateRequest,
   type TTSJob,
-} from '$lib/api/tts';
-import { JobProgressSocket, type ProgressEvent } from '$lib/api/ws';
-import { StreamPlayer } from '$lib/streamPlayer';
+} from '#lib/api/tts.js';
+import { JobProgressSocket, type ProgressEvent } from '#lib/api/ws.js';
+import { StreamPlayer } from '#lib/streamPlayer.js';
 
 export type Phase = 'idle' | 'queued' | 'loading' | 'generating' | 'complete' | 'failed';
 
@@ -25,6 +25,8 @@ export function phaseFromEvent(event: ProgressEvent, current: Phase): Phase {
 
 class Superseded extends Error {}
 
+const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 export class Generation {
   phase = $state<Phase>('idle');
   job = $state<TTSJob | null>(null);
@@ -36,6 +38,8 @@ export class Generation {
   #player: StreamPlayer | null = null;
   #timer: ReturnType<typeof setInterval> | undefined;
   #run = 0;
+  /** A run the user cancelled before the server had named its job. */
+  #cancelledRun = -1;
 
   get busy(): boolean {
     return this.phase === 'queued' || this.phase === 'loading' || this.phase === 'generating';
@@ -50,7 +54,10 @@ export class Generation {
     this.#timer = setInterval(() => (this.elapsed = (Date.now() - startedAt) / 1000), 250);
     try {
       const { job_id } = await generateTTS(request);
-      if (run !== this.#run) return null;
+      if (run !== this.#run) {
+        if (this.#cancelledRun === run) await cancelJob(job_id).catch(() => {});
+        return null;
+      }
       this.#jobId = job_id;
       this.#socket = new JobProgressSocket(job_id, (event) => this.#onEvent(event));
       this.#socket.connect();
@@ -58,10 +65,13 @@ export class Generation {
         if (run !== this.#run) throw new Superseded();
         this.job = update;
       });
+      // The last audio chunks can trail the poll that saw the job finish.
+      if (this.streaming) await Promise.race([this.#socket?.done, delay(2000)]);
+      if (run !== this.#run) return null;
       this.phase =
         job.status === 'complete' ? 'complete' : job.status === 'failed' ? 'failed' : 'idle';
       this.error = job.error_message ?? '';
-      this.#player?.flush();
+      this.#player?.finish();
       return job;
     } catch (err) {
       if (run !== this.#run || err instanceof Superseded) return null;
@@ -84,6 +94,7 @@ export class Generation {
   async cancel(): Promise<void> {
     const id = this.#jobId;
     if (this.job && isFinished(this.job.status)) return;
+    this.#cancelledRun = this.#run;
     this.reset();
     if (id) await cancelJob(id);
   }

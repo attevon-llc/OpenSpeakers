@@ -1,10 +1,11 @@
 <!--
-  The native <dialog> gives focus trapping, Escape and focus return.
+  The native <dialog> gives focus trapping and Escape.
   https://developer.mozilla.org/en-US/docs/Web/HTML/Element/dialog
   `side` turns it into a right-hand drawer.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import Announcer from './Announcer.svelte';
   import Icon from './ui/Icon.svelte';
 
   let {
@@ -15,8 +16,13 @@
   }: { title: string; side?: boolean; onclose: () => void; children: Snippet } = $props();
 
   function open(node: HTMLDialogElement) {
+    const opener = document.activeElement as HTMLElement | null;
     node.showModal();
-    return () => node.close();
+    // Svelte removes the node before this runs, so the dialog cannot return focus itself.
+    return () => {
+      node.close();
+      if (opener?.isConnected) opener.focus();
+    };
   }
 </script>
 
@@ -30,6 +36,10 @@
     e.preventDefault();
     onclose();
   }}
+  onclose={(e) => {
+    // A second Escape closes a dialog even when `cancel` is prevented.
+    if (e.currentTarget.isConnected) onclose();
+  }}
   onclick={(e) => {
     if (e.target === e.currentTarget) onclose();
   }}
@@ -42,5 +52,6 @@
       </button>
     </div>
     {@render children()}
+    <Announcer />
   </div>
 </dialog>

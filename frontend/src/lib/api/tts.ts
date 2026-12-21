@@ -33,9 +33,8 @@ export interface TTSJob {
   processing_time_ms: number | null;
   created_at: string;
   completed_at: string | null;
-  batch_id?: string;
-  celery_task_id?: string;
-  speaker_similarity?: number | null;
+  batch_id: string | null;
+  speaker_similarity: number | null;
 }
 
 export interface JobListResponse {
@@ -111,26 +110,35 @@ export function getBatchZipUrl(batchId: string): string {
   return `/api/tts/batches/${batchId}/zip`;
 }
 
-/** Poll a job until it reaches a terminal state (complete or failed). */
+const MAX_POLL_FAILURES = 5;
+
+/** Poll a job until it finishes; a few failed requests in a row are tolerated. */
 export async function pollJob(
   jobId: string,
   onUpdate: (job: TTSJob) => void,
   intervalMs = 1000,
-  timeoutMs = 1_800_000  // 30 min — Fish Speech can take 8+ min for long text
+  timeoutMs = 1_800_000 // 30 min: Fish Speech can take 8+ min for long text
 ): Promise<TTSJob> {
   const start = Date.now();
+  let failures = 0;
   while (Date.now() - start < timeoutMs) {
-    const job = await getJob(jobId);
-    onUpdate(job);
-    if (job.status === 'complete' || job.status === 'failed' || job.status === 'cancelled') {
-      return job;
+    let job: TTSJob | null = null;
+    try {
+      job = await getJob(jobId);
+      failures = 0;
+    } catch (err) {
+      if (++failures >= MAX_POLL_FAILURES) throw err;
+    }
+    if (job) {
+      onUpdate(job);
+      if (isFinished(job.status)) return job;
     }
     await new Promise((r) => setTimeout(r, intervalMs));
   }
-  throw new Error(`Job ${jobId} timed out after ${timeoutMs}ms`);
+  throw new Error(`Job ${jobId} timed out`);
 }
 
-/** Removes finished jobs and their audio. Newer backends only. */
+/** Removes finished jobs and their audio. */
 export async function deleteJobs(ids: string[]): Promise<void> {
   for (let i = 0; i < ids.length; i += 100) {
     await http.post('/tts/jobs/delete', { ids: ids.slice(i, i + 100) });
