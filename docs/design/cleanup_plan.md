@@ -335,3 +335,17 @@ reject, do not force.
 4. Decided: home, non-commercial use; keep every model, including Fish S2-Pro and Orpheus.
 5. Later, not now: integer keys, cursor paging (`tts.py:144,244` use `OFFSET`), generated frontend
    types, newer TTS models from `docs/MODELS.md`. Schedule any of these?
+
+## 8. Wave 2: register the downloaded models the app does not load yet
+
+Starts after the section 6 wave passes. Owner request 2026-12-20. Weights are in the model store
+(`docs/MODELS.md` sections 2.4 and 3); nothing is downloaded again. A model counts as added only when it
+generates audio on GPU 0 and survives a swap.
+
+1. Fit an existing worker: Chatterbox Turbo, Qwen3-TTS 0.6B Base, Qwen3-TTS VoiceDesign, VibeVoice 7B.
+2. New worker, cloning with a permissive licence: VoxCPM2, Zonos, MOSS-TTS-Local, MOSS-TTSD,
+   MOSS-VoiceGenerator.
+3. New worker, restricted licence (home use): Voxtral 4B (vLLM-Omni), XTTS-v2, IndexTTS-2, Higgs v3
+   (community conversion, unverified provenance).
+
+VibeVoice ASR models are speech recognition and stay out of scope.
