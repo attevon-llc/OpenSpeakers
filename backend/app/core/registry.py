@@ -47,6 +47,9 @@ class ModelSpec:
     free_voice: bool = False
     default_voice: str | None = None
     reference_max_seconds: float | None = None  # longest reference clip the model takes
+    max_chunk_chars: int = 500  # longest text of one generation call
+    native_speakers: int = 0  # speakers one call can voice; 0 = turn by turn
+    native_voices: bool = False  # the multi-speaker call takes a reference per speaker
     voice_pattern: str | None = None
     voices: list[str] = field(default_factory=list)
     aliases: list[str] = field(default_factory=list)

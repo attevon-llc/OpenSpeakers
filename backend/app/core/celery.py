@@ -35,6 +35,9 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,  # Don't prefetch — one task at a time (GPU)
     task_acks_late=True,  # Ack after completion for reliability
     task_reject_on_worker_lost=True,
+    # An unacknowledged task is redelivered after this, so it must outlast the longest script.
+    # https://docs.celeryq.dev/en/stable/getting-started/backends-and-brokers/redis.html#visibility-timeout
+    broker_transport_options={"visibility_timeout": 6 * 3600},
     # One queue per worker image (configs/models.yaml) plus transcription.
     task_queues=[Queue(name) for name in [*queue_names(), "tts.asr"]],
     # Default routes (overridden at dispatch time for model-specific routing)

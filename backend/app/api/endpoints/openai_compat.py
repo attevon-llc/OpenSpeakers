@@ -34,6 +34,7 @@ from app.gpu.state import read_states
 from app.schemas.models import FeedModel, FeedPool, StatusFeed
 from app.services.audio import FORMATS, convert
 from app.services.jobs import move_job
+from app.services.script import MAX_TEXT_CHARS
 from app.services.speech import is_builtin_voice, new_job, submit
 from app.services.voices import find_profile
 
@@ -72,7 +73,12 @@ class VoiceRef(BaseModel):
 
 class OpenAISpeechRequest(BaseModel):
     model: str = Field("tts-1", description="A model id or alias from /v1/models")
-    input: str = Field(..., min_length=1, max_length=4096)
+    input: str = Field(
+        ...,
+        min_length=1,
+        max_length=MAX_TEXT_CHARS,
+        description="Long input is split at sentence ends and joined into one file",
+    )
     voice: str | VoiceRef = Field(
         "alloy",
         description="OpenAI voice name, built-in voice, or a saved voice's id or name "

@@ -314,6 +314,11 @@ class ModelManager:
             for model_id, state in list(self._published.items()):
                 self._publish(model_id, state)
 
+    def still_working(self) -> None:
+        """A part of a long job finished: the hang limit applies to the next one."""
+        if self._session_started is not None:
+            self._session_started = self._clock()
+
     def check_hung(self) -> None:
         started, on_timeout = self._session_started, self._on_timeout
         if started is None or self._clock() - started <= self.max_session_seconds:

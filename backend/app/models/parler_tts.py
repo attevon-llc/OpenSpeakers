@@ -121,6 +121,12 @@ class ParlerTTSModel(TTSModelBase):
         input_ids = self._tokenizer(description, return_tensors="pt").input_ids.to(self._device)
         prompt_ids = self._tokenizer(request.text, return_tensors="pt").input_ids.to(self._device)
 
+        # The description only loosely fixes the voice; a seed keeps the parts alike.
+        if "seed" in request.extra:
+            import torch
+
+            torch.manual_seed(int(request.extra["seed"]))
+
         generation = self._model.generate(
             input_ids=input_ids,
             prompt_input_ids=prompt_ids,

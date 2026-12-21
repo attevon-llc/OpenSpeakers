@@ -30,6 +30,10 @@ class ModelInfo(BaseModel):
     load_seconds: float | None = None
     supports_cloning: bool
     standby: bool = False  # if True, model stays loaded between requests
+    max_speakers: int  # speakers in a script
+    max_text_chars: int
+    requires_voice: bool
+    speaker_note: str  # this model's rule for speakers' voices, empty if none
     keep_alive_seconds_remaining: float | None = None  # None = no TTL set; -1 or inf = indefinite
 
 

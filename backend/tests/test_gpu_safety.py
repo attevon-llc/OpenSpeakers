@@ -76,3 +76,15 @@ def test_a_finished_session_is_never_hung() -> None:
     rig.now += 10_000
     rig.manager.check_hung()
     assert calls == []
+
+
+def test_a_long_job_that_keeps_finishing_parts_is_not_hung() -> None:
+    rig = _rig()
+    calls: list[str] = []
+    rig.manager._kill_process = lambda: calls.append("kill")
+    with rig.manager.session("f5-tts"):
+        for _part in range(3):
+            rig.now += rig.manager.max_session_seconds - 1
+            rig.manager.check_hung()
+            rig.manager.still_working()
+    assert calls == []

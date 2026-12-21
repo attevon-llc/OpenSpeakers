@@ -11,8 +11,9 @@ from __future__ import annotations
 import io
 import logging
 import wave
+from dataclasses import replace
 
-from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
+from app.models.base import GenerateRequest, GenerateResult, SpeakerVoice, TTSModelBase
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +79,7 @@ class DiaTTSModel(TTSModelBase):
             wav, sr = _sf.read(src, dtype="float32", always_2d=True)
             audio = _torch.from_numpy(wav.T)  # (channels, samples)
             if sr != target_sr:
-                import torchaudio.functional as _F  # noqa: N812
+                import torchaudio.functional as _F  # noqa: N812  # torchaudio convention
 
                 audio = _F.resample(audio, sr, target_sr)
             if audio.shape[0] > 1:
@@ -102,6 +103,23 @@ class DiaTTSModel(TTSModelBase):
         except ImportError:
             pass
 
+    def generate_dialogue(
+        self,
+        turns: list[tuple[int, str]],
+        voices: list[SpeakerVoice],
+        request: GenerateRequest,
+    ) -> GenerateResult:
+        """Dia's own two-speaker form. Saved voices go turn by turn instead."""
+        if voices:
+            raise ValueError("Dia takes one reference clip per call")
+        lines: list[str] = []
+        previous = None
+        for speaker, text in turns:
+            # Upstream asks for alternating tags, so one speaker's turns are merged.
+            lines.append(text if speaker == previous else f"[S{speaker + 1}] {text}")
+            previous = speaker
+        return self.generate(replace(request, text=" ".join(lines), voice_id=None))
+
     def generate(self, request: GenerateRequest) -> GenerateResult:
         if not self._loaded or self._model is None:
             raise RuntimeError("Dia 1.6B is not loaded")
@@ -123,6 +141,11 @@ class DiaTTSModel(TTSModelBase):
         top_p = float(request.extra.get("top_p", 0.90))
         cfg_filter_top_k = int(request.extra.get("cfg_filter_top_k", 50))
         use_torch_compile = bool(request.extra.get("use_torch_compile", False))
+        # Without a seed an unprompted call invents new voices each time.
+        if "seed" in request.extra:
+            import torch
+
+            torch.manual_seed(int(request.extra["seed"]))
 
         if is_cloning:
             ref_text = (request.extra.get("ref_text") or "").strip()
@@ -225,7 +248,7 @@ class DiaTTSModel(TTSModelBase):
             format="wav",
         )
 
-    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002
+    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002  # base class signature
         """Dia uses reference audio for voice conditioning."""
         from pathlib import Path
 

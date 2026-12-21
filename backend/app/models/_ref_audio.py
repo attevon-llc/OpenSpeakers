@@ -110,7 +110,7 @@ def _to_mono(audio: np.ndarray) -> np.ndarray:
     return audio.mean(axis=-1)
 
 
-def _resample(audio: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
+def resample(audio: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
     """Resample ``audio`` to ``target_sr``. Prefers torchaudio (fast, available
     in worker containers); falls back to librosa when torch is absent (e.g., the
     API container). Both produce comparable quality at speech rates."""
@@ -230,7 +230,7 @@ def prepare_reference(
     # conversions); clip before downstream processing so RMS/peak math is sane.
     audio = np.clip(audio, -1.0, 1.0)
 
-    audio = _resample(audio, orig_sr, target_sr)
+    audio = resample(audio, orig_sr, target_sr)
 
     if trim_silence:
         audio = _trim_silence(audio)

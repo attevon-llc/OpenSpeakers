@@ -13,6 +13,7 @@ from app.core.config import settings
 from app.core.registry import ModelSpec, get_registry, model_info
 from app.gpu.state import read_states
 from app.schemas.models import GpuMemory, ModelInfo, ModelsStatus, ModelState
+from app.services.script import MAX_SPEAKERS, MAX_TEXT_CHARS, speaker_note
 from app.tasks import residency_tasks
 
 router = APIRouter(prefix="/models", tags=["models"])
@@ -20,6 +21,12 @@ router = APIRouter(prefix="/models", tags=["models"])
 
 def _describe(spec: ModelSpec, states: dict[str, dict]) -> ModelInfo:
     info = model_info(spec)
+    info.update(
+        max_speakers=MAX_SPEAKERS,
+        max_text_chars=MAX_TEXT_CHARS,
+        requires_voice=spec.requires_voice,
+        speaker_note=speaker_note(spec),
+    )
     state = states.get(spec.id)
     if state:
         info["status"] = state["state"]

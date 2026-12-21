@@ -14,6 +14,9 @@
 # free_voice       any text is accepted as a voice (description-driven models)
 # requires_voice   the OpenAI API refuses it without a cloned voice
 # reference_max_seconds  longer reference clips are cut at a sentence end
+# max_chunk_chars  longest text of one call (default 500); longer text is split at sentence ends
+# native_speakers  speakers one call can voice (0 = a script is generated turn by turn)
+# native_voices    the multi-speaker call takes a reference clip per speaker
 # standby          stays loaded, is never evicted and never waits for the GPU lease
 # exit_on_unload   unloading does not return the VRAM, so the worker process exits instead
 
@@ -31,6 +34,7 @@ models:
     license: Apache-2.0
     vram_gb: 0.5
     load_seconds: null
+    max_chunk_chars: 2000
     standby: true
     aliases: [tts-1]
     voices: [en-female-1, en-male-1, en-female-2, en-male-2, fr-female-1, ja-female-1, zh-female-1]
@@ -58,6 +62,7 @@ models:
     license: MIT
     vram_gb: 4.5
     load_seconds: null
+    max_chunk_chars: 1000
     voices:
       - en-Carter
       - en-Davis
@@ -88,6 +93,9 @@ models:
     vram_gb: 12.0
     reference_max_seconds: 60
     load_seconds: null
+    max_chunk_chars: 3000
+    native_speakers: 4
+    native_voices: true
     description: Microsoft VibeVoice 1.5B — zero-shot voice cloning, multi-speaker, long-form TTS
 
   fish-speech-s2:
@@ -104,6 +112,9 @@ models:
     vram_gb: 8.0
     reference_max_seconds: 15
     load_seconds: null
+    max_chunk_chars: 1000
+    native_speakers: 4
+    native_voices: true
     description: Fish Audio S2-Pro — zero-shot voice cloning, emotion tags, 80+ languages
 
   qwen3-tts:
@@ -120,6 +131,7 @@ models:
     vram_gb: 10.0
     reference_max_seconds: 30
     load_seconds: null
+    max_chunk_chars: 600
     voices: [Ryan, Aiden, Vivian, Serena, Uncle_Fu, Dylan, Eric, Ono_Anna, Sohee]
     default_voice: Ryan
     description: Qwen3 TTS — large multilingual model
@@ -138,6 +150,7 @@ models:
     vram_gb: 3.0
     reference_max_seconds: 12
     load_seconds: null
+    max_chunk_chars: 1000
     aliases: [tts-1-nano]
     description: F5-TTS — flow matching, zero-shot cloning, 15x realtime speed
 
@@ -155,6 +168,7 @@ models:
     vram_gb: 5.0
     reference_max_seconds: 30
     load_seconds: null
+    max_chunk_chars: 300
     description: Resemble AI Chatterbox — emotion exaggeration control, zero-shot cloning
 
   orpheus-3b:
@@ -170,6 +184,7 @@ models:
     license: Apache-2.0
     vram_gb: 7.0
     load_seconds: null
+    max_chunk_chars: 200  # upstream stops at 1200 audio tokens, about 14 s
     exit_on_unload: true
     aliases: [tts-1-hd]
     voices: [zoe, zac, jess, leo, mia, julia, leah]
@@ -191,6 +206,7 @@ models:
     vram_gb: 5.0
     reference_max_seconds: 30
     load_seconds: null
+    max_chunk_chars: 500
     description: FunAudioLLM CosyVoice 2.0 — zero-shot cloning, voice design via text
 
   parler-tts:
@@ -207,6 +223,7 @@ models:
     license: Apache-2.0
     vram_gb: 3.0
     load_seconds: null
+    max_chunk_chars: 250
     voices: [default-female, warm-female, authoritative-male, excited, whisper, elderly-male]
     default_voice: default-female
     description: Parler TTS Mini — describe any voice in natural language, no reference audio needed
@@ -225,4 +242,6 @@ models:
     vram_gb: 10.0
     reference_max_seconds: 10
     load_seconds: null
+    max_chunk_chars: 250  # upstream: over 20 s of audio turns unnaturally fast
+    native_speakers: 2
     description: Nari Labs Dia 1.6B — dialogue with [S1]/[S2] speaker tags and nonverbal sounds

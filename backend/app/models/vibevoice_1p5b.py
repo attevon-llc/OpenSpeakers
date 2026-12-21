@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 
 from app.core.config import settings
-from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
+from app.models.base import GenerateRequest, GenerateResult, SpeakerVoice, TTSModelBase
 
 logger = logging.getLogger(__name__)
 
@@ -126,9 +126,6 @@ class VibeVoice1p5BModel(TTSModelBase):
             torch.cuda.empty_cache()
 
     def generate(self, request: GenerateRequest) -> GenerateResult:
-        import soundfile as sf
-        import torch
-
         if not self._loaded or self._model is None:
             raise RuntimeError("VibeVoice 1.5B model is not loaded")
 
@@ -138,10 +135,33 @@ class VibeVoice1p5BModel(TTSModelBase):
             text = request.text
         else:
             speaker_id = request.extra.get("speaker_id", 0)
-            text = f"Speaker {speaker_id}: {request.text}"
+            # The processor reads one line per turn and drops unlabelled ones.
+            text = f"Speaker {speaker_id}: {' '.join(request.text.split())}"
 
         # Prepare voice samples for cloning if a voice profile is set
-        voice_samples = self._load_voice_samples(request.voice_id)
+        return self._render(text, self._load_voice_samples(request.voice_id), request)
+
+    def generate_dialogue(
+        self,
+        turns: list[tuple[int, str]],
+        voices: list[SpeakerVoice],
+        request: GenerateRequest,
+    ) -> GenerateResult:
+        """The processor pairs ``voice_samples[n]`` with ``Speaker n``."""
+        if not self._loaded or self._model is None:
+            raise RuntimeError("VibeVoice 1.5B model is not loaded")
+
+        script = "\n".join(f"Speaker {s}: {' '.join(text.split())}" for s, text in turns)
+        samples = [sample for v in voices for sample in self._load_voice_samples(v.voice_id) or []]
+        if len(samples) != len(voices):
+            raise RuntimeError("A speaker's reference audio is missing")
+        return self._render(script, samples, request)
+
+    def _render(
+        self, text: str, voice_samples: list | None, request: GenerateRequest
+    ) -> GenerateResult:
+        import soundfile as sf
+        import torch
 
         # Build processor inputs. Upstream demo wraps voice_samples in an outer
         # list (batch dimension) and asks for an attention mask. Both matter:
@@ -208,7 +228,7 @@ class VibeVoice1p5BModel(TTSModelBase):
             format="wav",
         )
 
-    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002
+    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002  # base class signature
         """Store reference audio path for zero-shot cloning at generate time.
 
         The 1.5B model does zero-shot voice cloning by passing voice_samples

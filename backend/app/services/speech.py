@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.registry import ModelSpec, queue_for
 from app.db.models import JobStatus, TTSJob, VoiceProfile
 from app.services.jobs import move_job
+from app.services.script import MAX_TEXT_CHARS, Turn, transcript, voice_error
 from app.services.voices import as_uuid, find_profile
 from app.tasks.tts_tasks import generate_tts
 
@@ -67,6 +68,43 @@ def new_job(
         parameters=parameters,
         status=JobStatus.PENDING,
     )
+
+
+def script_job(
+    db: Session,
+    spec: ModelSpec,
+    voices: list[str | None],
+    turns: list[Turn],
+    parameters: dict,
+) -> TTSJob:
+    """One job for a whole script. Speakers nobody uses are dropped."""
+    turns = [(speaker, text.strip()) for speaker, text in turns if text.strip()]
+    if not turns:
+        raise SpeechError(400, "The script has no text")
+    length = sum(len(text) for _, text in turns)
+    if length > MAX_TEXT_CHARS:
+        raise SpeechError(
+            400, f"The script is {length:,} characters; the limit is {MAX_TEXT_CHARS:,}"
+        )
+    used = sorted({speaker for speaker, _ in turns})
+    if used[-1] >= len(voices):
+        raise SpeechError(400, f"The script names speaker {used[-1] + 1}, who has no voice entry")
+
+    resolved: list[str | None] = []
+    for speaker in used:
+        voice, profile = None, None
+        if voices[speaker]:
+            voice, profile = resolve_voice(db, spec, voices[speaker])
+            if not (profile or spec.free_voice or is_builtin_voice(spec, voice)):
+                raise SpeechError(400, f"Unknown voice {voice!r} for model {spec.id}")
+        resolved.append(voice)
+    problem = voice_error(spec, [voice is not None for voice in resolved])
+    if problem:
+        raise SpeechError(400, problem)
+
+    turns = [(used.index(speaker), text) for speaker, text in turns]
+    parameters["script"] = {"speakers": resolved, "turns": [list(turn) for turn in turns]}
+    return new_job(spec, transcript(turns), None, None, parameters)
 
 
 def submit(db: Session, jobs: list[TTSJob]) -> None:

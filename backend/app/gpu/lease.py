@@ -34,7 +34,7 @@ class GpuLease:
     def __init__(
         self,
         lock_factory: Callable,
-        wait_seconds: float = 900,
+        wait_seconds: float = 3 * 3600,  # a long script on the same GPU can take an hour
         extend_every: float = LEASE_TIMEOUT_SECONDS / 3,
     ) -> None:
         self._lock_factory = lock_factory
