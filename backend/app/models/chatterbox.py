@@ -61,8 +61,8 @@ class ChatterboxModel(TTSModelBase):
         if not self._loaded or self._model is None:
             raise RuntimeError("Chatterbox is not loaded")
 
+        import soundfile as sf
         import torch
-        import torchaudio
 
         from app.models._ref_audio import ReferenceAudioError, prepare_reference_to_file
 
@@ -115,7 +115,7 @@ class ChatterboxModel(TTSModelBase):
         duration = wav.shape[-1] / sr
 
         buf = io.BytesIO()
-        torchaudio.save(buf, wav.cpu(), sr, format="wav")
+        sf.write(buf, wav.cpu().numpy().T, sr, format="WAV")
         buf.seek(0)
 
         return GenerateResult(

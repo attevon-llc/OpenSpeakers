@@ -97,8 +97,8 @@ class CosyVoice2Model(TTSModelBase):
         if not self._loaded or self._model is None:
             raise RuntimeError("CosyVoice 2.0 is not loaded")
 
+        import soundfile as sf
         import torch
-        import torchaudio
 
         ref_audio = None
         if request.voice_id and Path(request.voice_id).exists():
@@ -197,7 +197,7 @@ class CosyVoice2Model(TTSModelBase):
         duration = audio.shape[-1] / sr
 
         buf = io.BytesIO()
-        torchaudio.save(buf, audio.cpu(), sr, format="wav")
+        sf.write(buf, audio.cpu().numpy().T, sr, format="WAV")
         buf.seek(0)
 
         return GenerateResult(
@@ -207,7 +207,7 @@ class CosyVoice2Model(TTSModelBase):
             format="wav",
         )
 
-    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002
+    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002  # interface argument
         if not Path(audio_path).exists():
             raise FileNotFoundError(f"Reference audio not found: {audio_path}")
         return {"reference_audio_path": audio_path, "model": self.model_id}
