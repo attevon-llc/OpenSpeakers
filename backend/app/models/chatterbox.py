@@ -33,6 +33,7 @@ class ChatterboxModel(TTSModelBase):
     def __init__(self) -> None:
         self._model = None
         self._device = "cuda"
+        self._default_conds = None
 
     def load(self, device: str = "cuda") -> None:
         logger.info("Loading Chatterbox on %s", device)
@@ -40,6 +41,8 @@ class ChatterboxModel(TTSModelBase):
         from chatterbox.tts import ChatterboxTTS
 
         self._model = ChatterboxTTS.from_pretrained(device=device)
+        # A cloning call replaces ``conds``; keep the built-in voice to restore it.
+        self._default_conds = self._model.conds
         self._loaded = True
         logger.info("Chatterbox loaded on %s", device)
 
@@ -94,6 +97,9 @@ class ChatterboxModel(TTSModelBase):
         if "seed" in request.extra:
             torch.manual_seed(int(request.extra["seed"]))
 
+        if cleaned_path is None:
+            self._model.conds = self._default_conds
+
         wav = self._model.generate(
             request.text,
             audio_prompt_path=str(cleaned_path) if cleaned_path is not None else None,
@@ -119,7 +125,7 @@ class ChatterboxModel(TTSModelBase):
             format="wav",
         )
 
-    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002
+    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002  # base class signature
         if not Path(audio_path).exists():
             raise FileNotFoundError(f"Reference audio not found: {audio_path}")
         return {"reference_audio_path": audio_path, "model": self.model_id}
