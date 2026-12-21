@@ -1,0 +1,15 @@
+# Puts the API on an existing Docker network so another container (Open WebUI) reaches it by name:
+# http://openspeakers-api:8080/v1. Add this file to COMPOSE_FILE and set OPENWEBUI_NETWORK.
+
+services:
+  backend:
+    networks:
+      default:
+      openwebui:
+        aliases:
+          - openspeakers-api
+
+networks:
+  openwebui:
+    external: true
+    name: ${OPENWEBUI_NETWORK:?set OPENWEBUI_NETWORK to an existing Docker network}
