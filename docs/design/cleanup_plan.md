@@ -379,3 +379,19 @@ Reference transcription with word timestamps: **yes, upgrade from faster-whisper
   Its [card](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) reports lower Open ASR Leaderboard WER than whisper-large-v3 (5.77 vs 8.24); timestamp accuracy and CPU speed are unmeasured here. It does not compare with whisper small.
 - Not chosen: [`moondream/parakeet-ultra`](https://huggingface.co/moondream/parakeet-ultra) (CC-BY-4.0, word timestamps, no Chinese or Japanese);
   [`Qwen/Qwen3-ASR-0.6B`](https://huggingface.co/Qwen/Qwen3-ASR-0.6B) (needs `Qwen/Qwen3-ForcedAligner-0.6B` for timestamps, 11 languages).
+
+## 10. Runtime model and GPU settings in the UI
+
+Owner request 2026-12-21. Starts after the backend review merges; comes before section 8.
+
+- `.env` keeps only installation facts: secrets, ports, paths, and `ALLOWED_GPUS` (the cards the
+  stack may use at all, default `0`). Workers see exactly those cards.
+- Postgres holds the changeable settings, edited in the UI and applied without a restart: per model
+  GPU (or automatic), enabled, keep loaded, idle unload seconds, memory cap; global defaults. Values
+  from `.env` and `configs/models.yaml` only seed the defaults.
+- API: `GET /api/gpus` (index, name, memory total and free), `GET|PATCH /api/models/{id}/settings`.
+  Workers read the settings before each load; a GPU change unloads the model first. Engines that bind
+  a card at process start (vLLM) restart their worker.
+- UI: Models page gets a card picker and the settings above, showing free memory and refusing a model
+  that cannot fit.
+- Checks: unit tests for resolution and fit; a live move of one model between two allowed cards.
