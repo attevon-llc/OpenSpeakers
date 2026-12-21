@@ -67,7 +67,7 @@ vibevoice_code="$(from_repo "${vibevoice_code:-vibevoice-repo}")"
 audio="$(setting AUDIO_OUTPUT_DIR)"
 audio="$(from_repo "${audio:-audio_output}")"
 whisper="$(setting WHISPER_MODEL)"
-whisper="${whisper:-large-v3-turbo}"
+whisper="${whisper:-small}"
 
 if command -v hf > /dev/null; then
     HF=(hf)
