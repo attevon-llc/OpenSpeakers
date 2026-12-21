@@ -486,3 +486,36 @@ Ordered work list (each with a unit test; paths under `backend/app/` or `fronten
 
 Later, not now: move speech-to-text to a Rust engine for speed, once this
 backend works over the network.
+
+## 15. Status and remaining work
+
+Live run on the deployed stack, 2026-12-21, ended early when the GPUs were recalled.
+
+Verified:
+
+- Chatterbox Turbo cloning: four speakers pass both speaker scorers.
+- Voice design, save to library, speak with F5-TTS (match 0.88).
+- VibeVoice 7B two-speaker script.
+- Orpheus on a chosen card with a 12 GB cap (first run); transcription of results.
+- UI in headless Chromium at 1440 and 390 px: every page loads without console errors or
+  overflow; cloning from an uploaded clip, reference playback in the voice drawer, history
+  playback and download, and the model settings dialog work.
+- Backend tests: 362 passed, 2 skipped; `test_version.py` fails only where the override file
+  does not mount `pyproject.toml` and `VERSION`, and passes with them mounted.
+
+Not verified:
+
+- One saved voice scored across the other cloning models in one run.
+- Voice conversion (Chatterbox, CosyVoice).
+- Websocket audio chunks (CosyVoice, Fish, VibeVoice 0.5B, Parler).
+- A second Orpheus generation in the same load, and the Orpheus decoder-card fix on a card
+  other than the first (covered by a unit test only).
+- Generating with a cloned voice and running a two-speaker script from the browser.
+
+Left:
+
+- The GPU worker images are rebuilt but their containers are stopped; start them with
+  `docker compose up -d` when a card is free.
+- VibeVoice 7B kept about 18 GB of GPU memory after "unload" until the worker restarted.
+- When the Orpheus decoder thread fails, the library never ends the stream, so the job stays
+  running and holds the GPU lease until the worker restarts.
