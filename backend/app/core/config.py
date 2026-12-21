@@ -99,6 +99,10 @@ class Settings(BaseSettings):
     # surprise 600 MB download in the worker container).
     F5_TTS_AUTO_TRANSCRIBE: bool = True
 
+    # OpenAI-compatible API. An empty token means no authentication on /v1.
+    API_TOKEN: str = ""
+    OPENAI_WAIT_SECONDS: float = 300  # Open WebUI's default client timeout
+
     # CORS — comma-separated origins. The defaults cover the standard dev setup
     # (Vite on 5173, docker-compose mapping to 5200, and the docker network).
     CORS_ALLOW_ORIGINS: str = (
