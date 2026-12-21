@@ -1,5 +1,7 @@
 /** Lucide icons (ISC), one deep import each so the bundle holds only these. */
 import type { LucideIcon } from '@lucide/svelte';
+import ArrowDown from '@lucide/svelte/icons/arrow-down';
+import ArrowUp from '@lucide/svelte/icons/arrow-up';
 import AudioLines from '@lucide/svelte/icons/audio-lines';
 import Columns2 from '@lucide/svelte/icons/columns-2';
 import Copy from '@lucide/svelte/icons/copy';
@@ -22,6 +24,8 @@ import Upload from '@lucide/svelte/icons/upload';
 import X from '@lucide/svelte/icons/x';
 
 export const ICONS = {
+  'arrow-down': ArrowDown,
+  'arrow-up': ArrowUp,
   'audio-lines': AudioLines,
   'columns-2': Columns2,
   copy: Copy,

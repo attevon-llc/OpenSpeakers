@@ -2,7 +2,14 @@
   import { onMount, tick, untrack } from 'svelte';
   import { page } from '$app/state';
   import { errorText } from '#lib/api/client.js';
-  import { getAudioUrl, getJob, listJobs, type TTSJob } from '#lib/api/tts.js';
+  import {
+    getAudioUrl,
+    getJob,
+    listJobs,
+    type GenerateRequest,
+    type JobScript,
+    type TTSJob,
+  } from '#lib/api/tts.js';
   import {
     listBuiltinVoices,
     listVoices,
@@ -12,21 +19,23 @@
   import { Generation } from '#lib/generation.svelte.js';
   import { buildExtra, defaultValues, MODEL_TAGS, type ParamValues } from '#lib/params.js';
   import { modelStore } from '#lib/stores/models.svelte.js';
+  import { parseScript, scriptText } from '#lib/script.js';
   import { toast } from '#lib/stores/toast.svelte.js';
   import AudioPlayer from '#lib/components/AudioPlayer.svelte';
-  import DialogueEditor from '#lib/components/DialogueEditor.svelte';
   import GenerationStatus from '#lib/components/GenerationStatus.svelte';
   import JobCard from '#lib/components/jobs/JobCard.svelte';
   import ModelSelect from '#lib/components/ModelSelect.svelte';
   import ModelState from '#lib/components/ModelState.svelte';
   import ParamFields from '#lib/components/ParamFields.svelte';
+  import ScriptEditor, { toLine, type Line } from '#lib/components/ScriptEditor.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import PageHeader from '#lib/components/ui/PageHeader.svelte';
   import PageShell from '#lib/components/ui/PageShell.svelte';
   import VoiceMatch from '#lib/components/VoiceMatch.svelte';
 
   const MODEL_KEY = 'openspeakers:selected_model';
-  const MAX_CHARS = 4096;
+  const MODE_KEY = 'openspeakers:speech_mode';
+  const MAX_CHARS = 4096; // Short mode; a script's limit comes from the server.
 
   let modelId = $state('');
   let voiceId = $state('');
@@ -37,7 +46,9 @@
   let format = $state<'wav' | 'mp3' | 'ogg'>('wav');
   let seed = $state('');
   let values = $state<ParamValues>({});
-  let dialogue = $state(false);
+  let mode = $state<'short' | 'script'>('short');
+  let speakers = $state(['', '']);
+  let lines = $state<Line[]>([toLine({ speaker: 0, text: '' }), toLine({ speaker: 1, text: '' })]);
   let builtin = $state<BuiltinVoice[]>([]);
   let saved = $state<VoiceProfile[]>([]);
   let recent = $state<TTSJob[]>([]);
@@ -48,13 +59,17 @@
   $effect(() => () => run.reset());
 
   const model = $derived(modelStore.get(modelId));
+  const script = $derived(mode === 'script');
+  const length = $derived(script ? scriptText(lines).length : text.length);
+  const maxChars = $derived(script ? (model?.maxTextChars ?? 0) : MAX_CHARS);
   const canGenerate = $derived(
-    !!model && !!text.trim() && text.length <= MAX_CHARS && !run.busy
+    !!model && length > 0 && (script || !!text.trim()) && length <= maxChars && !run.busy
   );
   let generateButton = $state<HTMLButtonElement>();
   const job = $derived(run.phase === 'complete' ? run.job : null);
 
   onMount(() => {
+    if (localStorage.getItem(MODE_KEY) === 'script') mode = 'script';
     void start();
   });
 
@@ -82,8 +97,15 @@
     if (reuse) {
       try {
         const old = await getJob(reuse);
-        text = old.text;
-        choose(old.model_id, old.voice_profile_id ?? old.voice_id ?? '');
+        const stored = old.parameters?.script as JobScript | undefined;
+        mode = stored ? 'script' : 'short';
+        if (stored) {
+          speakers = stored.speakers.map((v) => v ?? '');
+          lines = stored.turns.map(([speaker, line]) => toLine({ speaker, text: line }));
+        } else {
+          text = old.text;
+        }
+        choose(old.model_id, old.voice_profile_id ?? old.voice_id ?? '', !!stored);
       } catch (err) {
         toast.error(errorText(err));
       }
@@ -93,7 +115,7 @@
   }
 
   /** Voices and parameters belong to a model, so they change together. */
-  function choose(id: string, voice = '') {
+  function choose(id: string, voice = '', keepSpeakers = false) {
     modelId = id;
     voiceId = voice;
     values = defaultValues(id);
@@ -102,12 +124,11 @@
     const next = modelStore.get(id);
     if (!next) return;
     localStorage.setItem(MODEL_KEY, id);
-    if (!next.dialogue) dialogue = false;
     if (next.languages.length && !next.languages.includes(language)) language = next.languages[0];
-    void loadVoices(id);
+    void loadVoices(id, keepSpeakers);
   }
 
-  async function loadVoices(id: string) {
+  async function loadVoices(id: string, keepSpeakers: boolean) {
     const [presets, profiles] = await Promise.all([
       listBuiltinVoices(id).catch(() => []),
       listVoices(id)
@@ -117,6 +138,30 @@
     if (id !== modelId) return;
     builtin = presets;
     saved = profiles;
+    if (!keepSpeakers) assignVoices();
+  }
+
+  /** Keeps each speaker's voice if this model has it, else gives each another preset. */
+  function assignVoices() {
+    const known = new Set([...saved, ...builtin].map((v) => v.id));
+    speakers = speakers.map((voice, i) =>
+      known.has(voice) ? voice : (builtin[i % builtin.length]?.id ?? '')
+    );
+  }
+
+  /** Text already typed becomes the first turns, so switching loses nothing. */
+  function setMode(next: 'short' | 'script') {
+    mode = next;
+    localStorage.setItem(MODE_KEY, next);
+    if (next !== 'script' || !text.trim() || scriptText(lines)) return;
+    try {
+      const parsed = parseScript(text, model?.maxSpeakers ?? 4);
+      while (speakers.length < parsed.speakers) speakers.push('');
+      lines = parsed.turns.map(toLine);
+      assignVoices();
+    } catch {
+      lines = [toLine({ speaker: 0, text: text.trim() })];
+    }
   }
 
   async function loadRecent() {
@@ -127,17 +172,24 @@
 
   async function generate() {
     if (!canGenerate || !model) return;
+    const settings: Omit<GenerateRequest, 'text' | 'voice_id'> = {
+      model_id: model.id,
+      language,
+      speed,
+      pitch,
+      output_format: format,
+      extra: buildExtra(values, seed),
+    };
     const done = await run.start(
-      {
-        model_id: model.id,
-        text: text.trim(),
-        voice_id: voiceId || null,
-        language,
-        speed,
-        pitch,
-        output_format: format,
-        extra: buildExtra(values, seed),
-      },
+      script
+        ? {
+            ...settings,
+            speakers: speakers.map((voice) => ({ voice_id: voice || null })),
+            turns: lines
+              .filter((l) => l.text.trim())
+              .map((l) => ({ speaker: l.speaker, text: l.text })),
+          }
+        : { ...settings, text: text.trim(), voice_id: voiceId || null },
       { stream: model.streaming }
     );
     if (done) await Promise.all([loadRecent(), modelStore.refresh()]);
@@ -171,20 +223,49 @@
     </div>
   {/if}
 
+  <div class="mb-4 flex flex-wrap items-center gap-2">
+    <div class="flex gap-1" role="group" aria-label="Mode">
+      <button
+        type="button"
+        class="btn"
+        aria-pressed={!script}
+        disabled={run.busy}
+        onclick={() => setMode('short')}
+      >
+        Short
+      </button>
+      <button
+        type="button"
+        class="btn"
+        aria-pressed={script}
+        disabled={run.busy}
+        onclick={() => setMode('script')}
+      >
+        Script
+      </button>
+    </div>
+    <p class="text-meta text-fg-2">
+      {script
+        ? 'Long text and several speakers, joined into one audio file.'
+        : 'One voice, one short piece of text.'}
+    </p>
+  </div>
+
   <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
     <div class="space-y-4">
       <section class="surface space-y-2 p-4">
-        <div class="flex items-center justify-between gap-2">
-          <label class="label mb-0" for="tts-text">Text</label>
-          {#if model?.dialogue}
-            <label class="flex items-center gap-2 text-meta text-fg-2">
-              <input type="checkbox" bind:checked={dialogue} /> Dialogue mode
-            </label>
-          {/if}
-        </div>
-        {#if dialogue && model?.dialogue}
-          <DialogueEditor format={model.dialogueFormat} bind:value={text} disabled={run.busy} />
+        {#if script}
+          <ScriptEditor
+            bind:speakers
+            bind:lines
+            {builtin}
+            {saved}
+            maxSpeakers={model?.maxSpeakers ?? 4}
+            note={model?.speakerNote}
+            disabled={run.busy}
+          />
         {:else}
+          <label class="label mb-0" for="tts-text">Text</label>
           <textarea
             id="tts-text"
             class="input"
@@ -202,7 +283,11 @@
           {/if}
         {/if}
         <div class="flex items-center justify-between gap-2">
-          <span class="text-caption text-fg-3 tabular-nums">{text.length} / {MAX_CHARS}</span>
+          <span
+            class="text-caption tabular-nums {length > maxChars && model
+              ? 'text-danger-text'
+              : 'text-fg-3'}">{length} / {maxChars} characters</span
+          >
           <button
             type="button"
             class="btn btn-primary"
@@ -251,25 +336,31 @@
           <p class="text-meta text-fg-2">{model.help || model.description}</p>
         {/if}
 
-        <label class="label mb-0" for="voice">Voice</label>
-        <select id="voice" class="select" bind:value={voiceId} disabled={run.busy}>
-          <option value="">Default voice</option>
-          {#if saved.length}
-            <optgroup label="My voices">
-              {#each saved as v (v.id)}
-                <option value={v.id}>{v.name}</option>
-              {/each}
-            </optgroup>
+        {#if !script}
+          <label class="label mb-0" for="voice">Voice</label>
+          <select id="voice" class="select" bind:value={voiceId} disabled={run.busy}>
+            <option value="">Default voice</option>
+            {#if saved.length}
+              <optgroup label="My voices">
+                {#each saved as v (v.id)}
+                  <option value={v.id}>{v.name}</option>
+                {/each}
+              </optgroup>
+            {/if}
+            {#if builtin.length}
+              <optgroup label="Built-in voices">
+                {#each builtin as v (v.id)}
+                  <option value={v.id}>{v.name}</option>
+                {/each}
+              </optgroup>
+            {/if}
+          </select>
+          {#if model?.cloning && !saved.length}
+            <p class="text-meta text-fg-2">
+              No saved voice for this model yet. <a class="underline" href="/clone">Clone one</a>.
+            </p>
           {/if}
-          {#if builtin.length}
-            <optgroup label="Built-in voices">
-              {#each builtin as v (v.id)}
-                <option value={v.id}>{v.name}</option>
-              {/each}
-            </optgroup>
-          {/if}
-        </select>
-        {#if model?.cloning && !saved.length}
+        {:else if model?.cloning && !saved.length}
           <p class="text-meta text-fg-2">
             No saved voice for this model yet. <a class="underline" href="/clone">Clone one</a>.
           </p>

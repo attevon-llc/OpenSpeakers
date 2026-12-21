@@ -5,10 +5,12 @@
 import { errorText } from '#lib/api/client.js';
 import {
   cancelJob,
+  generateScript,
   generateTTS,
   isFinished,
   pollJob,
   type GenerateRequest,
+  type ScriptRequest,
   type TTSJob,
 } from '#lib/api/tts.js';
 import { JobProgressSocket, type ProgressEvent } from '#lib/api/ws.js';
@@ -31,6 +33,8 @@ export class Generation {
   phase = $state<Phase>('idle');
   job = $state<TTSJob | null>(null);
   error = $state('');
+  /** "Part 3 of 12" for jobs generated in parts. */
+  part = $state('');
   elapsed = $state(0);
   streaming = $state(false);
   #jobId = '';
@@ -45,7 +49,10 @@ export class Generation {
     return this.phase === 'queued' || this.phase === 'loading' || this.phase === 'generating';
   }
 
-  async start(request: GenerateRequest, { stream = false } = {}): Promise<TTSJob | null> {
+  async start(
+    request: GenerateRequest | ScriptRequest,
+    { stream = false } = {}
+  ): Promise<TTSJob | null> {
     this.reset();
     const run = this.#run;
     this.phase = 'queued';
@@ -53,7 +60,8 @@ export class Generation {
     const startedAt = Date.now();
     this.#timer = setInterval(() => (this.elapsed = (Date.now() - startedAt) / 1000), 250);
     try {
-      const { job_id } = await generateTTS(request);
+      const { job_id } =
+        'turns' in request ? await generateScript(request) : await generateTTS(request);
       if (run !== this.#run) {
         if (this.#cancelledRun === run) await cancelJob(job_id).catch(() => {});
         return null;
@@ -61,10 +69,16 @@ export class Generation {
       this.#jobId = job_id;
       this.#socket = new JobProgressSocket(job_id, (event) => this.#onEvent(event));
       this.#socket.connect();
-      const job = await pollJob(job_id, (update) => {
-        if (run !== this.#run) throw new Superseded();
-        this.job = update;
-      });
+      const job = await pollJob(
+        job_id,
+        (update) => {
+          if (run !== this.#run) throw new Superseded();
+          this.job = update;
+        },
+        1000,
+        // A long script can take hours on a slow model.
+        'turns' in request ? 3 * 3_600_000 : undefined
+      );
       // The last audio chunks can trail the poll that saw the job finish.
       if (this.streaming) await Promise.race([this.#socket?.done, delay(2000)]);
       if (run !== this.#run) return null;
@@ -85,6 +99,7 @@ export class Generation {
 
   #onEvent(event: ProgressEvent): void {
     this.phase = phaseFromEvent(event, this.phase);
+    if (event.type === 'progress' && event.detail?.startsWith('Part ')) this.part = event.detail;
     if (event.type === 'audio_chunk' && event.chunk_data && this.#player) {
       this.streaming = true;
       this.#player.push(event.chunk_data, event.sample_rate ?? 24000);
@@ -115,6 +130,7 @@ export class Generation {
     this.phase = 'idle';
     this.job = null;
     this.error = '';
+    this.part = '';
     this.elapsed = 0;
     this.streaming = false;
   }

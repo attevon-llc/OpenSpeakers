@@ -20,6 +20,9 @@ export interface RawModel {
   languages: string[];
   vram_gb: number;
   load_seconds: number | null;
+  max_speakers: number;
+  max_text_chars: number;
+  speaker_note: string;
 }
 
 export interface ModelInfo {
@@ -39,6 +42,9 @@ export interface ModelInfo {
   languages: string[];
   vramGb: number;
   loadSeconds: number | null;
+  maxSpeakers: number;
+  maxTextChars: number;
+  speakerNote: string;
 }
 
 export interface ModelsStatus {
@@ -65,6 +71,9 @@ export function normalizeModel(raw: RawModel): ModelInfo {
     languages: raw.languages,
     vramGb: raw.vram_gb,
     loadSeconds: raw.load_seconds,
+    maxSpeakers: raw.max_speakers,
+    maxTextChars: raw.max_text_chars,
+    speakerNote: raw.speaker_note,
   };
 }
 

@@ -13,6 +13,17 @@ export interface GenerateRequest {
   extra?: Record<string, unknown>;
 }
 
+export interface ScriptRequest extends Omit<GenerateRequest, 'text' | 'voice_id'> {
+  speakers: { voice_id: string | null }[];
+  turns: { speaker: number; text: string }[];
+}
+
+/** What a script job keeps in `parameters.script`. */
+export interface JobScript {
+  speakers: (string | null)[];
+  turns: [speaker: number, text: string][];
+}
+
 export interface GenerateResponse {
   job_id: string;
   status: JobStatus;
@@ -69,6 +80,11 @@ export interface BatchStatusResponse {
 
 export async function generateTTS(request: GenerateRequest): Promise<GenerateResponse> {
   const res = await http.post<GenerateResponse>('/tts/generate', request);
+  return res.data;
+}
+
+export async function generateScript(request: ScriptRequest): Promise<GenerateResponse> {
+  const res = await http.post<GenerateResponse>('/tts/script', request);
   return res.data;
 }
 

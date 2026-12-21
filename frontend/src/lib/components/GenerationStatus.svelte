@@ -50,6 +50,9 @@
       <Icon name="loader-circle" class="animate-spin text-accent" />
       <span class="flex-1">
         {LABEL[run.phase]}{run.streaming ? ' (playing as it arrives)' : ''}
+        {#if run.phase === 'generating' && run.part}
+          <span class="text-fg-2">· {run.part}</span>
+        {/if}
       </span>
       <span class="text-meta text-fg-3 tabular-nums">{run.elapsed.toFixed(0)} s</span>
       <button type="button" class="btn-sm" onclick={cancel}>Cancel</button>
