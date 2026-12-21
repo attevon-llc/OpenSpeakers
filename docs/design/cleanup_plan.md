@@ -60,6 +60,49 @@ OpenAI API (`backend/app/api/endpoints/openai_compat.py`)
 
 Frontend: see lane C.
 
+## 1a. Serving architecture (decided 2026-12-20)
+
+**Decision: keep the FastAPI + Celery + per-model-group worker design and fix it. Add no proxy and no
+second inference server.** The app already has the OpenAI surface, job history, streaming events and
+load states; what is broken is GPU residency (lane A). No existing server covers more than part of the
+11 models.
+
+| Option | Models covered | Code we delete / own | Load status for UI | Jobs and history | Risk |
+| --- | --- | --- | --- | --- | --- |
+| **A. Fix current design (chosen)** | 11 of 11 | deletes duplicate queue maps; adds lease, eviction, state publishing | ours, via Redis | unchanged | cross-worker unload, vLLM memory release |
+| B. llama-swap over per-engine servers | 11 only if we wrap most models in our own HTTP server | deletes `ModelManager`; adds a server shim, voice-cloning adapters and one config per engine | llama-swap `/running`, `/api/events` | app and Celery still needed, as an HTTP client | rewrite; llama-swap needs the Docker socket to start containers (root-equivalent) |
+| C. vLLM-Omni and/or llama-server only | vLLM-Omni 0.34.0: 2 registry checkpoint families served online (Qwen3, Fish S2); llama.cpp: 4 (Kokoro, Qwen3, Chatterbox, Fish S2) | deletes most model classes | one process per model, own glue | rebuild | drops 7 or more models |
+
+| Model id | Ready-made engine with `/v1/audio/speech` | Plan | VRAM estimate (registry) | Weights licence |
+| --- | --- | --- | --- | --- |
+| `kokoro` | llama-server, Kokoro-FastAPI | own worker | 0.5 GB | Apache-2.0 |
+| `vibevoice` (Realtime 0.5B) | none found | own worker | 4.5 GB | MIT, research wording |
+| `vibevoice-1.5b` | none (vLLM-Omni: offline only, `-hf` weights) | own worker | 12 GB | MIT, research wording |
+| `qwen3-tts` | vLLM-Omni, llama-server | own worker | 10 GB | Apache-2.0 |
+| `fish-speech-s2` | vLLM-Omni, llama-server | own worker | 8 GB | Fish Audio Research (non-commercial) |
+| `f5-tts` | none found | own worker | 3 GB | CC-BY-NC-4.0 |
+| `chatterbox` | llama-server (Turbo / Multilingual V3; the latter not in server), vLLM-Omni latest docs only, third-party server (AGPL) | own worker | 5 GB | MIT |
+| `cosyvoice-2` | none (vLLM-Omni serves CosyVoice3, a different model) | own worker | 5 GB | Apache-2.0 |
+| `orpheus-3b` | none found (no speech endpoint; audio needs a separate decoder) | own worker | 7 GB; the class reserves half the card | Apache-2.0, gated |
+| `parler-tts` | none found | own worker | 3 GB | Apache-2.0 |
+| `dia-1b` | third-party Dia-TTS-Server | own worker | 10 GB | Apache-2.0 |
+
+The estimates total more than 48 GB, so one GPU lease with eviction is required in every option. None
+are measured; section 6 measures them. Revisit option B if vLLM-Omni or llama-server covers most of the
+models in use: the HTTP contract would not change.
+
+Sources (read 2026-12-20):
+[vLLM-Omni supported models](https://docs.vllm.ai/projects/vllm-omni/en/stable/models/supported_models/),
+[speech API at v0.34.0](https://github.com/vllm-project/vllm-omni/blob/v0.34.0/docs/serving/speech_api.md) (one model per server),
+[sleep mode](https://github.com/vllm-project/vllm-omni/blob/v0.34.0/docs/features/sleep_mode.md),
+[llama.cpp TTS](https://github.com/ggml-org/llama.cpp/blob/master/docs/multimodal/tts.md),
+[llama-swap config](https://github.com/mostlygeek/llama-swap/blob/main/docs/config.example.yaml) and
+[routes](https://github.com/mostlygeek/llama-swap/blob/main/internal/server/server.go) (MIT),
+[Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI),
+[Dia-TTS-Server](https://github.com/devnen/Dia-TTS-Server),
+[chatterbox-tts-api](https://github.com/travisvn/chatterbox-tts-api);
+licences from each model's Hugging Face card. Home, non-commercial use: all 11 stay enabled.
+
 ## 2. Cross-lane contract (fixed now)
 
 Env variables (A reads them; B sets them in compose and `.env.example`):
@@ -69,8 +112,9 @@ Env variables (A reads them; B sets them in compose and `.env.example`):
 | `GPU_DEVICE_ID` | `0` | the only GPU used |
 | `GPU_MEMORY_LIMIT_GB` | empty | cap per worker (`torch.cuda.set_per_process_memory_fraction`; vLLM `gpu_memory_utilization`) |
 | `MODEL_IDLE_TIMEOUT` | `300` | idle unload, seconds |
-| `API_BIND_ADDRESS` | `127.0.0.1` | host side of the API port; `0.0.0.0` for another host |
-| `API_TOKEN` | empty | when set, `/v1/*` needs `Authorization: Bearer <token>` |
+| `API_BIND_ADDRESS` | `0.0.0.0` | host side of the published API port (`BACKEND_PORT`, default 8080); LAN hosts reach it |
+| `OPENWEBUI_NETWORK` | empty | existing external Docker network to join; used only with `docker-compose.openwebui.yml` |
+| `API_TOKEN` | empty (off) | optional; when set, `/v1/*` needs `Authorization: Bearer <token>` |
 | `CORS_ALLOW_ORIGINS` | localhost list | only for browser clients on other origins |
 | `MODEL_STORE_DIR` | `./model_store` | mounted read-only at `/models`; layout `open_speakers/{huggingface,torch,dac}`, `fish-speech/`, `vibevoice/` |
 
@@ -95,7 +139,11 @@ Sources: [TTS docs](https://docs.openwebui.com/features/voice/text-to-speech),
 [audio router source](https://github.com/open-webui/open-webui/blob/main/backend/open_webui/routers/audio/__init__.py)
 (read 2026-12-20; the source is the authority for the response shapes).
 
-- Set `AUDIO_TTS_ENGINE=openai`, `AUDIO_TTS_OPENAI_API_BASE_URL=http://<host>:8080/v1`,
+- Reached two ways, like a vLLM container: the published port (`http://<host>:8080/v1`) or, on a shared
+  Docker network, by name (`http://openspeakers-api:8080/v1`).
+- Cloning: Open WebUI only selects voices. A voice is cloned once in the UI or with `POST /api/voices`,
+  then used by name or UUID as `voice` in `/v1/audio/speech`.
+- Set `AUDIO_TTS_ENGINE=openai`, `AUDIO_TTS_OPENAI_API_BASE_URL`,
   `AUDIO_TTS_OPENAI_API_KEY`, `AUDIO_TTS_MODEL`, `AUDIO_TTS_VOICE`; optional
   `AUDIO_TTS_OPENAI_PARAMS` (merged into the body, so `keep_alive` can be passed).
 - `POST {base}/audio/speech` with `model`, `input`, `voice`, bearer header. It sends no
@@ -111,29 +159,31 @@ Sources: [TTS docs](https://docs.openwebui.com/features/voice/text-to-speech),
 ### Lane A: backend API and hot-swap
 
 Owns: `backend/app/**`, `backend/tests/**`, `backend/alembic/**`, `backend/requirements.txt`,
-`configs/**`, `scripts/test_all_models.py`. Depends on: nothing.
+`configs/**`, `scripts/test_all_models.py`. Depends on: nothing. No new inference engine (section 1a).
 
 1. `configs/models.yaml` becomes the one registry: add `queue`, `group`, `languages`, `license`,
    `load_seconds`. Delete both `QUEUE_MAP`s and the script's copy; keep the Fish non-commercial note.
 2. Residency: remove the unload-after-job calls; rely on `keep_alive` and the idle timer. Workers
-   publish model state to Redis (with expiry, refreshed by heartbeat).
+   publish model state to Redis (with expiry, refreshed by heartbeat). Fix the stuck `loading` state.
 3. One GPU lease across workers: a redis-py [`Lock`](https://redis.io/docs/latest/develop/clients/patterns/distributed-locks/)
-   held over load and generate; before loading, ask other workers to unload with a Celery
-   [remote control command](https://docs.celeryq.dev/en/stable/userguide/workers.html) with replies.
-   Standby Kokoro is exempt. Fix the stuck `loading` state. Apply `GPU_MEMORY_LIMIT_GB`.
-4. `/api/models/status`, status/load/unload and jobs delete as in section 2. The API never loads a model.
-5. OpenAI surface: thin handler over a service shared with `/api/tts/generate`; non-blocking DB and
+   held, and extended, over load and generate. Before loading, the holder asks other workers to unload
+   with a Celery [remote control command](https://docs.celeryq.dev/en/stable/userguide/workers.html)
+   with replies. Standby Kokoro is exempt. Apply `GPU_MEMORY_LIMIT_GB`.
+4. An unload that does not give the VRAM back (in-process vLLM is the likely case): the worker exits and
+   Compose restarts it. Only for models where this is needed.
+5. `/api/models/status`, status/load/unload and jobs delete as in section 2. The API never loads a model.
+6. OpenAI surface: thin handler over a service shared with `/api/tts/generate`; non-blocking DB and
    dispatch; 404 unknown model; 400 unsupported format or a clone-only model with no voice; resolve
    voice profiles by UUID or name; per-model default voice; MP3, WAV, Opus, AAC, FLAC and raw PCM
    through ffmpeg with correct media types; `/v1/audio/voices`, `/v1/audio/models`, `/v1/models` with
-   every id; optional bearer token compared with `secrets.compare_digest`; bounded wait.
-6. Upgrade API dependencies (section 5), version from one place, `pyyaml` listed explicitly.
+   every id; optional bearer token (off when empty) compared with `secrets.compare_digest`; bounded wait.
+7. Upgrade API dependencies (section 5), version from one place, `pyyaml` listed explicitly.
 
 Checks: `ruff check`, `ruff format --check`, mypy if configured; unit tests with fake models and fake
-Redis for queue routing, format conversion, voice resolution, auth, 404/400, lease and eviction, and
-"two jobs, one load". Watch each fail first. Existing tests are never loosened.
+Redis for queue routing, format conversion, voice resolution, auth on and off, 404/400, lease and
+eviction, and "two jobs, one load". Watch each fail first. Existing tests are never loosened.
 
-### Lane B: Docker, config, install
+### Lane B: Docker, config, install, network access
 
 Owns: `docker-compose*.yml`, `backend/Dockerfile*`, `backend/.dockerignore`,
 `backend/requirements-worker.txt` (new), `.env.example`, `frontend/Dockerfile.*`,
@@ -147,12 +197,18 @@ Owns: `docker-compose*.yml`, `backend/Dockerfile*`, `backend/.dockerignore`,
 3. Shared service settings in one `requirements-worker.txt` and compose anchors; `build:` for every
    service and build order for the base image (compose `additional_contexts`). Pin git clones to
    commits and Python packages to the versions that resolve. Non-root everywhere.
-4. `${API_BIND_ADDRESS:-127.0.0.1}:8080`; keep Postgres and Redis on loopback; pass section 2 env.
-5. nginx proxies `/v1` and `/health` with a 600 s read timeout; `npm ci` in frontend images; Node 26.
-6. Prod, offline and install scripts follow the same names; remove whichever script duplicates another.
+4. Publish `${API_BIND_ADDRESS:-0.0.0.0}:${BACKEND_PORT:-8080}:8080`; keep Postgres and Redis on
+   loopback; pass section 2 env.
+5. New `docker-compose.openwebui.yml`: `backend` joins `default` and an
+   [external network](https://docs.docker.com/reference/compose-file/networks/) named
+   `${OPENWEBUI_NETWORK:?}` with alias `openspeakers-api` (not `backend`, which may clash there).
+   Enabled by adding the file to `COMPOSE_FILE`, so a fresh install needs no such network. Document
+   both variables in `.env.example` with placeholders only.
+6. nginx proxies `/v1` and `/health` with a 600 s read timeout; `npm ci` in frontend images; Node 26.
+7. Prod, offline and install scripts follow the same names; remove whichever script duplicates another.
 
-Checks: `docker compose config -q` for each file combination, shellcheck, hadolint, and
-`rg -n "mnt/nas/models"` finds nothing in owned files.
+Checks: `docker compose config -q` for each file combination (the Open WebUI overlay with a dummy
+network name), shellcheck, hadolint, and `rg -n "mnt/nas/models"` finds nothing in owned files.
 
 ### Lane C: UI, modelled on the Cropwright v0.8.0 library gallery
 
@@ -262,7 +318,8 @@ reject, do not force.
 6. `scripts/test_all_models.py`, one model at a time: all 11 ids, then a swap A, B, A. Record VRAM,
    load time, RTF; fill `load_seconds` and `vram_gb`.
 7. OpenAI checks per model and format: non-silent, right media type and sample rate; 404/400/401 cases;
-   one call from a second host with bind and token set. If an Open WebUI instance is available, speak
+   one call from a second host through the published port, and one from a container on the external
+   network by service name; token off and on. If an Open WebUI instance is available, speak
    one reply through it.
 8. Browser (`DISPLAY=:11`, Playwright) at desktop and 430 px: every page, one generate, one clone,
    bulk delete, model load/unload; compare side by side with the Cropwright library screens.
@@ -273,8 +330,8 @@ reject, do not force.
 1. Which VibeVoice code should ship: your fork (private mount) or the public community fork pinned
    by commit? The second makes fresh installs work.
 2. Dark theme only, like Cropwright: OK?
-3. To serve another host, set `API_BIND_ADDRESS` and `API_TOKEN`: OK? The token covers `/v1` only; the
-   UI and `/api` stay unauthenticated, so keep the port on a trusted network.
-4. Fish S2-Pro (research licence) and Orpheus (gated; reserves half the card): keep both enabled?
+3. Decided: the API is published to the LAN and the token is optional, off by default. `/api` (voices,
+   jobs, deletes) is unauthenticated even with a token, so the port belongs on a trusted network only.
+4. Decided: home, non-commercial use; keep every model, including Fish S2-Pro and Orpheus.
 5. Later, not now: integer keys, cursor paging (`tts.py:144,244` use `OFFSET`), generated frontend
    types, newer TTS models from `docs/MODELS.md`. Schedule any of these?
