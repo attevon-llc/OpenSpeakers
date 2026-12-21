@@ -16,6 +16,5 @@ frontend/src/components/AudioPlayer.svelte	1	adopted: existed when the guard lan
 frontend/src/components/KeyboardShortcutsModal.svelte	1	adopted: existed when the guard landed; fix and run --tighten
 frontend/src/routes/+layout.svelte	1	adopted: existed when the guard landed; fix and run --tighten
 frontend/src/routes/clone/+page.svelte	3	adopted: existed when the guard landed; fix and run --tighten
-openspeakers.sh	9	adopted: existed when the guard landed; fix and run --tighten
 scripts/eval_speaker_similarity.py	1	adopted: existed when the guard landed; fix and run --tighten
 scripts/test_all_models.py	1	adopted: existed when the guard landed; fix and run --tighten
