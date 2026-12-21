@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 
 from celery import Celery
+from celery.signals import celeryd_after_setup
 from kombu import Queue
 
 from app.core.config import settings
@@ -59,3 +60,16 @@ celery_app.conf.update(
     task_default_queue="tts",
     task_default_priority=5,
 )
+
+
+@celeryd_after_setup.connect
+def fail_orphaned_jobs_of(instance, **_kwargs) -> None:
+    """One worker serves each queue, so a job still running on ours at start has no owner.
+    https://docs.celeryq.dev/en/stable/userguide/signals.html#celeryd-after-setup
+    """
+    # Imported here: the task modules import this one.
+    from app.core.database import SessionLocal
+    from app.services.jobs import fail_orphaned_jobs
+
+    with SessionLocal() as db:
+        fail_orphaned_jobs(db, set(instance.app.amqp.queues.consume_from))

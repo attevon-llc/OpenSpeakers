@@ -9,6 +9,7 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.registry import get_registry
 from app.db.models import JobStatus, TTSJob
 
 _FINISHED = (JobStatus.COMPLETE, JobStatus.FAILED, JobStatus.CANCELLED)
@@ -26,6 +27,25 @@ def move_job(db: Session, job_id: uuid.UUID, to: JobStatus, **values) -> bool:
     )
     db.commit()
     return bool(moved)
+
+
+def fail_orphaned_jobs(db: Session, queues: set[str]) -> int:
+    """Fail the running jobs of the models served on ``queues``; returns how many."""
+    models = [spec.id for spec in get_registry().values() if spec.queue in queues]
+    moved = (
+        db.query(TTSJob)
+        .filter(TTSJob.model_id.in_(models), TTSJob.status == JobStatus.RUNNING)
+        .update(
+            {
+                "status": JobStatus.FAILED,
+                "error_message": "The worker stopped while running this job; submit it again",
+                "completed_at": datetime.now(UTC),
+            },
+            synchronize_session=False,
+        )
+    )
+    db.commit()
+    return moved
 
 
 def delete_finished_jobs(db: Session, job_ids: list[uuid.UUID]) -> None:
