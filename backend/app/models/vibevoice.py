@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from app.core.config import settings
+from app.gpu.inventory import on_this_gpu
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
 logger = logging.getLogger(__name__)
@@ -294,7 +295,7 @@ class VibeVoiceModel(TTSModelBase):
                 errors.append(exc)
                 audio_streamer.end()
 
-        thread = threading.Thread(target=_run, daemon=True)
+        thread = threading.Thread(target=on_this_gpu(_run), daemon=True)
         thread.start()
 
         try:

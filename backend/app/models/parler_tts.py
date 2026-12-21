@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from concurrent.futures import Future, ThreadPoolExecutor
 
+from app.gpu.inventory import on_this_gpu
 from app.models._pcm import pcm16
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
@@ -217,7 +218,7 @@ class ParlerTTSModel(TTSModelBase):
                 streamer.on_finalized_audio(np.zeros(0), stream_end=True)
 
         with ThreadPoolExecutor(max_workers=1) as pool:
-            run = pool.submit(self._model.generate, **inputs, streamer=streamer)
+            run = pool.submit(on_this_gpu(self._model.generate), **inputs, streamer=streamer)
             run.add_done_callback(unblock)
             for chunk in streamer:
                 if chunk.size:

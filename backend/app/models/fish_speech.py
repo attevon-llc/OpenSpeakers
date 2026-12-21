@@ -27,6 +27,7 @@ from typing import Any
 import numpy as np
 
 from app.core.config import settings
+from app.gpu.inventory import explicit_device
 from app.models._pcm import pcm16
 from app.models._ref_audio import prepare_reference_to_file
 from app.models.base import GenerateRequest, GenerateResult, SpeakerVoice, TTSModelBase
@@ -183,7 +184,7 @@ class FishSpeechModel(TTSModelBase):
         logger.info("Launching Fish Speech LLM queue...")
         self._llama_queue = launch_thread_safe_queue(
             checkpoint_path=checkpoint_path,
-            device=device,
+            device=explicit_device(device),
             precision=torch.float16,
             compile=False,
         )

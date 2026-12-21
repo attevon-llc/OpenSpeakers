@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import sys
 import threading
+import types
 
 import pytest
 
 from app.core.config import settings
 from app.core.registry import get_registry, gpu_for
+from app.gpu import inventory
 from app.gpu.lease import redis_lock_factory
 from app.models.manager import ModelManager
 from tests.fakes import FakeRedis, fake_model_class
@@ -107,3 +110,32 @@ def test_default_eviction_targets_the_models_gpu(monkeypatch: pytest.MonkeyPatch
     with manager.session("f5-tts", hostname="me"):
         pass
     assert asked == [("me", 1)]
+
+
+def _two_card_torch(monkeypatch: pytest.MonkeyPatch) -> threading.local:
+    """torch's current card is per thread and starts at 0 in a new one."""
+    current = threading.local()
+    cuda = types.SimpleNamespace(
+        is_available=lambda: True,
+        current_device=lambda: getattr(current, "card", 0),
+        set_device=lambda card: setattr(current, "card", card),
+    )
+    monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(cuda=cuda))
+    cuda.set_device(1)
+    return current
+
+
+def test_a_thread_started_for_a_model_stays_on_its_card(monkeypatch: pytest.MonkeyPatch) -> None:
+    current = _two_card_torch(monkeypatch)
+    seen: list[int] = []
+    run = inventory.on_this_gpu(lambda: seen.append(getattr(current, "card", 0)))
+    thread = threading.Thread(target=run)
+    thread.start()
+    thread.join()
+    assert seen == [1]
+
+
+def test_a_library_with_its_own_thread_is_given_the_card(monkeypatch: pytest.MonkeyPatch) -> None:
+    _two_card_torch(monkeypatch)
+    assert inventory.explicit_device("cuda") == "cuda:1"
+    assert inventory.explicit_device("cpu") == "cpu"

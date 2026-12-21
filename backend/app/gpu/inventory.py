@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from app.core.config import settings
@@ -99,3 +100,32 @@ def bind(gpu: GpuInfo | None, spec: ModelSpec) -> int | None:
                 os.environ["CUDA_VISIBLE_DEVICES"] = str(ordinal)
             return ordinal
     raise RuntimeError(f"GPU {gpu.index} is not visible to CUDA in this worker")
+
+
+def explicit_device(device: str) -> str:
+    """``cuda`` with this thread's card number, for code that runs on a thread of its own.
+
+    torch's current device is per thread, so ``cuda`` means card 0 in a new one.
+    """
+    if device != "cuda":
+        return device
+    import torch
+
+    return f"cuda:{torch.cuda.current_device()}" if torch.cuda.is_available() else device
+
+
+def on_this_gpu(target: Callable) -> Callable:
+    """``target`` for another thread, bound to the card this thread is bound to."""
+    try:
+        import torch
+    except ImportError:
+        return target
+    if not torch.cuda.is_available():
+        return target
+    ordinal = torch.cuda.current_device()
+
+    def run(*args, **kwargs):
+        torch.cuda.set_device(ordinal)
+        return target(*args, **kwargs)
+
+    return run
