@@ -10,7 +10,7 @@ import io
 import logging
 from pathlib import Path
 
-from app.models._ref_audio import ReferenceAudioError, check_length, prepare_reference_to_file
+from app.models import _ref_audio
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
 logger = logging.getLogger(__name__)
@@ -93,9 +93,9 @@ class ChatterboxModel(TTSModelBase):
             raise RuntimeError("Chatterbox is not loaded")
         from chatterbox.vc import ChatterboxVC
 
-        source = str(prepare_reference_to_file(source, 24000, trim_silence=False))
-        check_length(source)
-        target = str(prepare_reference_to_file(target, 24000, max_seconds=30))
+        source = str(_ref_audio.prepare_reference_to_file(source, 24000, trim_silence=False))
+        _ref_audio.check_length(source)
+        target = str(_ref_audio.prepare_reference_to_file(target, 24000, max_seconds=30))
         converter = ChatterboxVC(self._model.s3gen, self._device)
         return self._result(converter.generate(source, target_voice_path=target))
 
@@ -113,10 +113,10 @@ class ChatterboxModel(TTSModelBase):
             )
             return None
         try:
-            return prepare_reference_to_file(
+            return _ref_audio.prepare_reference_to_file(
                 request.voice_id, 24000, max_seconds=30, min_seconds=min_seconds
             )
-        except ReferenceAudioError as exc:
+        except _ref_audio.ReferenceAudioError as exc:
             if min_seconds > 1.0:  # the model needs more: say so instead of another voice
                 raise
             logger.warning(

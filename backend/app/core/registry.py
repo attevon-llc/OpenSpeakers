@@ -64,6 +64,7 @@ class ModelSpec:
     voice_design: bool = False  # speaks in a voice invented from a written description
     supports_conversion: bool = False  # says a recording in another voice
     supports_editing: bool = False  # re-speaks part of a recording
+    multi_reference: bool = False  # clones from several clips of one voice
 
     def load_class(self) -> type:
         module, _, name = self.class_path.rpartition(".")
@@ -145,6 +146,7 @@ def capabilities(spec: ModelSpec) -> list[str]:
         "voice_design": spec.voice_design,
         "voice_conversion": spec.supports_conversion,
         "speech_editing": spec.supports_editing,
+        "multi_reference": spec.multi_reference,
     }
     return [name for name, on in flags.items() if on]
 

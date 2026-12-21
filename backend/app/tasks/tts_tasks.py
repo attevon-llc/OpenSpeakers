@@ -85,7 +85,8 @@ def _voice_inputs(
         raise ValueError(f"Voice profile {voice_id} no longer exists")
 
     own_ref_text = extra.get("ref_text")
-    extra = dict(extra)
+    # File paths come from the saved profile only, never from a request.
+    extra = {key: value for key, value in extra.items() if key != "extra_references"}
     # Cloning models read the transcript from ``extra["ref_text"]``; a caller's own wins.
     if profile and profile.reference_text_status == "pending":
         _wait_for_transcript(profile, db, timeout_s=5.0)
@@ -93,6 +94,13 @@ def _voice_inputs(
         extra["ref_text"] = profile.reference_text
 
     spec = get_registry().get(model_id)
+    if profile and spec and spec.multi_reference and profile.extra_references:
+        # The model needs each clip's words, so one still being transcribed is left out.
+        extra["extra_references"] = [
+            (clip["path"], clip["reference_text"])
+            for clip in profile.extra_references
+            if clip["reference_text"]
+        ]
     limit = spec.reference_max_seconds if spec else None
     if (
         profile

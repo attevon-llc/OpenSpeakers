@@ -53,6 +53,7 @@ celery_app.conf.update(
         "asr.transcribe_reference": {"queue": "tts.asr"},
         "asr.align_reference": {"queue": "tts.asr"},
         "asr.transcribe_upload": {"queue": "tts.asr"},
+        "asr.transcribe_clip": {"queue": "tts.asr"},
     },
     task_queues_max_priority=10,
     task_default_queue="tts",

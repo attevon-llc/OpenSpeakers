@@ -242,7 +242,8 @@ class FishSpeechModel(TTSModelBase):
         references: list = []
         if request.voice_id and Path(request.voice_id).exists():
             ref_text = request.extra.get("ref_text", "")
-            references.append(self._reference(request.voice_id, ref_text))
+            clips = [(request.voice_id, ref_text), *request.extra.get("extra_references", ())]
+            references = self._clip_references(clips, speaker=0)
             if not ref_text:
                 # CRITICAL: ``generate_long`` in fish_speech sets
                 # ``use_prompt = bool(prompt_text) and bool(prompt_tokens)``.
@@ -270,8 +271,22 @@ class FishSpeechModel(TTSModelBase):
         if not all(v.ref_text for v in voices):
             raise RuntimeError("Every speaker's saved voice needs a transcript")
         text = "".join(f"<|speaker:{speaker}|>{line}" for speaker, line in turns)
-        references = [self._reference(v.voice_id, v.ref_text) for v in voices]
+        references = [
+            reference
+            for speaker, v in enumerate(voices)
+            for reference in self._clip_references(
+                [(v.voice_id, v.ref_text), *v.extra_clips], speaker
+            )
+        ]
         return self._render(text, references, request)
+
+    def _clip_references(self, clips: list, speaker: int) -> list:
+        """Upstream tags untagged reference ``n`` as speaker ``n``, so further clips of one
+        speaker need the tag written out.
+        """
+        if len(clips) == 1 and speaker == 0:
+            return [self._reference(*clips[0])]
+        return [self._reference(path, f"<|speaker:{speaker}|>{text}") for path, text in clips]
 
     def _reference(self, path: str, ref_text: str):
         """Upstream's reference entry for one clip and its transcript."""

@@ -30,6 +30,19 @@ def _normalise_reference_text(value: str | None) -> str | None:
     return cleaned
 
 
+class ExtraClip(BaseModel):
+    """A further reference clip of a voice; its file path stays on the server."""
+
+    id: str
+    reference_text: str | None = None
+
+
+class VoiceFromJob(BaseModel):
+    job_id: uuid.UUID
+    name: str = Field(..., min_length=1, max_length=128)
+    model_id: str = Field(..., description="A cloning model that will use the voice")
+
+
 class VoiceProfileResponse(BaseModel):
     id: uuid.UUID
     name: str
@@ -43,6 +56,7 @@ class VoiceProfileResponse(BaseModel):
     reference_text_status: ReferenceTextStatus = "pending"
     reference_language: str | None = None
     reference_segments: list[dict] | None = None
+    extra_references: list[ExtraClip] = Field(default_factory=list)
     created_at: datetime
     avg_similarity: float | None = Field(
         None,
@@ -59,6 +73,11 @@ class VoiceProfileResponse(BaseModel):
     )
 
     model_config = {"from_attributes": True}
+
+    @field_validator("extra_references", mode="before")
+    @classmethod
+    def _no_clips_is_empty(cls, v: list | None) -> list:
+        return v or []
 
 
 class VoiceProfileUpdate(BaseModel):

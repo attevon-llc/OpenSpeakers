@@ -12,7 +12,7 @@ import pytest
 
 from app.core.config import settings
 from app.db.models import JobStatus, TTSJob
-from app.models import chatterbox, cosyvoice
+from app.models import _ref_audio, chatterbox, cosyvoice
 from app.models.base import GenerateRequest, GenerateResult
 from app.models.f5_tts import edit_plan
 from app.tasks import tts_tasks
@@ -173,8 +173,8 @@ def test_chatterbox_conversion_reuses_its_loaded_decoder(
     module.ChatterboxVC = VC
     monkeypatch.setitem(sys.modules, "chatterbox", types.ModuleType("chatterbox"))
     monkeypatch.setitem(sys.modules, "chatterbox.vc", module)
-    monkeypatch.setattr(chatterbox, "prepare_reference_to_file", lambda path, *_a, **_k: path)
-    monkeypatch.setattr(chatterbox, "check_length", lambda _path: None)
+    monkeypatch.setattr(_ref_audio, "prepare_reference_to_file", lambda path, *_a, **_k: path)
+    monkeypatch.setattr(_ref_audio, "check_length", lambda _path: None)
     model = chatterbox.ChatterboxModel()
     model._model, model._loaded = types.SimpleNamespace(s3gen="s3", sr=24000), True
     monkeypatch.setattr(model, "_result", lambda wav: wav)

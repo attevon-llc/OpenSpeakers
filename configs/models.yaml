@@ -27,6 +27,7 @@
 # voice_design     invents a voice from a written description
 # supports_conversion  says an uploaded recording in a saved voice
 # supports_editing     re-speaks a marked part of an uploaded recording
+# multi_reference  clones from several clips of one voice
 # standby          stays loaded, is never evicted and never waits for the GPU lease
 # exit_on_unload   unloading does not return the VRAM, so the worker process exits instead
 
@@ -196,6 +197,7 @@ models:
 
   fish-speech-s2:
     enabled: true
+    multi_reference: true
     best_for: "Expressive tags and 80+ languages"
     class: app.models.fish_speech.FishSpeechModel
     hf_repo: fishaudio/s2-pro

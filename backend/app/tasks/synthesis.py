@@ -17,7 +17,14 @@ import numpy as np
 from app.core.registry import ModelSpec
 from app.models.base import GenerateRequest, SpeakerVoice, TTSModelBase
 from app.services import stitch
-from app.services.script import Turn, native_chunks, split_marked, split_text, split_turns
+from app.services.script import (
+    Turn,
+    native_chunks,
+    split_marked,
+    split_text,
+    split_turns,
+    two_speaker_clip,
+)
 
 
 class Cancelled(Exception):
@@ -49,7 +56,12 @@ def _native_call(chunk: list[Turn], speakers: list[GenerateRequest]) -> Call:
         order = list(dict.fromkeys(speaker for speaker, _ in chunk))
         turns = [(order.index(speaker), text) for speaker, text in chunk]
         voices = [
-            SpeakerVoice(speakers[s].voice_id, speakers[s].extra.get("ref_text", "")) for s in order
+            SpeakerVoice(
+                speakers[s].voice_id,
+                speakers[s].extra.get("ref_text", ""),
+                tuple(speakers[s].extra.get("extra_references", ())),
+            )
+            for s in order
         ]
     return Call(chunk[0][0], replace(speakers[chunk[0][0]], voice_id=None), turns, voices)
 
@@ -57,6 +69,11 @@ def _native_call(chunk: list[Turn], speakers: list[GenerateRequest]) -> Call:
 def plan_script(spec: ModelSpec, turns: list[Turn], speakers: list[GenerateRequest]) -> list[Call]:
     """``speakers`` holds each speaker's request without text."""
     voiced = any(s.voice_id for s in speakers)
+    if spec.native_speakers and not spec.native_voices and two_speaker_clip(speakers):
+        clip = SpeakerVoice(speakers[0].voice_id, speakers[0].extra["ref_text"])
+        bare = replace(speakers[0], voice_id=None)
+        chunks = native_chunks(turns, spec.max_chunk_chars, spec.native_speakers)
+        return [Call(chunk[0][0], bare, chunk, [clip]) for chunk in chunks]
     if spec.native_speakers and len(speakers) > 1 and (spec.native_voices or not voiced):
         chunks = native_chunks(turns, spec.max_chunk_chars, spec.native_speakers)
         return [_native_call(chunk, speakers) for chunk in chunks]

@@ -95,6 +95,14 @@ def native_chunks(turns: Sequence[Turn], limit: int, max_speakers: int) -> list[
     return chunks
 
 
+def two_speaker_clip(speakers: Sequence) -> bool:
+    """Two speakers sharing one saved clip whose transcript marks both, as [S1] and [S2]."""
+    if len(speakers) != 2 or not speakers[0].voice_id:
+        return False
+    text = speakers[0].extra.get("ref_text", "")
+    return speakers[0].voice_id == speakers[1].voice_id and "[S1]" in text and "[S2]" in text
+
+
 def transcript(turns: Sequence[Turn], name: Callable[[int], str] | None = None) -> str:
     """The script as the job's readable text."""
     name = name or (lambda speaker: f"Speaker {speaker + 1}")
@@ -124,4 +132,10 @@ def speaker_note(spec: ModelSpec) -> str:
     if not spec.native_speakers:
         return ""
     invented = f"up to {spec.native_speakers} invented voices"
-    return f"Give every speaker a saved voice, or none for {invented}."
+    note = f"Give every speaker a saved voice, or none for {invented}."
+    if not spec.native_voices:
+        note += (
+            " One saved clip of two people, with [S1] and [S2] in its transcript, voices both "
+            "when chosen for both speakers."
+        )
+    return note

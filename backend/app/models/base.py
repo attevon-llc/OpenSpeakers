@@ -33,6 +33,7 @@ class SpeakerVoice:
 
     voice_id: str  # path on disk
     ref_text: str = ""
+    extra_clips: tuple[tuple[str, str], ...] = ()  # more (path, transcript) of this voice
 
 
 @dataclass
