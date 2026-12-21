@@ -67,3 +67,5 @@ tokens/
 
 # Claude Code internal state
 .claude/
+.tmp/
+*.pyc

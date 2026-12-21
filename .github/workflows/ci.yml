@@ -1,0 +1,44 @@
+# Minimal CI that runs the same hooks as a developer's machine, on all files, both stages.
+# Actions are pinned by full commit SHA with the tag in a comment (resolved with `gh api` on 2026-12-17).
+# Add a test job (offline suite, coverage floor) and a changelog job beside this one as the repo needs them.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  hooks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # the history secret scan reads every commit
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+      - name: Install pre-commit and the project tools the hooks run from the venv
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install pre-commit ruff
+          if [ -f requirements-test.txt ]; then .venv/bin/pip install -r requirements-test.txt; fi
+      - name: Commit-stage hooks on all files
+        run: .venv/bin/pre-commit run --all-files --show-diff-on-failure
+      - name: Push-stage hooks on all files
+        run: .venv/bin/pre-commit run --all-files --hook-stage pre-push --show-diff-on-failure
