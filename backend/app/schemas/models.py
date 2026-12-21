@@ -18,6 +18,14 @@ class ModelInfo(BaseModel):
     hf_repo: str
     vram_gb_estimate: float
     is_loaded: bool
-    status: str  # "loaded" | "available" | "loading" | "unknown"
+    status: str  # "available" | "loading" | "loaded" | "unloading"
+    group: str
+    queue: str
+    tier: str  # "live" | "quality"
+    license: str
+    languages: list[str]
+    vram_gb: float
+    load_seconds: float | None = None
+    supports_cloning: bool
     standby: bool = False  # if True, model stays loaded between requests
     keep_alive_seconds_remaining: float | None = None  # None = no TTL set; -1 or inf = indefinite

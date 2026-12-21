@@ -9,6 +9,7 @@ Usage:
     python3 /tmp/test_all_models.py --models kokoro,vibevoice
     python3 /tmp/test_all_models.py --timeout 300
 """
+
 from __future__ import annotations
 
 import json
@@ -39,30 +40,6 @@ DEFAULT_TIMEOUT = 300  # 5 minutes per model (includes hot-swap load time)
 POLL_INTERVAL = 3  # seconds between status polls
 TEST_TEXT = "Hello, this is a comprehensive test of the text to speech system."
 
-# Queue routing — mirrors backend/app/api/endpoints/tts.py QUEUE_MAP
-QUEUE_MAP: dict[str, str] = {
-    "fish-speech-s2": "tts.fish-speech",
-    "qwen3-tts": "tts.qwen3",
-    "orpheus-3b": "tts.orpheus",
-    "f5-tts": "tts.f5-tts",
-    "chatterbox": "tts.f5-tts",
-    "cosyvoice-2": "tts.f5-tts",
-    "parler-tts": "tts.f5-tts",
-    "dia-1b": "tts.dia",
-    "kokoro": "tts.kokoro",
-}
-
-# Workers and which queues they consume
-WORKER_QUEUES: dict[str, str] = {
-    "worker": "tts",
-    "worker-kokoro": "tts.kokoro",
-    "worker-fish": "tts.fish-speech",
-    "worker-qwen3": "tts.qwen3",
-    "worker-orpheus": "tts.orpheus",
-    "worker-dia": "tts.dia",
-    "worker-f5": "tts.f5-tts",
-}
-
 # Per-model test text overrides (e.g. dialogue models need [S1]/[S2] format)
 MODEL_TEST_TEXT: dict[str, str] = {
     "dia-1b": "[S1] Hello, this is speaker one testing the dialogue system. [S2] And this is speaker two responding.",
@@ -83,11 +60,27 @@ class TestResult:
     notes: list[str] = field(default_factory=list)
 
 
+def _http_only_opener() -> urllib.request.OpenerDirector:
+    """An opener that can only speak HTTP(S): no file: or custom URL schemes."""
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.HTTPHandler,
+        urllib.request.HTTPSHandler,
+        urllib.request.HTTPDefaultErrorHandler,
+        urllib.request.HTTPErrorProcessor,
+    ):
+        opener.add_handler(handler())
+    return opener
+
+
+HTTP_OPENER = _http_only_opener()
+
+
 def api_get(path: str) -> dict | list:
     """GET request to API, returns parsed JSON."""
     url = f"{BASE_URL}{path}"
     req = urllib.request.Request(url, method="GET")
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with HTTP_OPENER.open(req, timeout=30) as resp:
         return json.loads(resp.read().decode())
 
 
@@ -96,10 +89,12 @@ def api_post(path: str, data: dict) -> dict:
     url = f"{BASE_URL}{path}"
     body = json.dumps(data).encode()
     req = urllib.request.Request(
-        url, data=body, method="POST",
+        url,
+        data=body,
+        method="POST",
         headers={"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with HTTP_OPENER.open(req, timeout=30) as resp:
         return json.loads(resp.read().decode())
 
 
@@ -108,7 +103,7 @@ def api_head(path: str) -> int:
     url = f"{BASE_URL}{path}"
     req = urllib.request.Request(url, method="HEAD")
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with HTTP_OPENER.open(req, timeout=30) as resp:
             return resp.status
     except urllib.error.HTTPError as e:
         return e.code
@@ -165,16 +160,14 @@ def check_audio(job_id: str) -> bool:
         # Use GET but only read a small amount
         url = f"{BASE_URL}/tts/jobs/{job_id}/audio"
         req = urllib.request.Request(url, method="GET")
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with HTTP_OPENER.open(req, timeout=30) as resp:
             # Read just the first 100 bytes to confirm it's audio
             header = resp.read(100)
             # WAV files start with RIFF
             if header[:4] == b"RIFF":
                 return True
             # Could be MP3 or OGG
-            if len(header) > 0:
-                return True
-            return False
+            return len(header) > 0
     except Exception:
         return False
 
@@ -183,7 +176,7 @@ def test_model(model_info: dict, timeout: int) -> TestResult:
     """Run a full test cycle for one model."""
     model_id = model_info["id"]
     model_name = model_info.get("name", model_id)
-    queue = QUEUE_MAP.get(model_id, "tts")
+    queue = model_info["queue"]
 
     result = TestResult(
         model_id=model_id,
@@ -191,27 +184,19 @@ def test_model(model_info: dict, timeout: int) -> TestResult:
         queue=queue,
     )
 
-    # Check if a worker exists for this queue
-    has_worker = any(q == queue for q in WORKER_QUEUES.values())
-    if not has_worker:
-        result.status = "no_worker"
-        result.error_message = f"No worker consuming queue '{queue}'"
-        result.notes.append(f"Queue '{queue}' has no running worker")
-        return result
-
-    print(f"\n{'='*60}")
+    print(f"\n{'=' * 60}")
     print(f"Testing: {model_name} ({model_id})")
     print(f"  Queue: {queue}")
     print(f"  VRAM estimate: {model_info.get('vram_gb_estimate', '?')} GB")
     print(f"  Streaming: {model_info.get('supports_streaming', False)}")
     print(f"  Voice cloning: {model_info.get('supports_voice_cloning', False)}")
-    print(f"{'='*60}")
+    print(f"{'=' * 60}")
 
     wall_start = time.monotonic()
 
     # Submit job
     try:
-        print(f"  Submitting TTS job...")
+        print("  Submitting TTS job...")
         job_id = submit_job(model_id)
         print(f"  Job ID: {job_id}")
     except urllib.error.HTTPError as e:
@@ -247,16 +232,18 @@ def test_model(model_info: dict, timeout: int) -> TestResult:
         result.processing_time_ms = job.get("processing_time_ms") or 0
 
         # Verify audio accessibility
-        print(f"  Verifying audio file...")
+        print("  Verifying audio file...")
         result.audio_accessible = check_audio(job_id)
         if result.audio_accessible:
-            print(f"  [PASS] Audio verified (duration={result.duration_seconds:.1f}s, "
-                  f"processing={result.processing_time_ms}ms)")
+            print(
+                f"  [PASS] Audio verified (duration={result.duration_seconds:.1f}s, "
+                f"processing={result.processing_time_ms}ms)"
+            )
         else:
             result.status = "fail"
             result.error_message = "Job completed but audio file not accessible"
             result.notes.append("Audio file missing or unreadable")
-            print(f"  [FAIL] Audio file not accessible")
+            print("  [FAIL] Audio file not accessible")
     elif status == "failed":
         result.status = "fail"
         result.error_message = job.get("error_message", "Unknown error")
@@ -264,7 +251,7 @@ def test_model(model_info: dict, timeout: int) -> TestResult:
     elif status == "cancelled":
         result.status = "fail"
         result.error_message = "Job was cancelled"
-        print(f"  [FAIL] Job was cancelled")
+        print("  [FAIL] Job was cancelled")
     else:
         result.status = "fail"
         result.error_message = f"Unexpected status: {status}"
@@ -275,13 +262,15 @@ def test_model(model_info: dict, timeout: int) -> TestResult:
 
 def print_summary(results: list[TestResult]) -> None:
     """Print a formatted summary table."""
-    print(f"\n\n{'#'*70}")
-    print(f"#  TEST SUMMARY")
-    print(f"{'#'*70}\n")
+    print(f"\n\n{'#' * 70}")
+    print("#  TEST SUMMARY")
+    print(f"{'#' * 70}\n")
 
     # Header
-    print(f"{'Model':<25} {'Status':<12} {'Queue':<20} {'Duration':<10} {'Process':<12} {'Audio':<7} {'Wall':<8}")
-    print(f"{'-'*25} {'-'*12} {'-'*20} {'-'*10} {'-'*12} {'-'*7} {'-'*8}")
+    print(
+        f"{'Model':<25} {'Status':<12} {'Queue':<20} {'Duration':<10} {'Process':<12} {'Audio':<7} {'Wall':<8}"
+    )
+    print(f"{'-' * 25} {'-' * 12} {'-' * 20} {'-' * 10} {'-' * 12} {'-' * 7} {'-' * 8}")
 
     passed = 0
     failed = 0
@@ -309,19 +298,23 @@ def print_summary(results: list[TestResult]) -> None:
         audio = "OK" if r.audio_accessible else "-"
         wall = f"{r.wall_time_seconds:.1f}s" if r.wall_time_seconds else "-"
 
-        print(f"{r.model_name:<25} {icon:<12} {r.queue:<20} {dur:<10} {proc:<12} {audio:<7} {wall:<8}")
+        print(
+            f"{r.model_name:<25} {icon:<12} {r.queue:<20} {dur:<10} {proc:<12} {audio:<7} {wall:<8}"
+        )
 
-    print(f"\n{'='*70}")
-    print(f"Total: {len(results)} models | "
-          f"Passed: {passed} | Failed: {failed} | Timeout: {timed_out} | No Worker: {no_worker}")
-    print(f"{'='*70}")
+    print(f"\n{'=' * 70}")
+    print(
+        f"Total: {len(results)} models | "
+        f"Passed: {passed} | Failed: {failed} | Timeout: {timed_out} | No Worker: {no_worker}"
+    )
+    print(f"{'=' * 70}")
 
     # Detailed failure report
     failures = [r for r in results if r.status in ("fail", "timeout", "no_worker")]
     if failures:
-        print(f"\n\n{'='*70}")
-        print(f"FAILURE DETAILS")
-        print(f"{'='*70}")
+        print(f"\n\n{'=' * 70}")
+        print("FAILURE DETAILS")
+        print(f"{'=' * 70}")
         for r in failures:
             print(f"\n  {r.model_name} ({r.model_id})")
             print(f"    Status: {r.status}")
@@ -348,10 +341,9 @@ def print_summary(results: list[TestResult]) -> None:
 #      in-process module if importable).
 #   5) PASS iff similarity >= CLONING_SIMILARITY_THRESHOLD.
 
-CLONING_REFERENCE_PATH = Path("/tmp/openspeakers_ref.wav")
+CLONING_REFERENCE_PATH = Path(tempfile.gettempdir()) / "openspeakers_ref.wav"
 CLONING_REFERENCE_TEXT = (
-    "The quick brown fox jumps over the lazy dog. "
-    "This is a test of the voice cloning system."
+    "The quick brown fox jumps over the lazy dog. This is a test of the voice cloning system."
 )
 CLONING_GEN_TEXT = "Hello, this is a quick test of cloning."
 CLONING_SIMILARITY_THRESHOLD = 0.4
@@ -393,11 +385,7 @@ def api_post_multipart(path: str, *, data: dict, files: dict) -> dict:
     body_parts: list[bytes] = []
     for k, v in data.items():
         body_parts.append(
-            (
-                f"--{boundary}\r\n"
-                f'Content-Disposition: form-data; name="{k}"\r\n\r\n'
-                f"{v}\r\n"
-            ).encode()
+            (f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n').encode()
         )
     for field_name, (filename, content, ctype) in files.items():
         body_parts.append(
@@ -415,10 +403,12 @@ def api_post_multipart(path: str, *, data: dict, files: dict) -> dict:
 
     url = f"{BASE_URL}{path}"
     req = urllib.request.Request(
-        url, data=body, method="POST",
+        url,
+        data=body,
+        method="POST",
         headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
     )
-    with urllib.request.urlopen(req, timeout=60) as resp:
+    with HTTP_OPENER.open(req, timeout=60) as resp:
         return json.loads(resp.read().decode())
 
 
@@ -426,7 +416,7 @@ def api_delete(path: str) -> int:
     url = f"{BASE_URL}{path}"
     req = urllib.request.Request(url, method="DELETE")
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with HTTP_OPENER.open(req, timeout=30) as resp:
             return resp.status
     except urllib.error.HTTPError as e:
         return e.code
@@ -436,7 +426,7 @@ def download_audio(job_id: str, dest: Path) -> None:
     """Stream the generated audio to ``dest``."""
     url = f"{BASE_URL}/tts/jobs/{job_id}/audio"
     req = urllib.request.Request(url, method="GET")
-    with urllib.request.urlopen(req, timeout=60) as resp, dest.open("wb") as fh:
+    with HTTP_OPENER.open(req, timeout=60) as resp, dest.open("wb") as fh:
         shutil.copyfileobj(resp, fh)
 
 
@@ -499,7 +489,7 @@ def compute_similarity(ref: Path, gen: Path) -> float:
     to ``scripts/eval_speaker_similarity.py`` so this works whether we're
     running on the host or inside a container."""
     try:
-        from app.eval.similarity import reference_similarity  # type: ignore
+        from app.eval.similarity import reference_similarity  # type: ignore[import-not-found]
 
         return float(reference_similarity(str(ref), str(gen)))
     except ImportError:
@@ -518,13 +508,11 @@ def compute_similarity(ref: Path, gen: Path) -> float:
     return float(proc.stdout.strip().splitlines()[-1])
 
 
-def run_cloning_test(
-    model_id: str, ref_path: Path, timeout: int, keep: bool
-) -> CloningResult:
+def run_cloning_test(model_id: str, ref_path: Path, timeout: int, keep: bool) -> CloningResult:
     result = CloningResult(model_id=model_id)
-    print(f"\n{'='*60}")
+    print(f"\n{'=' * 60}")
     print(f"Cloning test: {model_id}")
-    print(f"{'='*60}")
+    print(f"{'=' * 60}")
 
     # 1) Upload the Kokoro reference as a voice profile under this model.
     try:
@@ -567,9 +555,7 @@ def run_cloning_test(
     status = job.get("status")
     if status != "complete":
         result.status = "fail"
-        result.error_message = (
-            f"job ended in {status}: {job.get('error_message') or '(no msg)'}"
-        )
+        result.error_message = f"job ended in {status}: {job.get('error_message') or '(no msg)'}"
         print(f"  [FAIL] {result.error_message}")
         if not keep:
             api_delete(f"/voices/{voice_id}")
@@ -598,8 +584,7 @@ def run_cloning_test(
         else:
             result.status = "fail"
             result.error_message = (
-                f"similarity {score:.3f} below threshold "
-                f"{CLONING_SIMILARITY_THRESHOLD}"
+                f"similarity {score:.3f} below threshold {CLONING_SIMILARITY_THRESHOLD}"
             )
             print(f"  [FAIL] {result.error_message}")
     finally:
@@ -611,11 +596,11 @@ def run_cloning_test(
 
 
 def print_cloning_summary(results: list[CloningResult]) -> None:
-    print(f"\n\n{'#'*70}")
+    print(f"\n\n{'#' * 70}")
     print("#  CLONING SUMMARY")
-    print(f"{'#'*70}\n")
+    print(f"{'#' * 70}\n")
     print(f"{'Model':<20} {'Duration':<12} {'Similarity':<12} {'Result':<8}")
-    print(f"{'-'*20} {'-'*12} {'-'*12} {'-'*8}")
+    print(f"{'-' * 20} {'-' * 12} {'-' * 12} {'-' * 8}")
     for r in results:
         sim_str = f"{r.similarity:.3f}" if r.similarity is not None else "-"
         dur = f"{r.duration_seconds:.1f}s" if r.duration_seconds else "-"
@@ -625,8 +610,10 @@ def print_cloning_summary(results: list[CloningResult]) -> None:
             print(f"    -> {r.error_message}")
     passed = sum(1 for r in results if r.status == "pass")
     total = len(results)
-    print(f"\n{passed}/{total} cloning models passed "
-          f"(threshold: similarity >= {CLONING_SIMILARITY_THRESHOLD}).")
+    print(
+        f"\n{passed}/{total} cloning models passed "
+        f"(threshold: similarity >= {CLONING_SIMILARITY_THRESHOLD})."
+    )
 
 
 def run_cloning_suite(args) -> int:
@@ -635,7 +622,7 @@ def run_cloning_suite(args) -> int:
     Returns process exit code (0 = all pass, 1 = any fail).
     """
     print("OpenSpeakers Cloning Round-Trip Suite")
-    print(f"{'='*40}")
+    print(f"{'=' * 40}")
     print(f"API Base: {BASE_URL}")
     print(f"CUDA_VISIBLE_DEVICES={os.environ.get('CUDA_VISIBLE_DEVICES', '?')}")
     print(f"Reference text: {CLONING_REFERENCE_TEXT!r}")
@@ -676,31 +663,46 @@ def run_cloning_suite(args) -> int:
 
 def main() -> None:
     parser = ArgumentParser(description="Test all OpenSpeakers TTS models")
-    parser.add_argument("--models", type=str, default="",
-                        help="Comma-separated list of model IDs to test (default: all)")
-    parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT,
-                        help=f"Timeout per model in seconds (default: {DEFAULT_TIMEOUT})")
-    parser.add_argument("--skip", type=str, default="",
-                        help="Comma-separated list of model IDs to skip")
-    parser.add_argument("--cloning", action="store_true",
-                        help="Run cloning round-trip tests across all cloning-capable models "
-                             "with speaker-similarity assertions (>= "
-                             f"{CLONING_SIMILARITY_THRESHOLD}).")
-    parser.add_argument("--keep", action="store_true",
-                        help="In --cloning mode, skip cleanup of generated voice profiles.")
+    parser.add_argument(
+        "--models",
+        type=str,
+        default="",
+        help="Comma-separated list of model IDs to test (default: all)",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=DEFAULT_TIMEOUT,
+        help=f"Timeout per model in seconds (default: {DEFAULT_TIMEOUT})",
+    )
+    parser.add_argument(
+        "--skip", type=str, default="", help="Comma-separated list of model IDs to skip"
+    )
+    parser.add_argument(
+        "--cloning",
+        action="store_true",
+        help="Run cloning round-trip tests across all cloning-capable models "
+        "with speaker-similarity assertions (>= "
+        f"{CLONING_SIMILARITY_THRESHOLD}).",
+    )
+    parser.add_argument(
+        "--keep",
+        action="store_true",
+        help="In --cloning mode, skip cleanup of generated voice profiles.",
+    )
     args = parser.parse_args()
 
     if args.cloning:
         sys.exit(run_cloning_suite(args))
 
-    print(f"OpenSpeakers TTS Model Test Suite")
-    print(f"{'='*40}")
+    print("OpenSpeakers TTS Model Test Suite")
+    print(f"{'=' * 40}")
     print(f"API Base: {BASE_URL}")
     print(f"Timeout per model: {args.timeout}s")
     print(f"Test text: {TEST_TEXT!r}")
 
     # Fetch models
-    print(f"\nFetching registered models...")
+    print("\nFetching registered models...")
     try:
         models = fetch_models()
     except Exception as e:
@@ -709,10 +711,7 @@ def main() -> None:
 
     print(f"Found {len(models)} registered models:")
     for m in models:
-        queue = QUEUE_MAP.get(m["id"], "tts")
-        has_worker = any(q == queue for q in WORKER_QUEUES.values())
-        worker_status = "has worker" if has_worker else "NO WORKER"
-        print(f"  - {m['name']:25s} ({m['id']:20s}) queue={queue:20s} [{worker_status}]")
+        print(f"  - {m['name']:25s} ({m['id']:20s}) queue={m['queue']}")
 
     # Filter models if requested
     if args.models:
@@ -736,7 +735,7 @@ def main() -> None:
 
         # Brief pause between models to let GPU settle
         if i < total:
-            print(f"\n  Waiting 5s before next model...")
+            print("\n  Waiting 5s before next model...")
             time.sleep(5)
 
     print_summary(results)

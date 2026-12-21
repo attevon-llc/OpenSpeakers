@@ -6,6 +6,7 @@ from celery import Celery
 from kombu import Queue
 
 from app.core.config import settings
+from app.core.registry import queue_names
 
 logger = logging.getLogger(__name__)
 
@@ -28,18 +29,8 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,  # Don't prefetch — one task at a time (GPU)
     task_acks_late=True,  # Ack after completion for reliability
     task_reject_on_worker_lost=True,
-    # Queues
-    task_queues=[
-        Queue("tts"),
-        Queue("tts.kokoro"),
-        Queue("tts.fish-speech"),
-        Queue("tts.qwen3"),
-        Queue("tts.orpheus"),
-        Queue("tts.dia"),
-        Queue("tts.f5-tts"),
-        # Reference-audio transcription (faster-whisper, worker-asr).
-        Queue("tts.asr"),
-    ],
+    # One queue per worker image (configs/models.yaml) plus transcription.
+    task_queues=[Queue(name) for name in [*queue_names(), "tts.asr"]],
     # Default routes (overridden at dispatch time for model-specific routing)
     task_routes={
         "app.tasks.tts_tasks.generate_tts": {"queue": "tts"},

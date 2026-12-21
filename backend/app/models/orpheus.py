@@ -33,9 +33,7 @@ SAMPLE_RATE = 24000
 class OrpheusTTSModel(TTSModelBase):
     model_id = "orpheus-3b"
     model_name = "Orpheus 3B"
-    description = (
-        "Canopy Labs Orpheus 3B — Llama-based, emotion tags, zero-shot cloning, ~200ms latency"
-    )
+    description = "Canopy Labs Orpheus 3B — Llama-based, emotion tags, ~200ms latency"
     supports_voice_cloning = False
     supports_streaming = True
     supports_speed = False

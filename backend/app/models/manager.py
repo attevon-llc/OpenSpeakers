@@ -22,8 +22,9 @@ import math
 import os
 import threading
 import time
-from pathlib import Path
 from typing import TYPE_CHECKING
+
+from app.core.registry import get_registry
 
 if TYPE_CHECKING:
     from app.models.base import TTSModelBase
@@ -32,41 +33,6 @@ logger = logging.getLogger(__name__)
 
 # Idle timeout in seconds before auto-unloading a model from GPU
 MODEL_IDLE_TIMEOUT = int(os.environ.get("MODEL_IDLE_TIMEOUT", "60"))
-
-# Path to models.yaml config (searched relative to project root)
-_MODELS_CONFIG_PATHS = [
-    Path("/app/configs/models.yaml"),  # inside Docker container
-    Path(__file__).resolve().parents[3] / "configs" / "models.yaml",  # dev
-]
-
-
-def _load_standby_config() -> dict[str, bool]:
-    """Read configs/models.yaml and return {model_id: standby_flag}."""
-    try:
-        import yaml
-    except ImportError:
-        logger.debug("PyYAML not installed — standby config unavailable")
-        return {}
-
-    for cfg_path in _MODELS_CONFIG_PATHS:
-        if cfg_path.exists():
-            try:
-                with open(cfg_path) as f:
-                    data = yaml.safe_load(f) or {}
-                models = data.get("models", {})
-                result: dict[str, bool] = {}
-                for model_id, cfg in models.items():
-                    if isinstance(cfg, dict):
-                        result[model_id] = bool(cfg.get("standby", False))
-                logger.info(
-                    "Loaded standby config from %s: %s",
-                    cfg_path,
-                    {k: v for k, v in result.items() if v},
-                )
-                return result
-            except Exception:
-                logger.exception("Failed to parse %s", cfg_path)
-    return {}
 
 
 class ModelManager:
@@ -87,12 +53,13 @@ class ModelManager:
         self._registry: dict[str, type[TTSModelBase]] = {}
         self._device: str = "cuda"
         # Standby config: model_id -> True if model should stay loaded
-        self._standby: dict[str, bool] = _load_standby_config()
+        self._standby: dict[str, bool] = {
+            model_id: spec.standby for model_id, spec in get_registry().items()
+        }
         # Per-model keep_alive TTL: model_id → monotonic expiry timestamp
         # Special values: math.inf = indefinite, absent/expired = use idle timer
         self._keep_alive_until: dict[str, float] = {}
         self._register_defaults()
-        self._apply_standby_flags()
         self._start_idle_timer()
 
     @classmethod
@@ -106,91 +73,15 @@ class ModelManager:
     # -- Registration -------------------------------------------------------
 
     def _register_defaults(self) -> None:
-        """Register all known model implementations."""
-        try:
-            from app.models.vibevoice import VibeVoiceModel
-
-            self.register("vibevoice", VibeVoiceModel)
-        except ImportError:
-            logger.debug("VibeVoice dependencies not installed")
-
-        try:
-            from app.models.vibevoice_1p5b import VibeVoice1p5BModel
-
-            self.register("vibevoice-1.5b", VibeVoice1p5BModel)
-        except ImportError:
-            logger.debug("VibeVoice 1.5B dependencies not installed")
-
-        try:
-            from app.models.fish_speech import FishSpeechModel
-
-            self.register("fish-speech-s2", FishSpeechModel)
-        except ImportError:
-            logger.debug("Fish Speech dependencies not installed")
-
-        try:
-            from app.models.kokoro import KokoroModel
-
-            self.register("kokoro", KokoroModel)
-        except ImportError:
-            logger.debug("Kokoro dependencies not installed")
-
-        try:
-            from app.models.qwen3_tts import Qwen3TTSModel
-
-            self.register("qwen3-tts", Qwen3TTSModel)
-        except ImportError:
-            logger.debug("Qwen3 TTS dependencies not installed")
-
-        try:
-            from app.models.f5_tts import F5TTSModel
-
-            self.register("f5-tts", F5TTSModel)
-        except ImportError:
-            logger.debug("F5-TTS dependencies not installed")
-
-        try:
-            from app.models.chatterbox import ChatterboxModel
-
-            self.register("chatterbox", ChatterboxModel)
-        except ImportError:
-            logger.debug("Chatterbox dependencies not installed")
-
-        try:
-            from app.models.orpheus import OrpheusTTSModel
-
-            self.register("orpheus-3b", OrpheusTTSModel)
-        except ImportError:
-            logger.debug("Orpheus 3B dependencies not installed")
-
-        try:
-            from app.models.cosyvoice import CosyVoice2Model
-
-            self.register("cosyvoice-2", CosyVoice2Model)
-        except ImportError:
-            logger.debug("CosyVoice 2.0 dependencies not installed")
-
-        try:
-            from app.models.parler_tts import ParlerTTSModel
-
-            self.register("parler-tts", ParlerTTSModel)
-        except ImportError:
-            logger.debug("Parler TTS dependencies not installed")
-
-        try:
-            from app.models.dia_tts import DiaTTSModel
-
-            self.register("dia-1b", DiaTTSModel)
-        except ImportError:
-            logger.debug("Dia 1.6B dependencies not installed")
-
-    def _apply_standby_flags(self) -> None:
-        """Set the ``standby`` attribute on registered model classes from config."""
-        for model_id, is_standby in self._standby.items():
-            if model_id in self._registry and is_standby:
-                # Set on the class so every new instance inherits the flag
-                self._registry[model_id].standby = True
-                logger.info("Model %s marked as standby", model_id)
+        """Register every enabled model whose dependencies this worker image has."""
+        for model_id, spec in get_registry().items():
+            try:
+                model_class = spec.load_class()
+            except ImportError:
+                logger.debug("Dependencies of %s not installed", model_id)
+                continue
+            model_class.standby = spec.standby
+            self.register(model_id, model_class)
 
     def register(self, model_id: str, model_class: type[TTSModelBase]) -> None:
         self._registry[model_id] = model_class

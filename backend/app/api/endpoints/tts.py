@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.registry import get_registry, queue_for
 from app.db.models import JobStatus, TTSJob
 from app.schemas.tts import (
     BatchGenerateRequest,
@@ -28,23 +29,6 @@ from app.tasks.tts_tasks import generate_tts
 
 router = APIRouter(prefix="/tts", tags=["tts"])
 
-# Celery queue routing per model. Must be explicit for every registered model —
-# the backend logs a warning at startup for any registered model without an
-# entry here. New models should be added alongside their worker container.
-QUEUE_MAP: dict[str, str] = {
-    "kokoro": "tts.kokoro",  # always-on standby; dedicated so it never waits behind VibeVoice
-    "vibevoice": "tts",  # main worker
-    "vibevoice-1.5b": "tts",  # main worker
-    "fish-speech-s2": "tts.fish-speech",
-    "qwen3-tts": "tts.qwen3",
-    "orpheus-3b": "tts.orpheus",
-    "f5-tts": "tts.f5-tts",
-    "chatterbox": "tts.f5-tts",
-    "cosyvoice-2": "tts.f5-tts",
-    "parler-tts": "tts.f5-tts",
-    "dia-1b": "tts.dia",
-}
-
 
 @router.post("/generate", response_model=GenerateResponse, status_code=202)
 def create_tts_job(request: GenerateRequest, db: Session = Depends(get_db)) -> GenerateResponse:
@@ -52,11 +36,8 @@ def create_tts_job(request: GenerateRequest, db: Session = Depends(get_db)) -> G
 
     Returns immediately with a job_id. Poll /tts/jobs/{job_id} for status.
     """
-    # Validate model_id against the registry — refusing unknown models here is
-    # cheaper and clearer than letting a Celery worker fail the job later.
-    from app.models.manager import ModelManager
-
-    if request.model_id not in ModelManager.get_instance().registered_ids:
+    # Refusing unknown models here is cheaper and clearer than letting a worker fail the job.
+    if request.model_id not in get_registry():
         raise HTTPException(
             status_code=404,
             detail=f"Unknown model_id: {request.model_id}",
@@ -83,7 +64,7 @@ def create_tts_job(request: GenerateRequest, db: Session = Depends(get_db)) -> G
     db.refresh(job)
 
     # Dispatch to Celery worker (model-specific queue routing)
-    queue = QUEUE_MAP.get(request.model_id, "tts")
+    queue = queue_for(request.model_id)
     generate_tts.apply_async(args=[str(job.id)], queue=queue)
 
     return GenerateResponse(job_id=job.id, status=JobStatus.PENDING)
@@ -178,6 +159,9 @@ def batch_generate(
     """Submit multiple TTS lines as a batch."""
     import uuid as uuid_module
 
+    if request.model_id not in get_registry():
+        raise HTTPException(status_code=404, detail=f"Unknown model_id: {request.model_id}")
+
     batch_id = uuid_module.uuid4()
     job_ids = []
     for line in request.lines:
@@ -199,7 +183,7 @@ def batch_generate(
         )
         db.add(job)
         db.flush()
-        queue = QUEUE_MAP.get(request.model_id, "tts")
+        queue = queue_for(request.model_id)
         generate_tts.apply_async(args=[str(job.id)], queue=queue)
         job_ids.append(job.id)
     db.commit()

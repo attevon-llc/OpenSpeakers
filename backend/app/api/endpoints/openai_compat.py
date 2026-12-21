@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.registry import get_registry, queue_for
 from app.db.models import JobStatus, TTSJob
 from app.tasks.tts_tasks import generate_tts
 
@@ -53,16 +54,6 @@ FORMAT_TO_MEDIA_TYPE = {
     "flac": "audio/flac",
     "wav": "audio/wav",
     "pcm": "audio/pcm",
-}
-
-QUEUE_MAP: dict[str, str] = {
-    "kokoro": "tts.kokoro",
-    "fish-speech-s2": "tts.fish-speech",
-    "qwen3-tts": "tts.qwen3",
-    "orpheus-3b": "tts.orpheus",
-    "f5-tts": "tts.f5-tts",
-    "chatterbox": "tts.f5-tts",
-    "cosyvoice-2": "tts.f5-tts",
 }
 
 
@@ -155,7 +146,7 @@ async def openai_speech(req: OpenAISpeechRequest, db: Session = Depends(get_db))
     db.commit()
     db.refresh(job)
 
-    queue = QUEUE_MAP.get(model_id, "tts")
+    queue = queue_for(model_id) if model_id in get_registry() else "tts"
     generate_tts.apply_async(args=[str(job.id)], queue=queue)
 
     # Poll asynchronously until done (max 5 minutes). Uses asyncio.sleep so we don't
