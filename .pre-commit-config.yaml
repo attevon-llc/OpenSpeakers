@@ -156,16 +156,16 @@ repos:
         additional_dependencies: ["bandit[toml]"]
         exclude: ^tests/
 
-  # Tools come from the app's own node_modules (npm ci). A missing node_modules fails the hook instead of
-  # passing vacuously.
+  # Tools come from the frontend's own node_modules (npm ci --prefix frontend). A missing or stale one fails
+  # the hook instead of passing vacuously.
   - repo: local
     hooks:
       - id: ts-typecheck
-        name: tsc --noEmit
-        entry: bash -c 'exec node_modules/.bin/tsc --noEmit'
+        name: svelte-check (frontend)
+        entry: npm run --prefix frontend check
         language: system
         pass_filenames: false
-        files: \.(ts|tsx)$|^tsconfig.*\.json$
+        files: ^frontend/.*\.(ts|svelte)$|^frontend/(tsconfig.*|package(-lock)?)\.json$
         stages: [pre-push]
 
   - repo: https://github.com/shellcheck-py/shellcheck-py
