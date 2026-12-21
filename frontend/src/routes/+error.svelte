@@ -1,37 +1,37 @@
 <!-- Custom Error Page -->
 <script lang="ts">
-  import { page } from '$app/stores';
+  import { page } from '$app/state';
   import { goto } from '$app/navigation';
 </script>
 
 <svelte:head>
-  <title>{$page.status} Error | OpenSpeakers</title>
+  <title>{page.status} Error | OpenSpeakers</title>
 </svelte:head>
 
 <div class="flex items-center justify-center min-h-screen p-6">
   <div class="text-center max-w-md space-y-6">
     <!-- Status code -->
     <p class="text-6xl font-bold text-primary-500 dark:text-primary-400">
-      {$page.status}
+      {page.status}
     </p>
 
     <!-- Error message -->
     <div class="space-y-2">
       <h1 class="page-title text-xl">
-        {#if $page.status === 404}
+        {#if page.status === 404}
           Page not found
-        {:else if $page.status === 403}
+        {:else if page.status === 403}
           Access denied
-        {:else if $page.status >= 500}
+        {:else if page.status >= 500}
           Server error
         {:else}
           Something went wrong
         {/if}
       </h1>
       <p class="page-description">
-        {#if $page.error?.message}
-          {$page.error.message}
-        {:else if $page.status === 404}
+        {#if page.error?.message}
+          {page.error.message}
+        {:else if page.status === 404}
           The page you are looking for does not exist or has been moved.
         {:else}
           An unexpected error occurred. Please try again later.
