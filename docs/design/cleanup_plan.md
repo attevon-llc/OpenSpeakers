@@ -516,6 +516,6 @@ Left:
 
 - The GPU worker images are rebuilt but their containers are stopped; start them with
   `docker compose up -d` when a card is free.
-- VibeVoice 7B kept about 18 GB of GPU memory after "unload" until the worker restarted.
-- When the Orpheus decoder thread fails, the library never ends the stream, so the job stays
-  running and holds the GPU lease until the worker restarts.
+- Fixed without a GPU, so still to be watched on a card: VibeVoice 7B's worker now restarts on
+  unload (a CPU run with the 1.5B weights shows Python releasing every tensor, so what stays is in
+  torch's GPU allocator); an error on the Orpheus or CosyVoice generation thread now fails the job.

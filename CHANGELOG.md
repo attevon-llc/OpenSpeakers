@@ -40,6 +40,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Unloading VibeVoice 7B restarts its worker, which gives back about 18 GB of GPU memory.
+- An error on the generation thread of Orpheus or CosyVoice fails the job instead of hanging it.
+- The backend image carries `VERSION` and `pyproject.toml`, so its version test passes without the
+  development override.
 - GPU handling: one lease per card, no stuck lease or load state, cards mapped by PCI bus order,
   and model threads kept on the chosen card.
 - Jobs end correctly, including those a stopped worker left running.
