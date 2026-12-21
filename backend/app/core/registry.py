@@ -134,6 +134,17 @@ def queue_names() -> list[str]:
     return sorted({spec.queue for spec in _all_specs().values()})
 
 
+def capabilities(spec: ModelSpec) -> list[str]:
+    flags = {
+        "speech": True,
+        "voice_cloning": spec.supports_cloning,
+        "streaming": spec.supports_streaming,
+        "multi_speaker": spec.native_speakers > 1,
+        "voice_design": spec.voice_design,
+    }
+    return [name for name, on in flags.items() if on]
+
+
 def model_info(spec: ModelSpec) -> dict:
     """API metadata: the class's UI hints, with the registry's facts on top."""
     info: dict = {}
@@ -145,6 +156,8 @@ def model_info(spec: ModelSpec) -> dict:
         id=spec.id,
         name=info.get("name") or spec.id,
         description=spec.description,
+        best_for=spec.best_for,
+        capabilities=capabilities(spec),
         group=spec.group,
         queue=spec.queue,
         tier=spec.tier,

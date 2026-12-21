@@ -55,6 +55,7 @@ class Transcript:
     language: str
     # [{"start", "end", "text", "words": [{"start", "end", "word"}]}]
     segments: list[dict]
+    duration: float = 0.0
 
 
 def _get_model() -> WhisperModel:
@@ -85,9 +86,16 @@ def _get_model() -> WhisperModel:
     return _MODEL
 
 
-def _transcribe_local(path: Path) -> Transcript:
+def _transcribe_local(
+    path: Path, language: str | None = None, prompt: str | None = None
+) -> Transcript:
     segments, info = _get_model().transcribe(
-        str(path), vad_filter=True, beam_size=5, word_timestamps=True
+        str(path),
+        vad_filter=True,
+        beam_size=5,
+        word_timestamps=True,
+        language=language,
+        initial_prompt=prompt,
     )
     # ``segments`` is a generator; iterate once to materialise.
     result = [
@@ -100,10 +108,13 @@ def _transcribe_local(path: Path) -> Transcript:
         for seg in segments
     ]
     text = "".join(seg["text"] for seg in result).strip()
-    return Transcript(text, (info.language or "").strip() or "und", result)
+    language = (info.language or "").strip() or "und"
+    return Transcript(text, language, result, getattr(info, "duration", 0.0))
 
 
-def _transcribe_remote(path: Path) -> Transcript:
+def _transcribe_remote(
+    path: Path, language: str | None = None, prompt: str | None = None
+) -> Transcript:
     headers = {}
     if settings.ASR_API_KEY:
         headers["Authorization"] = f"Bearer {settings.ASR_API_KEY}"
@@ -112,6 +123,8 @@ def _transcribe_remote(path: Path) -> Transcript:
             f"{settings.ASR_BASE_URL.rstrip('/')}/audio/transcriptions",
             headers=headers,
             data={
+                **({"language": language} if language else {}),
+                **({"prompt": prompt} if prompt else {}),
                 "model": settings.ASR_MODEL,
                 "response_format": "verbose_json",
                 "timestamp_granularities[]": ["word", "segment"],
@@ -134,10 +147,17 @@ def _transcribe_remote(path: Path) -> Transcript:
         )
     language = (body.get("language") or "und").strip().lower()
     language = _LANGUAGE_CODES.get(language, language[:8])
-    return Transcript((body.get("text") or "").strip(), language, segments)
+    text = (body.get("text") or "").strip()
+    return Transcript(text, language, segments, float(body.get("duration") or 0))
 
 
-def transcribe(audio_path: str | Path) -> Transcript:
+def transcribe(
+    audio_path: str | Path,
+    *,
+    language: str | None = None,
+    prompt: str | None = None,
+    allow_empty: bool = False,
+) -> Transcript:
     """Transcribe ``audio_path`` with timestamps.
 
     Raises:
@@ -149,14 +169,15 @@ def transcribe(audio_path: str | Path) -> Transcript:
     if not path.exists():
         raise FileNotFoundError(f"Audio file not found: {path}")
 
+    hints = {k: v for k, v in {"language": language, "prompt": prompt}.items() if v}
     result = None
     if settings.ASR_BASE_URL:
         try:
-            result = _transcribe_remote(path)
+            result = _transcribe_remote(path, **hints)
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
             logger.warning("External transcription failed (%s); using the local model", exc)
-    result = result or _transcribe_local(path)
-    if not result.text:
+    result = result or _transcribe_local(path, **hints)
+    if not result.text and not allow_empty:
         raise WhisperTranscriptionError(
             f"Transcription produced no text for {path} (silence or VAD-filtered)"
         )

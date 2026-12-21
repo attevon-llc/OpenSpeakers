@@ -52,6 +52,7 @@ celery_app.conf.update(
         # container (CPU by default; flip to GPU via WHISPER_DEVICE).
         "asr.transcribe_reference": {"queue": "tts.asr"},
         "asr.align_reference": {"queue": "tts.asr"},
+        "asr.transcribe_upload": {"queue": "tts.asr"},
     },
     task_queues_max_priority=10,
     task_default_queue="tts",

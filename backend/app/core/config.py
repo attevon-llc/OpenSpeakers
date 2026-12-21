@@ -106,6 +106,8 @@ class Settings(BaseSettings):
 
     # OpenAI-compatible API. An empty token means no authentication on /v1.
     API_TOKEN: str = ""
+    # Largest file /v1/audio/transcriptions takes (OpenAI's limit).
+    MAX_UPLOAD_MB: int = 25
     OPENAI_WAIT_SECONDS: float = 300  # Open WebUI's default client timeout
 
     # CORS — comma-separated origins. The defaults cover the standard dev setup

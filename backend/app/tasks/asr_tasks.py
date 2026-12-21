@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from app.core.celery import celery_app
@@ -124,3 +125,11 @@ def align_reference(voice_profile_id: str) -> dict:
         profile.reference_language = profile.reference_language or result.language
         db.commit()
     return {"voice_profile_id": voice_profile_id, "status": "aligned"}
+
+
+@celery_app.task(name="asr.transcribe_upload", soft_time_limit=540, time_limit=600)
+def transcribe_upload(path: str, language: str | None = None, prompt: str | None = None) -> dict:
+    """A transcription request from the API, which waits for this result."""
+    from app.asr.whisper import transcribe
+
+    return asdict(transcribe(path, language=language, prompt=prompt, allow_empty=True))

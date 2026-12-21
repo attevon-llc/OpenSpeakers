@@ -18,9 +18,9 @@ import uuid
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Response, Security
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, Security, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
@@ -28,14 +28,23 @@ from sqlalchemy.orm import Session
 from app.api.endpoints.system import gpu_stats
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.registry import ModelSpec, get_registry, gpu_for, model_info, resolve_model
+from app.core.registry import (
+    ModelSpec,
+    capabilities,
+    get_registry,
+    gpu_for,
+    model_info,
+    resolve_model,
+)
 from app.db.models import JobStatus, TTSJob, VoiceProfile
 from app.gpu.state import read_states
 from app.schemas.models import FeedModel, FeedPool, StatusFeed
+from app.schemas.transcription import Transcription, VerboseTranscription
 from app.services.audio import FORMATS, convert
 from app.services.jobs import move_job
 from app.services.script import MAX_TEXT_CHARS
 from app.services.speech import is_builtin_voice, new_job, submit
+from app.services.transcription import model_names, transcribe_file, words
 from app.services.voices import find_profile
 
 logger = logging.getLogger(__name__)
@@ -152,19 +161,19 @@ def _create_job(db: Session, req: OpenAISpeechRequest) -> uuid.UUID:
     return job.id
 
 
-def _poll(db: Session, job_id: uuid.UUID) -> tuple[JobStatus, str | None, str | None]:
+def _poll(db: Session, job_id: uuid.UUID) -> tuple[JobStatus, str | None, str | None, float | None]:
     job = db.get(TTSJob, job_id, populate_existing=True)
     if job is None:
         raise HTTPException(500, detail="The job was deleted")
-    state = (job.status, job.output_path, job.error_message)
+    state = (job.status, job.output_path, job.error_message, job.duration_seconds)
     db.rollback()  # hand the connection back between polls
     return state
 
 
-async def _wait_for_audio(db: Session, job_id: uuid.UUID) -> Path:
+async def _wait_for_audio(db: Session, job_id: uuid.UUID) -> tuple[Path, float | None]:
     deadline = time.monotonic() + settings.OPENAI_WAIT_SECONDS
     while True:
-        status, output_path, error = await run_in_threadpool(_poll, db, job_id)
+        status, output_path, error, seconds = await run_in_threadpool(_poll, db, job_id)
         if status == JobStatus.COMPLETE:
             break
         if status in (JobStatus.FAILED, JobStatus.CANCELLED):
@@ -177,7 +186,7 @@ async def _wait_for_audio(db: Session, job_id: uuid.UUID) -> Path:
         await asyncio.sleep(_POLL_SECONDS)
     if not output_path or not Path(output_path).is_file():
         raise HTTPException(500, detail="Audio file not found")
-    return Path(output_path)
+    return Path(output_path), seconds
 
 
 @router.post(
@@ -196,34 +205,75 @@ async def _wait_for_audio(db: Session, job_id: uuid.UUID) -> Path:
 async def openai_speech(req: OpenAISpeechRequest, db: Session = Depends(get_db)) -> Response:
     """OpenAI-compatible TTS. Responds when the audio is ready."""
     job_id = await run_in_threadpool(_create_job, db, req)
-    path = await _wait_for_audio(db, job_id)
+    path, seconds = await _wait_for_audio(db, job_id)
+    headers = {} if seconds is None else {"X-Audio-Seconds": f"{seconds:.3f}"}
     media_type, output_args = FORMATS[req.response_format]
     filename = f"speech.{req.response_format}"
     if output_args is None:
-        return FileResponse(path, media_type=media_type, filename=filename)
+        return FileResponse(path, media_type=media_type, filename=filename, headers=headers)
     return Response(
         await convert(path, output_args),
         media_type=media_type,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={**headers, "Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
-def _models() -> list[dict]:
+@router.post(
+    "/audio/transcriptions",
+    response_model=Transcription | VerboseTranscription,
+    responses={200: {"content": {"text/plain": {}}}},
+)
+def openai_transcription(
+    file: UploadFile = File(...),
+    model: str = Form("whisper-1"),
+    language: str = Form("", max_length=8),
+    prompt: str = Form("", max_length=1000),
+    response_format: Literal["json", "text", "verbose_json"] = Form("json"),
+) -> Response | Transcription | VerboseTranscription:
+    """OpenAI-compatible transcription on the ASR worker."""
+    if model not in model_names():
+        raise HTTPException(404, detail=f"Unknown transcription model {model!r}; see /v1/models")
+    result = transcribe_file(file, language, prompt)
+    if response_format == "text":
+        return PlainTextResponse(result["text"])
+    if response_format == "json":
+        return Transcription(text=result["text"])
+    return VerboseTranscription(**result, words=words(result["segments"]))
+
+
+def _entry(name: str, kind: str, abilities: list[str], best_for: str, warm: bool) -> dict:
+    return {
+        "id": name,
+        "object": "model",
+        "owned_by": "openspeakers",
+        "kind": kind,
+        "capabilities": abilities,
+        "best_for": best_for,
+        "status": {"value": "loaded" if warm else "unloaded"},
+    }
+
+
+def _speech_models() -> list[dict]:
     """Every id and alias, with llama-swap's "is it cold" status of the model behind it."""
     states = read_states()
-    models = []
-    for spec in get_registry().values():
-        warm = states.get(spec.id, {}).get("state") in ("loading", "loaded")
-        for name in (spec.id, *spec.aliases):
-            models.append(
-                {
-                    "id": name,
-                    "object": "model",
-                    "owned_by": "openspeakers",
-                    "status": {"value": "loaded" if warm else "unloaded"},
-                }
-            )
-    return models
+    return [
+        _entry(
+            name,
+            "speech",
+            capabilities(spec),
+            spec.best_for,
+            states.get(spec.id, {}).get("state") in ("loading", "loaded"),
+        )
+        for spec in get_registry().values()
+        for name in (spec.id, *spec.aliases)
+    ]
+
+
+def _models() -> list[dict]:
+    listening = ["transcription", "segment_timestamps", "word_timestamps"]
+    return _speech_models() + [
+        _entry(name, "transcription", listening, "Speech to text", False) for name in model_names()
+    ]
 
 
 @router.get("/models")
@@ -241,7 +291,7 @@ def openai_get_model(model_id: str) -> dict:
 
 @router.get("/audio/models")
 def openai_audio_models() -> dict:
-    return {"models": [{"id": model["id"]} for model in _models()]}
+    return {"models": [{"id": model["id"]} for model in _speech_models()]}
 
 
 _FEED_STATES = {"idle": "stopped", "loaded": "ready"}
