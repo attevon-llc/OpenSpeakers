@@ -426,7 +426,7 @@ def submit_clone_job(model_id: str, voice_id: str) -> str:
         "model_id": model_id,
         "text": text,
         "language": "en",
-        "voice_profile_id": voice_id,
+        "voice_id": voice_id,
     }
     return api_post("/tts/generate", payload)["job_id"]
 
