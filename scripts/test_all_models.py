@@ -98,17 +98,6 @@ def api_post(path: str, data: dict) -> dict:
         return json.loads(resp.read().decode())
 
 
-def api_head(path: str) -> int:
-    """HEAD request, returns HTTP status code."""
-    url = f"{BASE_URL}{path}"
-    req = urllib.request.Request(url, method="HEAD")
-    try:
-        with HTTP_OPENER.open(req, timeout=30) as resp:
-            return resp.status
-    except urllib.error.HTTPError as e:
-        return e.code
-
-
 def fetch_models() -> list[dict]:
     """Fetch all registered models from the API."""
     return api_get("/models")
