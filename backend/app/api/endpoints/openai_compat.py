@@ -1,98 +1,64 @@
-"""OpenAI-compatible TTS API endpoint.
+"""OpenAI-compatible speech API, for Open WebUI and the OpenAI SDKs.
 
-Allows apps using the OpenAI Python SDK (openai.audio.speech.create) to
-point at this server instead of api.openai.com with zero code changes.
-
-Usage:
-    from openai import OpenAI
     client = OpenAI(base_url="http://localhost:8080/v1", api_key="not-needed")
-    audio = client.audio.speech.create(model="tts-1", voice="alloy", input="Hello!")
-    audio.stream_to_file("out.mp3")
+    client.audio.speech.create(model="tts-1", voice="alloy", input="Hello!")
+
+Open WebUI reads ``/v1/audio/models`` and ``/v1/audio/voices``.
+https://github.com/open-webui/open-webui/blob/main/backend/open_webui/routers/audio/__init__.py
+A bearer token is required only when ``API_TOKEN`` is set.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 import time
+import uuid
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.database import get_db
-from app.db.models import JobStatus, TTSJob
-from app.tasks.tts_tasks import generate_tts
+from app.core.registry import ModelSpec, get_registry, resolve_model
+from app.db.models import JobStatus, TTSJob, VoiceProfile
+from app.services.audio import FORMATS, convert
+from app.services.speech import is_builtin_voice, new_job, submit
+from app.services.voices import find_profile
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(tags=["openai-compat"])
+_POLL_SECONDS = 0.25
 
-# Map OpenAI tier names to our model IDs
-MODEL_MAP: dict[str, str] = {
-    "tts-1": "kokoro",
-    "tts-1-hd": "orpheus-3b",
-    "tts-1-nano": "f5-tts",
-}
 
-# Map OpenAI voice names to (model_id, voice_id)
-VOICE_MAP: dict[str, tuple[str, str | None]] = {
-    "alloy": ("kokoro", "en-female-1"),
-    "echo": ("kokoro", "en-male-1"),
-    "fable": ("kokoro", "en-female-2"),
-    "onyx": ("kokoro", "en-male-2"),
-    "nova": ("f5-tts", None),
-    "shimmer": ("kokoro", "en-female-3"),
-}
+def require_token(authorization: str = Header("")) -> None:
+    if not settings.API_TOKEN:
+        return
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not secrets.compare_digest(
+        token.encode(), settings.API_TOKEN.encode()
+    ):
+        raise HTTPException(401, detail="Invalid API token", headers={"WWW-Authenticate": "Bearer"})
 
-FORMAT_TO_MEDIA_TYPE = {
-    "mp3": "audio/mpeg",
-    "opus": "audio/opus",
-    "aac": "audio/aac",
-    "flac": "audio/flac",
-    "wav": "audio/wav",
-    "pcm": "audio/pcm",
-}
 
-QUEUE_MAP: dict[str, str] = {
-    "kokoro": "tts.kokoro",
-    "fish-speech-s2": "tts.fish-speech",
-    "qwen3-tts": "tts.qwen3",
-    "orpheus-3b": "tts.orpheus",
-    "f5-tts": "tts.f5-tts",
-    "chatterbox": "tts.f5-tts",
-    "cosyvoice-2": "tts.f5-tts",
-}
+router = APIRouter(prefix="/v1", tags=["openai-compat"], dependencies=[Depends(require_token)])
 
 
 def _parse_keep_alive(value: str | int | None) -> int | None:
-    """Parse Ollama-style keep_alive value to integer seconds.
-
-    Accepts:
-      None          → None (server default idle timeout)
-      -1 or "-1"    → -1 (indefinite)
-       0 or "0"     → 0 (clear TTL)
-      "5m"          → 300
-      "1h"          → 3600
-      "30s" or "30" → 30
-    """
-    if value is None:
-        return None
-    if isinstance(value, int):
+    """Ollama-style keep_alive ("5m", "1h", "30s", -1, 0) as seconds; None = idle timeout."""
+    if value is None or isinstance(value, int):
         return value
-    value = str(value).strip()
+    text = value.strip().lower()
+    unit = {"s": 1, "m": 60, "h": 3600, "d": 86400}.get(text[-1:])
     try:
-        return int(value)
+        return int(text[:-1]) * unit if unit else int(text)
     except ValueError:
-        pass
-    suffixes = {"s": 1, "m": 60, "h": 3600, "d": 86400}
-    if value and value[-1].lower() in suffixes:
-        try:
-            return int(value[:-1]) * suffixes[value[-1].lower()]
-        except ValueError:
-            pass
-    return None
+        return None
 
 
 class OpenAISpeechRequest(BaseModel):
@@ -103,103 +69,125 @@ class OpenAISpeechRequest(BaseModel):
     speed: float = Field(1.0, ge=0.25, le=4.0)
     keep_alive: str | int | None = Field(
         None,
-        description=(
-            "Ollama-style keep_alive. "
-            '"-1" = keep indefinitely, "0" = unload after, '
-            '"5m" / "1h" = duration string, null = server default.'
-        ),
+        description='Ollama-style: -1 keep loaded, 0 unload after, "5m"; null = idle timeout.',
     )
 
 
-@router.post("/v1/audio/speech")
-async def openai_speech(req: OpenAISpeechRequest, db: Session = Depends(get_db)):
-    """OpenAI-compatible TTS endpoint. Blocks until audio is ready."""
-    # Resolve model
-    model_id = MODEL_MAP.get(req.model, req.model)
+def _openai_voice_names() -> list[str]:
+    return sorted({name for spec in get_registry().values() for name in spec.openai_voices})
 
-    # Resolve voice
-    voice_id: str | None = None
-    if req.voice in VOICE_MAP:
-        mapped_model, mapped_voice = VOICE_MAP[req.voice]
-        if req.model in MODEL_MAP:  # only override for tier names
-            model_id = mapped_model
-        voice_id = mapped_voice
-    else:
-        voice_id = req.voice  # pass-through as direct voice_id
 
-    # Clamp speed to our supported range
-    speed = max(0.5, min(2.0, req.speed))
+def _voice_for(
+    db: Session, spec: ModelSpec, model_name: str, voice: str
+) -> tuple[ModelSpec, str | None, VoiceProfile | None]:
+    """Resolve the voice: built-in, then saved profile, then an OpenAI voice name."""
+    if is_builtin_voice(spec, voice):
+        return spec, voice, None
+    profile = find_profile(db, voice)
+    if profile:
+        if model_name in spec.aliases:  # a tier name uses the model the voice was made for
+            spec = get_registry().get(profile.model_id, spec)
+        if not spec.supports_cloning:
+            raise HTTPException(400, detail=f"Model {spec.id} cannot use a cloned voice")
+        return spec, str(profile.id), profile
+    if voice in _openai_voice_names():
+        return spec, spec.openai_voices.get(voice, spec.default_voice), None
+    if spec.free_voice:
+        return spec, voice, None
+    raise HTTPException(400, detail=f"Unknown voice {voice!r}; see /v1/audio/voices")
 
-    # output_format: pcm → wav for our system
-    output_format = "wav" if req.response_format == "pcm" else req.response_format
-    if output_format not in ("wav", "mp3", "ogg"):
-        output_format = "mp3"  # default for unsupported formats (opus, aac, flac)
 
-    keep_alive_seconds = _parse_keep_alive(req.keep_alive)
+def _create_job(db: Session, req: OpenAISpeechRequest) -> uuid.UUID:
+    spec = resolve_model(req.model)
+    if spec is None:
+        raise HTTPException(404, detail=f"Unknown model {req.model!r}; see /v1/models")
+    if req.response_format not in FORMATS:
+        raise HTTPException(400, detail=f"response_format must be one of {', '.join(FORMATS)}")
+    spec, voice_id, profile = _voice_for(db, spec, req.model, req.voice)
+    if spec.requires_voice and profile is None:
+        raise HTTPException(400, detail=f"Model {spec.id} needs a cloned voice")
+    parameters = {
+        "speed": max(0.5, min(2.0, req.speed)),
+        "language": "en",
+        "output_format": "wav",  # converted on the way out
+        "extra": {},
+        "keep_alive": _parse_keep_alive(req.keep_alive),
+    }
+    job = new_job(spec, req.input, voice_id, profile, parameters)
+    submit(db, [job])
+    return job.id
 
-    # Create job
-    job = TTSJob(
-        model_id=model_id,
-        text=req.input,
-        voice_id=voice_id,
-        parameters={
-            "speed": speed,
-            "language": "en",
-            "output_format": output_format,
-            "extra": {},
-            "keep_alive": keep_alive_seconds,
-        },
-        status=JobStatus.PENDING,
-    )
-    db.add(job)
+
+def _poll(db: Session, job_id: uuid.UUID) -> tuple[JobStatus, str | None, str | None]:
+    job = db.get(TTSJob, job_id, populate_existing=True)
+    state = (job.status, job.output_path, job.error_message)
+    db.rollback()  # hand the connection back between polls
+    return state
+
+
+def _cancel(db: Session, job_id: uuid.UUID) -> None:
+    db.query(TTSJob).filter(
+        TTSJob.id == job_id, TTSJob.status.in_([JobStatus.PENDING, JobStatus.RUNNING])
+    ).update({TTSJob.status: JobStatus.CANCELLED})
     db.commit()
-    db.refresh(job)
 
-    queue = QUEUE_MAP.get(model_id, "tts")
-    generate_tts.apply_async(args=[str(job.id)], queue=queue)
 
-    # Poll asynchronously until done (max 5 minutes). Uses asyncio.sleep so we don't
-    # block the FastAPI event loop — other requests can be served during the wait.
-    deadline = time.monotonic() + 300
-    while time.monotonic() < deadline:
-        await asyncio.sleep(0.5)
-        db.refresh(job)
-        if job.status == JobStatus.COMPLETE:
+async def _wait_for_audio(db: Session, job_id: uuid.UUID) -> Path:
+    deadline = time.monotonic() + settings.OPENAI_WAIT_SECONDS
+    while True:
+        status, output_path, error = await run_in_threadpool(_poll, db, job_id)
+        if status == JobStatus.COMPLETE:
             break
-        if job.status in (JobStatus.FAILED, JobStatus.CANCELLED):
-            # Log full error server-side, return a sanitised message to the client.
-            logger.warning("OpenAI-compat job %s failed: %s", job.id, job.error_message)
+        if status in (JobStatus.FAILED, JobStatus.CANCELLED):
+            logger.warning("Speech job %s failed: %s", job_id, error)
             raise HTTPException(500, detail="Speech generation failed")
-
-    if job.status != JobStatus.COMPLETE:
-        raise HTTPException(504, detail="Generation timed out")
-
-    from pathlib import Path
-
-    if not job.output_path or not Path(job.output_path).exists():
+        if time.monotonic() >= deadline:
+            # A job nobody waits for must not occupy the GPU later.
+            await run_in_threadpool(_cancel, db, job_id)
+            raise HTTPException(504, detail="Generation timed out")
+        await asyncio.sleep(_POLL_SECONDS)
+    if not output_path or not Path(output_path).is_file():
         raise HTTPException(500, detail="Audio file not found")
+    return Path(output_path)
 
-    media_type = FORMAT_TO_MEDIA_TYPE.get(req.response_format, "audio/mpeg")
-    ext = Path(job.output_path).suffix
-    return FileResponse(
-        path=job.output_path,
+
+@router.post("/audio/speech")
+async def openai_speech(req: OpenAISpeechRequest, db: Session = Depends(get_db)) -> Response:
+    """OpenAI-compatible TTS. Responds when the audio is ready."""
+    job_id = await run_in_threadpool(_create_job, db, req)
+    path = await _wait_for_audio(db, job_id)
+    media_type, output_args = FORMATS[req.response_format]
+    filename = f"speech.{req.response_format}"
+    if output_args is None:
+        return FileResponse(path, media_type=media_type, filename=filename)
+    return Response(
+        await convert(path, output_args),
         media_type=media_type,
-        filename=f"speech{ext}",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
-@router.get("/v1/models")
-def openai_list_models():
-    """OpenAI-compatible model list."""
-    from app.models.manager import ModelManager
+def _model_ids() -> list[str]:
+    return [name for spec in get_registry().values() for name in (spec.id, *spec.aliases)]
 
-    manager = ModelManager.get_instance()
-    models = [
-        {"id": "tts-1", "object": "model", "owned_by": "openspeakers"},
-        {"id": "tts-1-hd", "object": "model", "owned_by": "openspeakers"},
-        *[
-            {"id": mid, "object": "model", "owned_by": "openspeakers"}
-            for mid in manager.registered_ids
-        ],
-    ]
+
+@router.get("/models")
+def openai_list_models() -> dict:
+    models = [{"id": i, "object": "model", "owned_by": "openspeakers"} for i in _model_ids()]
     return {"object": "list", "data": models}
+
+
+@router.get("/audio/models")
+def openai_audio_models() -> dict:
+    return {"models": [{"id": i} for i in _model_ids()]}
+
+
+@router.get("/audio/voices")
+def openai_audio_voices(db: Session = Depends(get_db)) -> dict:
+    """OpenAI names, saved voices (by id, shown by name) and every built-in voice."""
+    voices = {name: name for name in _openai_voice_names()}
+    saved = db.query(VoiceProfile.id, VoiceProfile.name).order_by(VoiceProfile.name).limit(500)
+    voices.update({str(row.id): row.name for row in saved})
+    for spec in get_registry().values():
+        voices.update({voice: voice for voice in spec.voices})
+    return {"voices": [{"id": i, "name": n} for i, n in voices.items()]}

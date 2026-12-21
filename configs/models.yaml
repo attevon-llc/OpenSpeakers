@@ -1,94 +1,228 @@
-# OpenSpeakers model registry
-# Edit this file to add, disable, or override models.
-# Changes take effect on worker restart (models are loaded lazily).
+# OpenSpeakers model registry: the one list of models, read by the API and the workers.
+# Changes take effect on restart (models are loaded lazily).
+#
+# queue            Celery queue of the worker image that can run the model
+# group            worker image family
+# tier             live = small and streaming/instant, for live replies; quality = larger, slower
+# supports_*       what the model class actually implements
+# load_seconds     cold load time; null until measured
+# aliases          extra names accepted by the OpenAI-compatible API
+# voices           built-in voice ids
+# default_voice    used when a request names no voice of its own
+# openai_voices    OpenAI voice name -> built-in voice (others fall back to default_voice)
+# voice_pattern    regex of further accepted voice names
+# free_voice       any text is accepted as a voice (description-driven models)
+# requires_voice   the OpenAI API refuses it without a cloned voice
+# reference_max_seconds  longer reference clips are cut at a sentence end
+# standby          stays loaded, is never evicted and never waits for the GPU lease
+# exit_on_unload   unloading does not return the VRAM, so the worker process exits instead
 
 models:
+  kokoro:
+    enabled: true
+    class: app.models.kokoro.KokoroModel
+    hf_repo: hexgrad/Kokoro-82M
+    queue: tts.kokoro
+    group: kokoro
+    tier: live
+    supports_cloning: false
+    supports_streaming: false
+    languages: [en, fr, ja, ko, zh, hi, pt, it, es, pl]
+    license: Apache-2.0
+    vram_gb: 0.5
+    load_seconds: null
+    standby: true
+    aliases: [tts-1]
+    voices: [en-female-1, en-male-1, en-female-2, en-male-2, fr-female-1, ja-female-1, zh-female-1]
+    default_voice: en-female-1
+    voice_pattern: "^[abefhijpz][fm]_[a-z]+$"
+    openai_voices:
+      alloy: en-female-1
+      echo: en-male-1
+      fable: en-female-2
+      onyx: en-male-2
+      nova: en-female-2
+      shimmer: en-female-1
+    description: Kokoro 82M — fast, lightweight, 50+ preset voices
+
   vibevoice:
     enabled: true
     class: app.models.vibevoice.VibeVoiceModel
     hf_repo: microsoft/VibeVoice-Realtime-0.5B
+    queue: tts
+    group: vibevoice
+    tier: live
+    supports_cloning: false
+    supports_streaming: true
+    languages: [en, de, fr, es, it, pt, nl, pl, ja, ko, zh, in]
+    license: MIT
     vram_gb: 4.5
-    priority: 1  # lower = preferred default model
+    load_seconds: null
+    voices:
+      - en-Carter
+      - en-Davis
+      - en-Emma
+      - en-Frank
+      - en-Grace
+      - en-Mike
+      - de-Spk0
+      - de-Spk1
+      - fr-Spk0
+      - fr-Spk1
+      - es-Spk0
+      - es-Spk1
+    default_voice: en-Emma
     description: Microsoft VibeVoice real-time streaming TTS with 12 built-in voices
 
   vibevoice-1.5b:
     enabled: true
     class: app.models.vibevoice_1p5b.VibeVoice1p5BModel
     hf_repo: microsoft/VibeVoice-1.5B
+    queue: tts
+    group: vibevoice
+    tier: quality
+    supports_cloning: true
+    supports_streaming: false
+    languages: [en, zh, de, fr, es, it, pt, nl, ja, ko]
+    license: MIT
     vram_gb: 12.0
-    priority: 1
+    reference_max_seconds: 60
+    load_seconds: null
     description: Microsoft VibeVoice 1.5B — zero-shot voice cloning, multi-speaker, long-form TTS
 
   fish-speech-s2:
     enabled: true
     class: app.models.fish_speech.FishSpeechModel
     hf_repo: fishaudio/s2-pro
+    queue: tts.fish-speech
+    group: fish
+    tier: quality
+    supports_cloning: true
+    supports_streaming: false
+    languages: [en, zh, ja, ko, fr, de, ar, es, ru, nl]
+    license: FISH_AUDIO_RESEARCH  # Non-commercial: https://github.com/fishaudio/fish-speech/blob/main/LICENSE
     vram_gb: 8.0
-    priority: 2
+    reference_max_seconds: 15
+    load_seconds: null
     description: Fish Audio S2-Pro — zero-shot voice cloning, emotion tags, 80+ languages
-    license: FISH_AUDIO_RESEARCH  # See https://github.com/fishaudio/fish-speech/blob/main/LICENSE
-
-  kokoro:
-    enabled: true
-    class: app.models.kokoro.KokoroModel
-    hf_repo: hexgrad/Kokoro-82M
-    vram_gb: 0.5
-    priority: 3
-    standby: true  # keep loaded between requests (< 0.5 GB VRAM)
-    description: Kokoro 82M — fast, lightweight, 50+ preset voices
 
   qwen3-tts:
-    enabled: true  # Runs on dedicated worker-qwen3 container with transformers 5.x
+    enabled: true
     class: app.models.qwen3_tts.Qwen3TTSModel
-    hf_repo: Qwen/Qwen3-TTS
+    hf_repo: Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice
+    queue: tts.qwen3
+    group: qwen3
+    tier: quality
+    supports_cloning: true
+    supports_streaming: false
+    languages: [en, zh, ja, ko, fr, de, es, pt, it, ru]
+    license: Apache-2.0
     vram_gb: 10.0
-    priority: 4
+    reference_max_seconds: 30
+    load_seconds: null
+    voices: [Ryan, Aiden, Vivian, Serena, Uncle_Fu, Dylan, Eric, Ono_Anna, Sohee]
+    default_voice: Ryan
     description: Qwen3 TTS — large multilingual model
 
   f5-tts:
     enabled: true
     class: app.models.f5_tts.F5TTSModel
     hf_repo: SWivid/F5-TTS
+    queue: tts.f5-tts
+    group: f5
+    tier: quality
+    supports_cloning: true
+    supports_streaming: false
+    languages: [en, zh, de, fr, es, pt, hi, ar, ru, ja, ko, nl]
+    license: CC-BY-NC-4.0
     vram_gb: 3.0
-    priority: 5
-    description: F5-TTS — flow matching, zero-shot cloning, 15x realtime speed, MIT license
+    reference_max_seconds: 12
+    load_seconds: null
+    aliases: [tts-1-nano]
+    description: F5-TTS — flow matching, zero-shot cloning, 15x realtime speed
 
   chatterbox:
     enabled: true
     class: app.models.chatterbox.ChatterboxModel
     hf_repo: ResembleAI/chatterbox
+    queue: tts.f5-tts
+    group: f5
+    tier: quality
+    supports_cloning: true
+    supports_streaming: false
+    languages: [en]
+    license: MIT
     vram_gb: 5.0
-    priority: 5
-    description: Resemble AI Chatterbox — emotion exaggeration control, zero-shot cloning, MIT license
+    reference_max_seconds: 30
+    load_seconds: null
+    description: Resemble AI Chatterbox — emotion exaggeration control, zero-shot cloning
 
   orpheus-3b:
-    enabled: true  # Runs on dedicated worker-orpheus container
+    enabled: true
     class: app.models.orpheus.OrpheusTTSModel
     hf_repo: canopylabs/orpheus-3b-0.1-ft
+    queue: tts.orpheus
+    group: orpheus
+    tier: quality
+    supports_cloning: false
+    supports_streaming: true
+    languages: [en]
+    license: Apache-2.0
     vram_gb: 7.0
-    priority: 5
-    description: Canopy Labs Orpheus 3B — Llama-based, emotion/intonation tags, ~200ms latency
+    load_seconds: null
+    exit_on_unload: true
+    aliases: [tts-1-hd]
+    voices: [zoe, zac, jess, leo, mia, julia, leah]
+    default_voice: zoe
+    description: Canopy Labs Orpheus 3B — Llama-based, emotion/intonation tags, streaming
 
   cosyvoice-2:
     enabled: true
     class: app.models.cosyvoice.CosyVoice2Model
     hf_repo: FunAudioLLM/CosyVoice2-0.5B
+    queue: tts.f5-tts
+    group: f5
+    tier: quality
+    supports_cloning: true
+    supports_streaming: false
+    requires_voice: true
+    languages: [en, zh, ja, ko, fr, de, es, pt, ar, ru]
+    license: Apache-2.0
     vram_gb: 5.0
-    priority: 5
-    description: FunAudioLLM CosyVoice 2.0 — 150ms latency, zero-shot cloning, voice design via text
+    reference_max_seconds: 30
+    load_seconds: null
+    description: FunAudioLLM CosyVoice 2.0 — zero-shot cloning, voice design via text
 
   parler-tts:
     enabled: true
     class: app.models.parler_tts.ParlerTTSModel
     hf_repo: parler-tts/parler-tts-mini-v1
+    queue: tts.f5-tts
+    group: f5
+    tier: quality
+    supports_cloning: false
+    supports_streaming: false
+    free_voice: true
+    languages: [en]
+    license: Apache-2.0
     vram_gb: 3.0
-    priority: 5
+    load_seconds: null
+    voices: [default-female, warm-female, authoritative-male, excited, whisper, elderly-male]
+    default_voice: default-female
     description: Parler TTS Mini — describe any voice in natural language, no reference audio needed
 
   dia-1b:
-    enabled: true  # Runs on dedicated worker-dia container
+    enabled: true
     class: app.models.dia_tts.DiaTTSModel
     hf_repo: nari-labs/Dia-1.6B-0626
+    queue: tts.dia
+    group: dia
+    tier: quality
+    supports_cloning: true
+    supports_streaming: false
+    languages: [en]
+    license: Apache-2.0
     vram_gb: 10.0
-    priority: 5
-    description: Nari Labs Dia 1.6B — dialogue generation with [S1]/[S2] speaker tags and nonverbal sounds
+    reference_max_seconds: 10
+    load_seconds: null
+    description: Nari Labs Dia 1.6B — dialogue with [S1]/[S2] speaker tags and nonverbal sounds

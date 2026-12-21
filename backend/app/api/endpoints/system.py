@@ -11,7 +11,8 @@ from pathlib import Path
 from fastapi import APIRouter
 
 from app.core.config import settings
-from app.models.manager import ModelManager
+from app.core.registry import get_registry
+from app.gpu.state import current_model, read_states
 
 router = APIRouter(tags=["system"])
 
@@ -121,8 +122,6 @@ def _get_pynvml_info(device_id: int) -> dict:
 
 @router.get("/api/system/info")
 def system_info() -> dict:
-    manager = ModelManager.get_instance()
-
     device_id = settings.GPU_DEVICE_ID
     gpu_info: dict = {}
 
@@ -162,8 +161,8 @@ def system_info() -> dict:
         }
 
     return {
-        "current_model": manager.current_model_id,
-        "registered_models": manager.registered_ids,
+        "current_model": current_model(read_states()),
+        "registered_models": list(get_registry()),
         "gpu": gpu_info,
         "disk": disk_usage,
         "audio_output_dir": str(audio_dir),

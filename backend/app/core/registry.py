@@ -1,0 +1,137 @@
+"""The model registry, read from ``configs/models.yaml``.
+
+Shared by the API (listing, routing, validation) and the workers (loading). Imports no ML
+library: model classes import theirs inside ``load()``.
+"""
+
+from __future__ import annotations
+
+import importlib
+import logging
+import os
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+
+import yaml
+
+from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+_CONFIG_PATHS = (
+    Path("/app/configs/models.yaml"),  # inside a container
+    Path(__file__).resolve().parents[3] / "configs" / "models.yaml",  # checkout
+)
+
+
+@dataclass(frozen=True)
+class ModelSpec:
+    id: str
+    class_path: str
+    queue: str
+    group: str
+    tier: str
+    hf_repo: str
+    supports_cloning: bool
+    supports_streaming: bool
+    languages: list[str]
+    license: str
+    vram_gb: float
+    load_seconds: float | None = None
+    description: str = ""
+    enabled: bool = True
+    standby: bool = False
+    exit_on_unload: bool = False
+    requires_voice: bool = False
+    free_voice: bool = False
+    default_voice: str | None = None
+    reference_max_seconds: float | None = None  # longest reference clip the model takes
+    voice_pattern: str | None = None
+    voices: list[str] = field(default_factory=list)
+    aliases: list[str] = field(default_factory=list)
+    openai_voices: dict[str, str] = field(default_factory=dict)
+
+    def load_class(self) -> type:
+        module, _, name = self.class_path.rpartition(".")
+        return getattr(importlib.import_module(module), name)
+
+
+def _config_path() -> Path:
+    override = os.environ.get("MODELS_CONFIG")
+    for path in (Path(override),) if override else _CONFIG_PATHS:
+        if path.is_file():
+            return path
+    raise FileNotFoundError("configs/models.yaml not found (mount ./configs at /app/configs)")
+
+
+@lru_cache
+def _all_specs() -> dict[str, ModelSpec]:
+    data = yaml.safe_load(_config_path().read_text())
+    specs = {}
+    for model_id, raw in data["models"].items():
+        raw = dict(raw)
+        specs[model_id] = ModelSpec(id=model_id, class_path=raw.pop("class"), **raw)
+    return specs
+
+
+def get_registry() -> dict[str, ModelSpec]:
+    """Enabled models, in file order."""
+    wanted = settings.enabled_model_list
+    return {
+        model_id: spec
+        for model_id, spec in _all_specs().items()
+        if spec.enabled and (not wanted or model_id in wanted)
+    }
+
+
+def resolve_model(name: str) -> ModelSpec | None:
+    """Look up an enabled model by id or alias."""
+    registry = get_registry()
+    if name in registry:
+        return registry[name]
+    return next((spec for spec in registry.values() if name in spec.aliases), None)
+
+
+def queue_for(model_id: str) -> str:
+    return get_registry()[model_id].queue
+
+
+def queue_names() -> list[str]:
+    return sorted({spec.queue for spec in _all_specs().values()})
+
+
+def model_info(spec: ModelSpec) -> dict:
+    """API metadata: the class's UI hints, with the registry's facts on top."""
+    info: dict = {}
+    try:
+        info = spec.load_class()().get_info()
+    except ImportError as exc:
+        logger.warning("No class metadata for %s: %s", spec.id, exc)
+    info.update(
+        id=spec.id,
+        name=info.get("name") or spec.id,
+        description=spec.description,
+        group=spec.group,
+        queue=spec.queue,
+        tier=spec.tier,
+        license=spec.license,
+        languages=spec.languages,
+        supported_languages=spec.languages,
+        hf_repo=spec.hf_repo,
+        vram_gb=spec.vram_gb,
+        vram_gb_estimate=spec.vram_gb,
+        load_seconds=spec.load_seconds,
+        supports_cloning=spec.supports_cloning,
+        supports_voice_cloning=spec.supports_cloning,
+        supports_streaming=spec.supports_streaming,
+        standby=spec.standby,
+        is_loaded=False,
+        status="available",
+    )
+    info.setdefault("supports_speed", False)
+    info.setdefault("supports_pitch", False)
+    info.setdefault("supports_dialogue", False)
+    info.setdefault("dialogue_format", "")
+    info.setdefault("help_text", "")
+    return info

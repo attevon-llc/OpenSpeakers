@@ -11,6 +11,7 @@ import io
 import logging
 import wave
 
+from app.gpu.memory import memory_fraction
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
 logger = logging.getLogger(__name__)
@@ -33,9 +34,7 @@ SAMPLE_RATE = 24000
 class OrpheusTTSModel(TTSModelBase):
     model_id = "orpheus-3b"
     model_name = "Orpheus 3B"
-    description = (
-        "Canopy Labs Orpheus 3B — Llama-based, emotion tags, zero-shot cloning, ~200ms latency"
-    )
+    description = "Canopy Labs Orpheus 3B — Llama-based, emotion tags, ~200ms latency"
     supports_voice_cloning = False
     supports_streaming = True
     supports_speed = False
@@ -64,7 +63,7 @@ class OrpheusTTSModel(TTSModelBase):
             engine_args = AsyncEngineArgs(
                 model=self_inner.model_name,
                 dtype=self_inner.dtype,
-                gpu_memory_utilization=0.5,
+                gpu_memory_utilization=memory_fraction() or 0.5,
             )
             return AsyncLLMEngine.from_engine_args(engine_args)
 
