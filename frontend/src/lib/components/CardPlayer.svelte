@@ -51,6 +51,7 @@
   </button>
   <input
     type="range"
+    defaultValue={0}
     class="range min-w-0 flex-1"
     min="0"
     max={total}
