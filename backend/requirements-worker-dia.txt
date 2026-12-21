@@ -1,0 +1,8 @@
+# worker-dia: runtime imports of dia, which is installed --no-deps from a pinned commit.
+-r requirements-worker.txt
+descript-audio-codec
+huggingface-hub
+numpy
+pydantic
+safetensors
+librosa

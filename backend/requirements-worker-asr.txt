@@ -1,0 +1,5 @@
+# worker-asr: reference-audio transcription on faster-whisper.
+-r requirements-worker.txt
+faster-whisper==1.2.1
+librosa
+numpy

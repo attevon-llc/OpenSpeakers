@@ -1,0 +1,19 @@
+# worker and worker-kokoro: Kokoro, VibeVoice (code mounted from VIBEVOICE_REPO_PATH), speaker scoring.
+-r requirements-worker.txt
+kokoro==0.9.4
+misaki[en,ja,zh]==0.9.4
+transformers==4.51.3
+accelerate
+librosa
+speechbrain
+llvmlite
+numba
+diffusers
+tqdm
+numpy
+scipy
+ml-collections
+absl-py
+av
+pydub
+requests
