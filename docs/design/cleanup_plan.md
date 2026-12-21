@@ -1,0 +1,280 @@
+# Cleanup plan: bring OpenSpeakers up to date
+
+Written 2026-12-20 on `chore/cleanup-update`. Goal: it builds again, every model works and hot-swaps,
+Hearth / Open WebUI (another app, possibly another host) can use it as its TTS backend, and the UI
+matches Cropwright v0.8.0's library gallery. No other new features. Public repo: no LAN addresses,
+e-mails or tokens; host paths go behind env variables.
+
+## 0. Ground rules
+
+- Three lanes, run concurrently, one Sonnet agent and one worktree each
+  (`.claude/worktrees/<lane>`). No file has two owners. Cross-lane needs are fixed in section 2.
+- Lanes run lint, type checks, unit tests and `docker compose config` only. No builds, containers or GPU.
+- The standards bootstrap (pre-commit, guards, CI, `pyproject.toml`, `.github/`) is done by the
+  coordinator. Land it **before** the lanes branch; each lane fixes its findings in files it owns and
+  adds no new suppressions.
+- Conventional commits, one concern each, `--no-ff` merges, no push or tag.
+- Before a dependency upgrade, read its migration guide (section 5) and cite it in the commit body.
+- Rules that apply: `api.md`, `python.md`, `svelte.md`, `docker.md`, `database.md`; checked by hooks,
+  unit tests and the section 6 wave. Deferred debt is in section 7.
+- Docs (README, CLAUDE.md, CHANGELOG, `docs/MODELS.md`, `docs/HEARTH.md`) are written by the
+  coordinator after section 6, from the measured results.
+
+## 1. What is broken or stale
+
+Builds and paths
+
+- `backend/Dockerfile.worker:8` is `FROM vibevoice-timestamps:latest`, a local image that nothing in
+  this repo builds and that is not on the dev server. `worker` and `worker-kokoro` (the default model)
+  cannot be built.
+- Weights moved from `/mnt/nas/models` to `/mnt/nas/ai/models/speech/` (same subpaths; see
+  `/mnt/nas/ai/models/README.md`). The old paths are gone, but `docker-compose.yml:244,281,317` and
+  `docker-compose.override.yml` still mount them. The HF cache defaults to an empty `./model_cache`.
+- The override mounts a host-specific VibeVoice checkout by default (`VIBEVOICE_REPO_PATH`).
+- `open_speakers-gpu-base` must be built by hand first; base compose has no `build:` for most workers.
+  Fish and CosyVoice clone unpinned branches. Most workers run as root; no `.dockerignore`.
+- `frontend/Dockerfile.{dev,prod}:4` run `npm install` without the lock file.
+- `.env.example:34` suggests GPU 2, which is off limits. Only GPU 0 may be used.
+
+Hot-swap (does not work as described)
+
+- `backend/app/tasks/tts_tasks.py:365,421` unload after **every** job, so each request reloads the
+  model. Open WebUI sends one request per sentence; this makes it unusable.
+- Each worker container has its own `ModelManager`; nothing evicts across containers. With models kept
+  loaded, the sum exceeds 48 GB (Orpheus alone reserves 50% of the card, `models/orpheus.py:67`).
+- `models/manager.py:298-304`: a failed load leaves `_loading_model_id` set ("loading" forever).
+- The API process never loads models, yet reports their state: `/api/models` is always `available`,
+  `current_model` is always null (`system.py:165`, `websockets.py:196`), and
+  `POST /api/models/{id}/load` tries to load inside the API container, which has no ML stack.
+
+OpenAI API (`backend/app/api/endpoints/openai_compat.py`)
+
+- `:58` second `QUEUE_MAP` lacks `dia-1b`, `parler-tts`, `vibevoice*`: Dia goes to a worker that
+  cannot run it. Unknown model ids are queued and end as 500 instead of 404.
+- `:40-55,144` cloned-voice UUIDs never set `voice_profile_id`, so cloning is silently ignored; the
+  Kokoro voice id behind `alloy` is handed to non-Kokoro models.
+- `:134-136,182` `opus`/`aac`/`flac` return MP3 bytes labelled as the requested type; `pcm` returns WAV.
+- No `GET /v1/audio/voices` or `/v1/audio/models`. No auth. Compose publishes the API on all
+  interfaces (`docker-compose.yml:56`) with no way to choose.
+- `main.py:97` says version 0.1.0 (`VERSION` is 0.2.0). `nginx.conf` and the Vite proxy lack `/v1`.
+
+Frontend: see lane C.
+
+## 2. Cross-lane contract (fixed now)
+
+Env variables (A reads them; B sets them in compose and `.env.example`):
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `GPU_DEVICE_ID` | `0` | the only GPU used |
+| `GPU_MEMORY_LIMIT_GB` | empty | cap per worker (`torch.cuda.set_per_process_memory_fraction`; vLLM `gpu_memory_utilization`) |
+| `MODEL_IDLE_TIMEOUT` | `300` | idle unload, seconds |
+| `API_BIND_ADDRESS` | `127.0.0.1` | host side of the API port; `0.0.0.0` for another host |
+| `API_TOKEN` | empty | when set, `/v1/*` needs `Authorization: Bearer <token>` |
+| `CORS_ALLOW_ORIGINS` | localhost list | only for browser clients on other origins |
+| `MODEL_STORE_DIR` | `./model_store` | mounted read-only at `/models`; layout `open_speakers/{huggingface,torch,dac}`, `fish-speech/`, `vibevoice/` |
+
+`HF_HOME=/models/open_speakers/huggingface`, `HF_HUB_OFFLINE=1`; nothing downloads at container start.
+`scripts/download-models.sh` is the only downloader.
+
+HTTP (A provides, C consumes):
+
+- `GET /api/models/status`: `{"gpu":{"index","vram_used_gb","vram_total_gb"},"idle_unload_seconds",
+  "models":[{"id","state":"idle|loading|loaded|unloading","vram_used_gb","last_used_at"}]}`.
+- `GET /api/models` keeps its fields; `status` becomes `available|loading|loaded|unloading`, and each
+  entry gains `description`, `group`, `languages`, `license`, `vram_gb`, `load_seconds`.
+- `POST|DELETE /api/models/{id}/load` returns 202 and is carried out by the worker.
+- `POST /api/tts/jobs/delete` `{"ids":[uuid]}` (max 100): removes finished jobs and their audio; 204.
+  Needed for the gallery's bulk bar.
+- Job WebSocket events are unchanged (`model_loading` already exists).
+
+## 3. Open WebUI requirements
+
+Sources: [TTS docs](https://docs.openwebui.com/features/voice/text-to-speech),
+[env reference](https://docs.openwebui.com/reference/env-configuration),
+[audio router source](https://github.com/open-webui/open-webui/blob/main/backend/open_webui/routers/audio/__init__.py)
+(read 2026-12-20; the source is the authority for the response shapes).
+
+- Set `AUDIO_TTS_ENGINE=openai`, `AUDIO_TTS_OPENAI_API_BASE_URL=http://<host>:8080/v1`,
+  `AUDIO_TTS_OPENAI_API_KEY`, `AUDIO_TTS_MODEL`, `AUDIO_TTS_VOICE`; optional
+  `AUDIO_TTS_OPENAI_PARAMS` (merged into the body, so `keep_alive` can be passed).
+- `POST {base}/audio/speech` with `model`, `input`, `voice`, bearer header. It sends no
+  `response_format` unless set, and converts the result to MP3, so an MP3 default is right. It splits
+  replies into sentences: short, repeated, back-to-back calls.
+- Model list: `GET {base}/audio/models` as `{"models":[{"id"}]}`, falling back to `{base}/models`.
+- Voice list: `GET {base}/audio/voices` as `{"voices":[{"id","name"}]}`.
+- A cold request just waits, so load time must stay under Open WebUI's client timeout.
+  The "loading model" state comes from `/api/models/status`.
+
+## 4. Lanes
+
+### Lane A: backend API and hot-swap
+
+Owns: `backend/app/**`, `backend/tests/**`, `backend/alembic/**`, `backend/requirements.txt`,
+`configs/**`, `scripts/test_all_models.py`. Depends on: nothing.
+
+1. `configs/models.yaml` becomes the one registry: add `queue`, `group`, `languages`, `license`,
+   `load_seconds`. Delete both `QUEUE_MAP`s and the script's copy; keep the Fish non-commercial note.
+2. Residency: remove the unload-after-job calls; rely on `keep_alive` and the idle timer. Workers
+   publish model state to Redis (with expiry, refreshed by heartbeat).
+3. One GPU lease across workers: a redis-py [`Lock`](https://redis.io/docs/latest/develop/clients/patterns/distributed-locks/)
+   held over load and generate; before loading, ask other workers to unload with a Celery
+   [remote control command](https://docs.celeryq.dev/en/stable/userguide/workers.html) with replies.
+   Standby Kokoro is exempt. Fix the stuck `loading` state. Apply `GPU_MEMORY_LIMIT_GB`.
+4. `/api/models/status`, status/load/unload and jobs delete as in section 2. The API never loads a model.
+5. OpenAI surface: thin handler over a service shared with `/api/tts/generate`; non-blocking DB and
+   dispatch; 404 unknown model; 400 unsupported format or a clone-only model with no voice; resolve
+   voice profiles by UUID or name; per-model default voice; MP3, WAV, Opus, AAC, FLAC and raw PCM
+   through ffmpeg with correct media types; `/v1/audio/voices`, `/v1/audio/models`, `/v1/models` with
+   every id; optional bearer token compared with `secrets.compare_digest`; bounded wait.
+6. Upgrade API dependencies (section 5), version from one place, `pyyaml` listed explicitly.
+
+Checks: `ruff check`, `ruff format --check`, mypy if configured; unit tests with fake models and fake
+Redis for queue routing, format conversion, voice resolution, auth, 404/400, lease and eviction, and
+"two jobs, one load". Watch each fail first. Existing tests are never loosened.
+
+### Lane B: Docker, config, install
+
+Owns: `docker-compose*.yml`, `backend/Dockerfile*`, `backend/.dockerignore`,
+`backend/requirements-worker.txt` (new), `.env.example`, `frontend/Dockerfile.*`,
+`frontend/nginx.conf`, `frontend/.dockerignore`, `openspeakers.sh`, `setup-openspeakers.sh`,
+`scripts/*.sh`. Depends on: section 2.
+
+1. Rebuild `Dockerfile.worker` on `Dockerfile.base-gpu`, pinning `transformers==4.51.3` (the version
+   the old base supplied) and VibeVoice's dependencies; code still mounted from `VIBEVOICE_REPO_PATH`
+   with a repo-relative default.
+2. `MODEL_STORE_DIR` mounted `:ro` everywhere at `/models`; point every model-path env there.
+3. Shared service settings in one `requirements-worker.txt` and compose anchors; `build:` for every
+   service and build order for the base image (compose `additional_contexts`). Pin git clones to
+   commits and Python packages to the versions that resolve. Non-root everywhere.
+4. `${API_BIND_ADDRESS:-127.0.0.1}:8080`; keep Postgres and Redis on loopback; pass section 2 env.
+5. nginx proxies `/v1` and `/health` with a 600 s read timeout; `npm ci` in frontend images; Node 26.
+6. Prod, offline and install scripts follow the same names; remove whichever script duplicates another.
+
+Checks: `docker compose config -q` for each file combination, shellcheck, hadolint, and
+`rg -n "mnt/nas/models"` finds nothing in owned files.
+
+### Lane C: UI, modelled on the Cropwright v0.8.0 library gallery
+
+Owns: `frontend/src/**`, `frontend/static/**`, `frontend/package*.json`, `frontend/*.config.*`,
+`frontend/tsconfig.json`. Depends on: section 2 only.
+
+Reference (read-only, never edit or run anything there): the sibling repo's v0.8.0 worktree,
+`CW = OpenProcessor/.claude/worktrees/int-v080/frontend/src` (branch `int/v080`, beside this repo;
+**not** its main checkout). Read `CW/../CLAUDE.md` "Styling". Copy and trim files; add no UI library.
+Both repos are AGPL-3.0; keep a short source note and add Lucide to an attribution line.
+
+Audit of the current UI
+
+- All pages: raw palette classes everywhere (ModelParams 99, settings 112, clone 73, history 64,
+  models 55, batch 53), hand-written inline SVGs, `✓`/`⚠` glyphs as icons, four different h1 styles,
+  ad-hoc widths, no shared Button/Card/Empty/Error components.
+- Light/dark is half done: `/`, history, batch and models hard-code `text-white`/`bg-gray-800`, so
+  they are unreadable in light mode. Cropwright is dark only: do the same, delete the theme toggle.
+- `/`: marketing hero, feature cards, "Production Models", tech-stack badges, repeated CTAs; model
+  list hard-coded (`routes/+page.svelte:39-49`). This is the "cheesy AI app". Remove; `/` opens TTS.
+- `/about`: more marketing; fold licence and links into a small About dialog.
+- `/tts` (710 lines): form, streaming audio, voices, scoring and history in one file; native option
+  text carries status glyphs; "No jobs yet." as bare text.
+- `/clone` (832 lines): `window.confirm` for delete; upload, list, rename and test mixed; voices are a
+  long list, not a browsable collection.
+- `/history`: hand-rolled list, icon buttons, no selection or error state.
+- `/batch`, `/compare`: fake fixed-width progress bars (`compare/+page.svelte:360`), no skeletons.
+- `/models`: dark-only status badges; status never changes (backend bug); no load or unload action.
+- `/settings` (597 lines): mostly read-only system facts; reduce to GPU, storage, API endpoint and
+  an Open WebUI setup snippet.
+- Sidebar with marketing subtitle, ad-hoc toasts, "Live" GPU dot, background gradients.
+
+Gallery pattern to mimic (source in `CW/`, target in `frontend/src/`)
+
+| Source | Target and use |
+| --- | --- |
+| `routes/p/[project]/library/+layout.svelte` | `routes/+layout.svelte`: left sidebar, slim top toolbar (loaded-model chip, GPU), one scrolling pane |
+| `lib/components/library/LibrarySidebar.svelte`, `lib/library/navEntries.ts`, `lib/components/ui/SidebarNav.svelte` | `components/shell/AppSidebar.svelte`, `lib/navEntries.ts`, `components/ui/SidebarNav.svelte`; groups Create (Speech, Batch, Compare), Library (Voices, History), System (Models, Settings) |
+| `lib/components/library/{FilterBar,FilterChip,FilterClearAll}.svelte`; `search/BrowseFilters.svelte` (pattern only) | `components/gallery/`: History (model, status, text), Voices (model) |
+| `lib/components/library/collections/CollectionCard.svelte` | `components/gallery/VoiceCard.svelte` (name, model, transcript state, match score, play); also model cards if clearer than a table |
+| `lib/components/library/LibraryPhotoList.svelte`, `PhotoGridSkeleton.svelte` (page flow: header, filters, grid, more, empty) | `components/gallery/GalleryPage.svelte`, `GallerySkeleton.svelte` |
+| `lib/selection.svelte.ts`, `lib/library/barClearance.svelte.ts`, `lib/components/library/LibraryBulkBar.svelte` | `lib/selection.svelte.ts`, `components/gallery/BulkBar.svelte` (History: delete, download; Voices: delete) |
+| `lib/components/library/viewer/InfoPanel.svelte` (layout only) on `ui/Drawer.svelte` | `components/gallery/DetailDrawer.svelte`: player, waveform, text, parameters, download, reuse |
+
+Do not copy `PhotoGrid`, `TimelineScrubber`, `justified` layout or virtual lists: audio cards need a
+plain CSS grid. Use the existing page/`page_size` history API with a "Load more" button.
+
+Base kit
+
+| Source | Target |
+| --- | --- |
+| `app.css` (`@theme`, `@layer base`, `.btn*`, `.input`, `.select`, `.chip`, `.surface`, focus, reduced motion) | `app.css` (replace; drop detector and holdout tokens) |
+| `lib/components/ui/{Button,Card,Section,PageShell,PageHeader,Badge,Chip,EmptyState,ErrorState,Skeleton,Segmented,Tabs,Kbd,Disclosure,FilePicker,DataTable,Drawer,Menu,Popover}.svelte` | `components/ui/` (copy each only when a page uses it) |
+| `lib/components/ui/{Icon.svelte,iconRegistry.ts}` | `components/ui/` (only the icons used) |
+| `lib/components/{Modal,ConfirmDialog,ShortcutOverlay}.svelte`, `lib/actions/trapFocus.ts` | `components/`, `lib/actions/` |
+| `lib/components/Toast.svelte`, `lib/stores/toast.svelte.ts` | replace `ToastContainer` and `toasts*` |
+| `lib/components/shell/{ErrorPage,NavigationProgress}.svelte` | `components/shell/` |
+| `lib/designRules.scan.test.ts` | `lib/designRules.scan.test.ts` (adds vitest) |
+| `../vite.config.ts`, `../sveltekit.options.js` (Kit 3 and Tailwind 4 wiring only) | same names |
+
+Style rules: token classes only; no palette colours, `text-[Npx]`, Tailwind size utilities
+(`text-caption`..`text-kpi` instead), `uppercase`, emoji or glyph icons; Inter and JetBrains Mono via
+fontsource; every page is `PageShell` + `PageHeader`; one primary button per view; every list has
+skeleton, empty and error states; confirmations use `ConfirmDialog`; icon buttons have labels; the
+sidebar becomes a select below 768px.
+
+Pages: Speech (text and generate on the left, model, voice and parameters on the right, player and
+recent jobs below), Voices (card gallery, upload in a dialog, drawer for test and rename), History
+(card gallery with filters, selection, bulk bar, drawer), Compare and Batch, Models (cards or
+DataTable from `/api/models/status`, polled, load/unload), Settings. Show "Loading model" with elapsed
+time. Split the three large pages into components. Add `/v1` to the dev proxy.
+
+Order: upgrades and Tailwind 4 first (one commit each), then tokens and kit, shell, gallery pages,
+other pages, scan test. Checks: `npm run check`, `npm run build`, `npm test`, `npm audit`. If `check`
+cannot run on the host, report it for the wave.
+
+## 5. Dependency upgrades (versions read from PyPI, npm and nodejs.org on 2026-12-20)
+
+Order: frontend (C), API (A), images and workers (B). Verify each after install; let the resolver
+reject, do not force.
+
+1. Frontend: Node 26 LTS; `svelte` 5.63.0; `@sveltejs/kit` 3.5.3 (needs Node 22.17+,
+   [guide](https://svelte.dev/docs/kit/migrating-to-sveltekit-3)); `adapter-static` 4.0.1;
+   `vite` 8.4.4 ([guide](https://vite.dev/guide/migration)); `vite-plugin-svelte` 7.3.3; `tailwindcss`
+   and `@tailwindcss/vite` 4.3.5 ([guide](https://tailwindcss.com/docs/upgrade-guide), drop autoprefixer
+   and postcss); `typescript` ~6.0 (not 7 yet, as Cropwright); `svelte-check` 4.8.1; `axios` 1.22.0;
+   `wavesurfer.js` 8.1.2 (major: check the player). Icon and font packages: take Cropwright's pins.
+2. API: `fastapi` 0.168.3; `uvicorn` 0.58.0; `sqlalchemy` 2.1.10 with `psycopg[binary]` 3.3.10
+   replacing psycopg2, since 2.1 [makes psycopg 3 the default](https://docs.sqlalchemy.org/en/21/changelog/migration_21.html);
+   `alembic` 1.20.1; `pydantic` 2.14.4; `pydantic-settings` 2.16.4; `celery` 5.7.0; `redis` 8.2.1 (keep
+   within kombu's bound); `ruff` 0.17.8; `pytest` 9.2.0. Lane B's worker requirements use the same pins.
+3. ML: keep Python 3.12 and `torch`/`torchaudio` 2.10.0 cu128 (torch is 2.16.0 but torchaudio only
+   2.11.1, and model libraries constrain it). Current: `kokoro` 0.9.4, `f5-tts` 1.2.0,
+   `chatterbox-tts` 0.1.7, `qwen-tts` 0.1.1, `faster-whisper` 1.2.1. Upgrade ML stacks only after
+   every model works, one worker at a time.
+4. Postgres and Redis images: latest patch of the current major/minor, digest-pinned by B after
+   checking Docker Hub.
+
+## 6. Integration wave (coordinator only, after merging A, B, C)
+
+1. `.venv/bin/pre-commit run --all-files`; `npm ci && npm run check && npm run build && npm test`.
+2. Build base, then all images; Trivy HIGH/CRITICAL on each.
+3. `nvidia-smi`; go on only if GPU 0 is free. Never touch GPUs 1 and 2; check `relay inbox`.
+4. `GPU_DEVICE_ID=0`, `MODEL_STORE_DIR=/mnt/nas/ai/models/speech` in the local env (owner or
+   coordinator sets it; no lane reads `.env`). `docker compose up -d`; all healthchecks green.
+5. Test upgrade of an existing database and an empty one; `docker compose exec backend pytest tests/ -v`.
+6. `scripts/test_all_models.py`, one model at a time: all 11 ids, then a swap A, B, A. Record VRAM,
+   load time, RTF; fill `load_seconds` and `vram_gb`.
+7. OpenAI checks per model and format: non-silent, right media type and sample rate; 404/400/401 cases;
+   one call from a second host with bind and token set. If an Open WebUI instance is available, speak
+   one reply through it.
+8. Browser (`DISPLAY=:11`, Playwright) at desktop and 430 px: every page, one generate, one clone,
+   bulk delete, model load/unload; compare side by side with the Cropwright library screens.
+9. Reds go back to the owning lane. Then write the docs (with short samples in `docs/samples/`).
+
+## 7. Open questions for the owner
+
+1. Which VibeVoice code should ship: your fork (private mount) or the public community fork pinned
+   by commit? The second makes fresh installs work.
+2. Dark theme only, like Cropwright: OK?
+3. To serve another host, set `API_BIND_ADDRESS` and `API_TOKEN`: OK? The token covers `/v1` only; the
+   UI and `/api` stay unauthenticated, so keep the port on a trusted network.
+4. Fish S2-Pro (research licence) and Orpheus (gated; reserves half the card): keep both enabled?
+5. Later, not now: integer keys, cursor paging (`tts.py:144,244` use `OFFSET`), generated frontend
+   types, newer TTS models from `docs/MODELS.md`. Schedule any of these?
