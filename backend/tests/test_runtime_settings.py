@@ -143,6 +143,38 @@ def test_minor_numbers_that_differ_from_host_indexes_go_by_bus_order(
     ]
 
 
+def container(*cards: tuple[str, int]) -> SimpleNamespace:
+    """NVML in a container: its cards in PCI bus order, each as (uuid, minor number)."""
+    fake = nvml(*range(len(cards)))
+    fake.nvmlDeviceGetMinorNumber = lambda h: cards[h][1]
+    fake.nvmlDeviceGetUUID = lambda h: cards[h][0]
+    return fake
+
+
+# A host where minor numbers do not follow the PCI bus order that nvidia-smi indexes by.
+SWAPPED_HOST = (("GPU-a", 0), ("GPU-b", 2), ("GPU-c", 1))
+
+
+@pytest.mark.parametrize("listed", ["1,2", "2,1"])
+def test_list_order_and_minor_numbers_never_move_a_card(
+    monkeypatch: pytest.MonkeyPatch, listed: str
+) -> None:
+    allow(monkeypatch, listed)
+    found = visible_gpus(container(*SWAPPED_HOST[1:]))
+    assert [(g.index, g.uuid) for g in found] == [(1, "GPU-b"), (2, "GPU-c")]
+
+
+def test_every_card_keeps_its_nvidia_smi_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    allow(monkeypatch, "2,0,1")
+    found = visible_gpus(container(*SWAPPED_HOST))
+    assert [(g.index, g.uuid) for g in found] == [(0, "GPU-a"), (1, "GPU-b"), (2, "GPU-c")]
+
+
+def test_a_missing_card_is_never_guessed(monkeypatch: pytest.MonkeyPatch) -> None:
+    allow(monkeypatch, "1,2")
+    assert visible_gpus(container(("GPU-c", 1))) == []
+
+
 # -- The worker ----------------------------------------------------------------
 
 

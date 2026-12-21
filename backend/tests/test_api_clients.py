@@ -158,5 +158,6 @@ def test_gpu_stats_when_the_container_sees_only_its_own_gpu(
         nvmlDeviceGetPowerManagementLimit=lambda _h: 1000,
         nvmlDeviceGetFanSpeed=lambda _h: 0,
     )
+    monkeypatch.setattr(settings, "ALLOWED_GPUS", "2")
     monkeypatch.setitem(sys.modules, "pynvml", fake)
     assert system.gpu_stats(2)["vram_total_gb"] == 48.0
