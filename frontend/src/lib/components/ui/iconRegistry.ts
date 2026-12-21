@@ -7,6 +7,7 @@ import Columns2 from '@lucide/svelte/icons/columns-2';
 import Copy from '@lucide/svelte/icons/copy';
 import Cpu from '@lucide/svelte/icons/cpu';
 import Download from '@lucide/svelte/icons/download';
+import FileText from '@lucide/svelte/icons/file-text';
 import History from '@lucide/svelte/icons/history';
 import List from '@lucide/svelte/icons/list';
 import LoaderCircle from '@lucide/svelte/icons/loader-circle';
@@ -31,6 +32,7 @@ export const ICONS = {
   copy: Copy,
   cpu: Cpu,
   download: Download,
+  'file-text': FileText,
   history: History,
   list: List,
   'loader-circle': LoaderCircle,

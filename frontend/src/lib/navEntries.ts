@@ -13,6 +13,7 @@ export const NAV: NavGroup[] = [
       { href: '/tts', label: 'Speech', icon: 'audio-lines' },
       { href: '/batch', label: 'Batch', icon: 'list' },
       { href: '/compare', label: 'Compare', icon: 'columns-2' },
+      { href: '/transcribe', label: 'Transcribe', icon: 'file-text' },
     ],
   },
   {
