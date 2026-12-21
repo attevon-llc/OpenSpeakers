@@ -13,10 +13,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core import database
 from app.core.config import settings
 from app.core.database import Base, get_db
+from app.db import model_settings
 from app.gpu import state as state_module
 from app.main import app
 from app.tasks import asr_tasks, tts_tasks
 from tests.fakes import FakeRedis
+
+_read_all = model_settings.read_all  # taken before the autouse fixture replaces it
 
 
 class SqliteApp:
@@ -27,6 +30,7 @@ class SqliteApp:
         self.client = TestClient(app)
         self.sessions: sessionmaker[Session]
         self.restart()
+        monkeypatch.setattr(model_settings, "read_all", _read_all)
         monkeypatch.setattr(settings, "AUDIO_OUTPUT_DIR", str(path / "audio"))
         monkeypatch.setattr(
             state_module, "_store", state_module.ModelStateStore(FakeRedis()), raising=False

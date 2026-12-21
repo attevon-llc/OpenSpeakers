@@ -32,16 +32,17 @@ from app.core.registry import (
     ModelSpec,
     capabilities,
     get_registry,
-    gpu_for,
     model_info,
     resolve_model,
 )
+from app.db import model_settings as settings_repository
 from app.db.models import JobStatus, TTSJob, VoiceProfile
 from app.gpu.state import read_states
 from app.schemas.models import FeedModel, FeedPool, StatusFeed
 from app.schemas.transcription import Transcription, VerboseTranscription
 from app.services.audio import FORMATS, convert
 from app.services.jobs import move_job
+from app.services.model_settings import choose_gpu, resolve
 from app.services.script import MAX_TEXT_CHARS
 from app.services.speech import is_builtin_voice, new_job, submit
 from app.services.transcription import model_names, transcribe_file, words
@@ -253,9 +254,9 @@ def _entry(name: str, kind: str, abilities: list[str], best_for: str, warm: bool
     }
 
 
-def _speech_models() -> list[dict]:
+def _speech_models(db: Session) -> list[dict]:
     """Every id and alias, with llama-swap's "is it cold" status of the model behind it."""
-    states = read_states()
+    states, rows = read_states(), settings_repository.read_all(db)
     return [
         _entry(
             name,
@@ -265,33 +266,34 @@ def _speech_models() -> list[dict]:
             states.get(spec.id, {}).get("state") in ("loading", "loaded"),
         )
         for spec in get_registry().values()
+        if resolve(spec, rows).enabled
         for name in (spec.id, *spec.aliases)
     ]
 
 
-def _models() -> list[dict]:
+def _models(db: Session) -> list[dict]:
     listening = ["transcription", "segment_timestamps", "word_timestamps"]
-    return _speech_models() + [
+    return _speech_models(db) + [
         _entry(name, "transcription", listening, "Speech to text", False) for name in model_names()
     ]
 
 
 @router.get("/models")
-def openai_list_models() -> dict:
-    return {"object": "list", "data": _models()}
+def openai_list_models(db: Session = Depends(get_db)) -> dict:
+    return {"object": "list", "data": _models(db)}
 
 
 @router.get("/models/{model_id}")
-def openai_get_model(model_id: str) -> dict:
-    for model in _models():
+def openai_get_model(model_id: str, db: Session = Depends(get_db)) -> dict:
+    for model in _models(db):
         if model["id"] == model_id:
             return model
     raise HTTPException(404, detail=f"Unknown model {model_id!r}; see /v1/models")
 
 
 @router.get("/audio/models")
-def openai_audio_models() -> dict:
-    return {"models": [{"id": model["id"]} for model in _speech_models()]}
+def openai_audio_models(db: Session = Depends(get_db)) -> dict:
+    return {"models": [{"id": model["id"]} for model in _speech_models(db)]}
 
 
 _FEED_STATES = {"idle": "stopped", "loaded": "ready"}
@@ -308,23 +310,26 @@ def _pool(gpu: int) -> FeedPool:
 
 
 @router.get("/status", response_model=StatusFeed)
-def status_feed() -> StatusFeed:
+def status_feed(db: Session = Depends(get_db)) -> StatusFeed:
     """Load state and GPU placement of every model, for a gateway or dashboard to poll."""
-    states = read_states()
+    states, rows = read_states(), settings_repository.read_all(db)
     models = []
     for spec in get_registry().values():
         state = states.get(spec.id, {})
         name = state.get("state", "idle")
+        wanted = resolve(spec, rows)
         models.append(
             FeedModel(
                 id=spec.id,
                 name=model_info(spec)["name"],
                 state=_FEED_STATES.get(name, name),
-                gpu=state.get("gpu", gpu_for(spec)),
+                gpu=state.get("gpu", choose_gpu(spec, wanted.gpu, [])),
                 vram_mb=round(spec.vram_gb * 1024),
                 expected_load_s=spec.load_seconds,
                 since=state.get("since"),
                 busy=state.get("busy", False),
+                available=wanted.enabled,
+                reason=None if wanted.enabled else "disabled",
             )
         )
     pools = [_pool(gpu) for gpu in sorted({model.gpu for model in models})]

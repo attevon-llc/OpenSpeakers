@@ -9,9 +9,11 @@ import uuid
 from sqlalchemy.orm import Session
 
 from app.core.params import extra_error
-from app.core.registry import ModelSpec, queue_for
+from app.core.registry import ModelSpec, get_registry, queue_for
+from app.db import model_settings as settings_repository
 from app.db.models import JobStatus, TTSJob, VoiceProfile
 from app.services.jobs import move_job
+from app.services.model_settings import resolve
 from app.services.script import MAX_TEXT_CHARS, Turn, transcript, voice_error
 from app.services.voices import as_uuid, find_profile
 from app.tasks.tts_tasks import generate_tts
@@ -113,6 +115,10 @@ def script_job(
 
 def submit(db: Session, jobs: list[TTSJob]) -> None:
     """Persist the jobs, then queue them: a worker must find its row."""
+    rows, registry = settings_repository.read_all(db), get_registry()
+    for model_id in {job.model_id for job in jobs}:
+        if (spec := registry.get(model_id)) and not resolve(spec, rows).enabled:
+            raise SpeechError(409, f"Model {model_id} is disabled")
     db.add_all(jobs)
     db.commit()
     for index, job in enumerate(jobs):

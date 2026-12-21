@@ -14,6 +14,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import settings
+from app.db import model_settings
+from app.gpu import inventory
 from app.main import app
 
 
@@ -21,6 +23,13 @@ from app.main import app
 def _no_optional_weights(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The registry's optional models depend on the machine's model store."""
     monkeypatch.setattr(settings, "MODEL_STORE_ROOT", str(tmp_path / "store"))
+
+
+@pytest.fixture(autouse=True)
+def _default_model_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No stored settings and no real GPU unless a test brings its own."""
+    monkeypatch.setattr(model_settings, "read_all", lambda _db: {})
+    monkeypatch.setattr(inventory, "visible_gpus", lambda *_args: [])
 
 
 @pytest.fixture(scope="session")

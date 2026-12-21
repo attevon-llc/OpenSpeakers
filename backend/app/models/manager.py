@@ -1,7 +1,8 @@
 """Model Manager: the GPU residency of one worker process.
 
 A worker holds one model. Loaded models stay until their keep_alive or the idle timeout runs
-out, or another worker needs the GPU. Non-standby models load and generate under one lease per GPU,
+out, or another worker needs the GPU; the card, the timeout, the cap and whether a model is kept
+come from its stored settings, read before every load. Non-standby models load and generate under one lease per GPU,
 shared by the workers placed on it; the holder evicts the others on that GPU before loading. State is published to Redis
 for the API.
 
@@ -25,12 +26,21 @@ from datetime import UTC, datetime
 import redis
 
 from app.core.config import settings
-from app.core.registry import get_registry, gpu_for
-from app.gpu import memory
+from app.core.registry import get_registry
+from app.gpu import inventory, memory
 from app.gpu.control import evict_other_workers
 from app.gpu.lease import GpuLease, redis_lock_factory
 from app.gpu.state import ModelStateStore, get_state_store
 from app.models.base import TTSModelBase
+from app.services.model_settings import (
+    DoesNotFitError,
+    ModelDisabledError,
+    Resolved,
+    choose_gpu,
+    fit_error,
+    read_overrides,
+    resolve,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +103,9 @@ class ModelManager:
         self.current_model_id: str | None = None
         self.current_model: TTSModelBase | None = None
         self.loading_model_id: str | None = None
+        self._resolved: Resolved | None = None  # settings of the current or loading model
+        self._gpu = self._loading_gpu = settings.default_gpu  # host indexes
+        self._ordinal: int | None = None  # torch's index of the bound card
         self._state_lock = threading.RLock()  # published state; never held during a load
         self._in_use = 0  # >0 while a session is open: nothing may unload
         self._session_started: float | None = None
@@ -149,14 +162,24 @@ class ModelManager:
         if model_id not in self._classes:
             raise ValueError(f"Unknown model: {model_id!r}. Available: {list(self._classes)}")
         spec = self._specs[model_id]
-        lease = contextlib.nullcontext() if spec.standby else self._lease_for(gpu_for(spec)).hold()
+        wanted = resolve(spec, read_overrides())
+        if not wanted.enabled:
+            raise ModelDisabledError(model_id)
+        cards = inventory.visible_gpus()
+        with self._load_lock:
+            current = self._gpu if self.current_model_id == model_id else None
+        gpu = choose_gpu(spec, wanted.gpu, cards, current=current)
+        card = next((c for c in cards if c.index == gpu), None)
+        # A standby model that is kept loaded shares the card without waiting for it.
+        pinned = spec.standby and wanted.keep_loaded
+        lease = contextlib.nullcontext() if pinned else self._lease_for(gpu).hold()
         with lease:
             with self._load_lock:
                 self._in_use += 1
                 self._session_started, self._on_timeout = self._clock(), on_timeout
             failed = True
             try:
-                yield self._load(model_id, hostname)
+                yield self._load(model_id, hostname, gpu, card, wanted)
                 failed = False
             finally:
                 self._end_session(model_id, keep_alive, failed)
@@ -188,26 +211,46 @@ class ModelManager:
 
     # -- Load and unload ------------------------------------------------------
 
-    def _load(self, model_id: str, hostname: str) -> TTSModelBase:
-        with self._load_lock:
-            if self.current_model_id == model_id and self.current_model is not None:
-                return self.current_model
+    def _load(
+        self,
+        model_id: str,
+        hostname: str,
+        gpu: int,
+        card: inventory.GpuInfo | None,
+        wanted: Resolved,
+    ) -> TTSModelBase:
         spec = self._specs[model_id]
-        if not spec.standby:
+        with self._load_lock:
+            if (
+                self.current_model_id == model_id
+                and self.current_model is not None
+                and self._gpu == gpu
+                and self._resolved.memory_cap_gb == wanted.memory_cap_gb
+            ):
+                self._resolved = wanted
+                self._bind(card, spec)
+                return self.current_model
+        problem = fit_error(spec, wanted.memory_cap_gb, card)
+        if problem:
+            raise DoesNotFitError(f"{model_id}: {problem}")
+        pinned = spec.standby and wanted.keep_loaded
+        if not pinned:
             # Outside the lock: the other workers answer while we wait.
             if self._evict_others:
-                self._evict_others(hostname, gpu_for(spec))
+                self._evict_others(hostname, gpu)
             else:
-                evict_other_workers(hostname, gpu_for(spec))
+                evict_other_workers(hostname, gpu)
         with self._load_lock:
             self._unload_current()
-            self.loading_model_id = model_id
+            self.loading_model_id, self._loading_gpu = model_id, gpu
+            self._resolved = wanted
             self._publish(model_id, "loading")
             model = None
             try:
-                if not spec.standby:
+                self._bind(card, spec)
+                if not pinned:
                     self._wait_for_vram(spec.vram_gb)
-                memory.apply_memory_limit()
+                memory.apply_memory_limit(wanted.memory_cap_gb)
                 model = self._classes[model_id]()
                 model.load(device=settings.GPU_DEVICE)
             except BaseException:
@@ -215,11 +258,15 @@ class ModelManager:
                 raise
             finally:
                 self.loading_model_id = None
-            self.current_model, self.current_model_id = model, model_id
+            self.current_model, self.current_model_id, self._gpu = model, model_id, gpu
             self._keep_until = None
             self._touch()
             self._publish(model_id, "loaded")
             return model
+
+    def _bind(self, card: inventory.GpuInfo | None, spec) -> None:
+        # torch's current device is per thread, so every session binds again.
+        self._ordinal = inventory.bind(card, spec)
 
     def _discard(self, model_id: str, model: TTSModelBase | None) -> None:
         """Free what a model holds and drop its published state."""
@@ -255,19 +302,19 @@ class ModelManager:
             return True
 
     def evict(self, gpu: int | None = None) -> str | None:
-        """Give ``gpu`` (None = any) to another worker. Standby and busy models stay.
+        """Give ``gpu`` (None = any) to another worker. Kept and busy models stay.
 
         Runs on the worker's control thread, so it must not wait for a load it will not undo.
         """
-        model_id = self.loading_model_id or self.current_model_id
-        if model_id is None:
+        loading = self.loading_model_id
+        model_id = loading or self.current_model_id
+        if model_id is None or self._resolved.keep_loaded:
             return None
-        spec = self._specs[model_id]
-        if spec.standby or (gpu is not None and gpu_for(spec) != gpu):
+        if gpu is not None and (self._loading_gpu if loading else self._gpu) != gpu:
             return None
         with self._load_lock:
             model_id = self.current_model_id
-            if model_id is None or self._in_use or self._specs[model_id].standby:
+            if model_id is None or self._in_use or self._resolved.keep_loaded:
                 return None
             self._unload_current()
             return model_id
@@ -275,15 +322,34 @@ class ModelManager:
     def unload_idle(self) -> None:
         with self._load_lock:
             model_id = self.current_model_id
-            if model_id is None or self._in_use or self._specs[model_id].standby:
+            if model_id is None or self._in_use or self._resolved.keep_loaded:
                 return
             deadline = self._keep_until
             if deadline is None:
-                if self._idle_timeout <= 0:
+                idle = self._resolved.idle_unload_seconds
+                if idle is None:
+                    idle = self._idle_timeout
+                if idle <= 0:
                     return
-                deadline = self._last_used + self._idle_timeout
+                deadline = self._last_used + idle
             if self._clock() >= deadline:
                 self._unload_current()
+
+    def refresh_settings(self) -> None:
+        """Apply settings changed since the load; a new card or cap takes effect by unloading."""
+        model_id = self.current_model_id
+        if model_id is None or self._in_use:
+            return
+        wanted = resolve(self._specs[model_id], read_overrides())
+        with self._load_lock:
+            if self.current_model_id != model_id or self._in_use:
+                return
+            moved = wanted.gpu in settings.allowed_gpu_list and wanted.gpu != self._gpu
+            recapped = wanted.memory_cap_gb != self._resolved.memory_cap_gb
+            if not wanted.enabled or moved or recapped:
+                self._unload_current()
+            else:
+                self._resolved = wanted
 
     # -- Published state ------------------------------------------------------
 
@@ -299,10 +365,10 @@ class ModelManager:
                 model_id,
                 {
                     "state": state,
-                    "gpu": gpu_for(self._specs[model_id]),
+                    "gpu": self._loading_gpu if model_id == self.loading_model_id else self._gpu,
                     "busy": self._in_use > 0,
                     "since": self._since[model_id][1],
-                    "vram_used_gb": memory.reserved_gb(),
+                    "vram_used_gb": memory.reserved_gb(self._ordinal),
                     "last_used_at": self._last_used_at,
                     "keep_alive_seconds_remaining": keep,
                 },
@@ -338,5 +404,6 @@ class ModelManager:
                 self.check_hung()
                 self.publish_heartbeat()
                 self.unload_idle()
+                self.refresh_settings()  # last: a database outage must not stop the rest
             except Exception:
                 logger.exception("Model residency tick failed")

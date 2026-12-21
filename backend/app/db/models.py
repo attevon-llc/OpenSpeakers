@@ -8,10 +8,13 @@ from enum import StrEnum
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
+    Boolean,
     DateTime,
     Enum,
     Float,
     ForeignKey,
+    Identity,
     Integer,
     String,
     Text,
@@ -113,4 +116,23 @@ class VoiceProfile(Base):
 
     jobs: Mapped[list[TTSJob]] = relationship(
         "TTSJob", back_populates="voice_profile", lazy="select"
+    )
+
+
+class ModelSetting(Base):
+    """What the UI changed for one model, or for all of them (``model_id`` "*")."""
+
+    __tablename__ = "model_settings"
+
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), Identity(always=True), primary_key=True
+    )
+    model_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    gpu: Mapped[int | None] = mapped_column(Integer, nullable=True)  # host index
+    enabled: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    keep_loaded: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    idle_unload_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    memory_cap_gb: Mapped[float | None] = mapped_column(Float, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
