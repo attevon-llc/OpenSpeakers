@@ -22,9 +22,11 @@ from app.schemas.tts import (
     BatchStatusResponse,
     GenerateRequest,
     GenerateResponse,
+    JobDeleteRequest,
     JobListResponse,
     JobResponse,
 )
+from app.services.jobs import delete_finished_jobs
 from app.services.speech import SpeechError, new_job, resolve_voice, submit
 
 router = APIRouter(prefix="/tts", tags=["tts"])
@@ -141,6 +143,12 @@ def cancel_job(job_id: uuid.UUID, db: Session = Depends(get_db)) -> None:
     job.status = JobStatus.CANCELLED
     job.completed_at = datetime.now(UTC)
     db.commit()
+
+
+@router.post("/jobs/delete", status_code=204)
+def delete_jobs(request: JobDeleteRequest, db: Session = Depends(get_db)) -> None:
+    """Delete finished jobs and their audio. Unfinished jobs are skipped."""
+    delete_finished_jobs(db, request.ids)
 
 
 @router.post("/batch", response_model=BatchGenerateResponse, status_code=202)

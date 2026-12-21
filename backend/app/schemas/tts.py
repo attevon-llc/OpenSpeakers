@@ -69,6 +69,10 @@ class JobListResponse(BaseModel):
     page_size: int
 
 
+class JobDeleteRequest(BaseModel):
+    ids: list[uuid.UUID] = Field(..., min_length=1, max_length=100)
+
+
 class BatchGenerateRequest(BaseModel):
     lines: list[str] = Field(..., min_length=1, max_length=100)
     model_id: str
