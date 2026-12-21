@@ -88,6 +88,29 @@ export async function generateScript(request: ScriptRequest): Promise<GenerateRe
   return res.data;
 }
 
+async function postRecording(
+  path: string,
+  file: File,
+  fields: Record<string, string | number>
+): Promise<GenerateResponse> {
+  const form = new FormData();
+  form.append('file', file);
+  for (const [key, value] of Object.entries(fields)) form.append(key, String(value));
+  return (await http.post<GenerateResponse>(path, form, { timeout: 120_000 })).data;
+}
+
+export function convertVoice(file: File, modelId: string, voiceId: string) {
+  return postRecording('/tts/convert', file, { model_id: modelId, voice_id: voiceId });
+}
+
+export function editSpeech(
+  file: File,
+  modelId: string,
+  edit: { text: string; start: number; end: number; duration: number }
+) {
+  return postRecording('/tts/edit', file, { model_id: modelId, ...edit });
+}
+
 export async function getJob(jobId: string): Promise<TTSJob> {
   const res = await http.get<TTSJob>(`/tts/jobs/${jobId}`);
   return res.data;

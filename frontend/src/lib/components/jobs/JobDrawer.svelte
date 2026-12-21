@@ -40,9 +40,11 @@
       <p class="text-body text-danger-text">{job.error_message}</p>
     {/if}
     <p class="text-body break-words whitespace-pre-wrap">{job.text}</p>
-    <button type="button" class="btn btn-primary" onclick={() => goto(`/tts?job=${job.id}`)}>
-      Reuse in Speech
-    </button>
+    {#if !job.parameters?.task}
+      <button type="button" class="btn btn-primary" onclick={() => goto(`/tts?job=${job.id}`)}>
+        Reuse in Speech
+      </button>
+    {/if}
     <dl class="space-y-2">
       {#each rows.filter((r) => r[1]) as [label, value] (label)}
         <div>

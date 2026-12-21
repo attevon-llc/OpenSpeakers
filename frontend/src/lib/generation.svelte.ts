@@ -10,6 +10,7 @@ import {
   isFinished,
   pollJob,
   type GenerateRequest,
+  type GenerateResponse,
   type ScriptRequest,
   type TTSJob,
 } from '#lib/api/tts.js';
@@ -23,6 +24,11 @@ export function phaseFromEvent(event: ProgressEvent, current: Phase): Phase {
   if (event.type !== 'progress') return current;
   if (event.step === 'model_loading') return event.percent === 100 ? 'generating' : 'loading';
   return event.step === 'generating' ? 'generating' : current;
+}
+
+/** A job submitted some other way, such as with an uploaded file. */
+interface Submission {
+  submit: () => Promise<GenerateResponse>;
 }
 
 class Superseded extends Error {}
@@ -51,7 +57,7 @@ export class Generation {
   }
 
   async start(
-    request: GenerateRequest | ScriptRequest,
+    request: GenerateRequest | ScriptRequest | Submission,
     { stream = false } = {}
   ): Promise<TTSJob | null> {
     this.reset();
@@ -62,7 +68,11 @@ export class Generation {
     this.#timer = setInterval(() => (this.elapsed = (Date.now() - startedAt) / 1000), 250);
     try {
       const { job_id } =
-        'turns' in request ? await generateScript(request) : await generateTTS(request);
+        'submit' in request
+          ? await request.submit()
+          : 'turns' in request
+            ? await generateScript(request)
+            : await generateTTS(request);
       if (run !== this.#run) {
         if (this.#cancelledRun === run) await cancelJob(job_id).catch(() => {});
         return null;
