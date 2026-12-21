@@ -189,7 +189,6 @@ def _progress(job_id: str, step: str, percent: int, detail: str) -> None:
     bind=True,
     base=TTSTask,
     name="app.tasks.tts_tasks.generate_tts",
-    queue="tts",
     max_retries=0,
     track_started=True,
     soft_time_limit=600,  # 10 min soft limit
@@ -301,7 +300,6 @@ def generate_tts(self: TTSTask, job_id: str) -> dict:
 
 @celery_app.task(
     name="app.tasks.tts_tasks.clone_voice",
-    queue="tts",
     max_retries=0,
     track_started=True,
     soft_time_limit=300,

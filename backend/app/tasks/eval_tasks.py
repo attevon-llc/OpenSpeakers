@@ -49,7 +49,7 @@ def _resolve_reference_path(profile: VoiceProfile) -> str:
     """
     raw_path = profile.reference_audio_path
     try:
-        from app.models._ref_audio import prepare_reference_to_file  # type: ignore
+        from app.models._ref_audio import prepare_reference_to_file  # type: ignore[import-not-found]
 
         cleaned = prepare_reference_to_file(raw_path, target_sr=16000, max_seconds=30)
         if cleaned and Path(cleaned).exists():
@@ -100,7 +100,6 @@ def _load_or_compute_reference_embedding(
 
 @celery_app.task(
     name="eval.compute_similarity",
-    queue="tts.kokoro",
     autoretry_for=(Exception,),
     retry_backoff=True,
     max_retries=2,

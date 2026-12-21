@@ -30,7 +30,6 @@ def _get_db() -> Session:
 
 @celery_app.task(
     name="asr.transcribe_reference",
-    queue="tts.asr",
     autoretry_for=(Exception,),
     retry_backoff=True,
     max_retries=2,
