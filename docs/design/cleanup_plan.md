@@ -406,3 +406,16 @@ Built together with section 10, after the current models pass.
   `X-Audio-Seconds` response header.
 - `/v1/models` and `configs/models.yaml`: `kind` (speech or transcription), capabilities, GPU,
   `best_for`; the status feed includes both kinds and reports errors.
+
+## 12. Long-form and multi-speaker generation
+
+Owner request 2026-12-21. Built with sections 10 and 11. Today text is capped at 4096 characters and
+dialogue mode has two speakers sharing one voice setting.
+
+- Speech page has two modes: Short (one voice) and Script (long-form, speaker turns).
+- Script mode: up to 4 speakers (the model's limit), each mapped to a saved or preset voice; add,
+  reorder and paste turns; speaker rotation across paragraphs.
+- The worker splits long text at sentence boundaries, uses native multi-speaker generation where the
+  model has it (VibeVoice, Dia) and otherwise generates turn by turn, then joins the parts into one
+  audio file with progress, playback and download.
+- Each model reports its speaker and length limits; the UI only offers what it can do.
