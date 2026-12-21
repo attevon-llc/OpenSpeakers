@@ -203,10 +203,12 @@ async def create_voice_profile(
     # Dispatch auto-transcription unless the user pre-filled the transcript.
     # Sending args by name to keep the call site readable; the task lives in
     # a separate worker container so we route via apply_async + queue.
-    if ref_text_status == "pending" and settings.AUTO_TRANSCRIBE_REFERENCES:
-        from app.tasks.asr_tasks import transcribe_reference
+    # Every clip gets timestamps; a typed transcript is kept and only aligned.
+    if settings.AUTO_TRANSCRIBE_REFERENCES:
+        from app.tasks.asr_tasks import align_reference, transcribe_reference
 
-        transcribe_reference.apply_async(args=[str(profile.id)], queue="tts.asr")
+        task = transcribe_reference if ref_text_status == "pending" else align_reference
+        task.apply_async(args=[str(profile.id)], queue="tts.asr")
 
     return VoiceProfileResponse.model_validate(profile)
 
@@ -313,6 +315,7 @@ def retranscribe_voice_profile(
         raise HTTPException(status_code=404, detail="Voice profile not found")
 
     profile.reference_text = None
+    profile.reference_segments = None
     profile.reference_text_status = "pending"
     db.commit()
     db.refresh(profile)
@@ -404,5 +407,9 @@ def delete_voice_profile(voice_id: uuid.UUID, db: Session = Depends(get_db)) -> 
         if path_str:
             Path(path_str).unlink(missing_ok=True)
 
+    # Finished jobs stay in the history; they only lose the link to the profile.
+    db.query(TTSJob).filter(TTSJob.voice_profile_id == profile.id).update(
+        {TTSJob.voice_profile_id: None}
+    )
     db.delete(profile)
     db.commit()

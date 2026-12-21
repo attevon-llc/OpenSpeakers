@@ -25,6 +25,7 @@ from app.core.config import settings
 from app.core.registry import get_registry, queue_for
 from app.db.models import JobStatus, TTSJob, VoiceProfile
 from app.models.base import GenerateRequest
+from app.services.reference import fit_reference
 from app.tasks.base import TTSTask
 
 logger = logging.getLogger(__name__)
@@ -95,6 +96,21 @@ def _build_request(db, job: TTSJob) -> GenerateRequest:
         _wait_for_transcript(profile, db, timeout_s=5.0)
     if profile and profile.reference_text and "ref_text" not in extra:
         extra["ref_text"] = profile.reference_text
+
+    spec = get_registry().get(job.model_id)
+    limit = spec.reference_max_seconds if spec else None
+    if (
+        profile
+        and limit
+        and profile.reference_segments
+        and voice_id == profile.reference_audio_path
+    ):
+        edited = profile.reference_text if profile.reference_text_status == "manual" else None
+        fitted = fit_reference(voice_id, profile.reference_segments, edited, limit)
+        if fitted:
+            voice_id = fitted[0]
+            if not (params.get("extra") or {}).get("ref_text"):
+                extra["ref_text"] = fitted[1]
 
     return GenerateRequest(
         text=job.text,

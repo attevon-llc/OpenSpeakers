@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.registry import get_registry, queue_for
+from app.core.registry import ModelSpec, get_registry
 from app.db.models import JobStatus, TTSJob
 from app.schemas.tts import (
     BatchGenerateRequest,
@@ -25,9 +25,16 @@ from app.schemas.tts import (
     JobListResponse,
     JobResponse,
 )
-from app.tasks.tts_tasks import generate_tts
+from app.services.speech import SpeechError, new_job, resolve_voice, submit
 
 router = APIRouter(prefix="/tts", tags=["tts"])
+
+
+def _spec_or_404(model_id: str) -> ModelSpec:
+    spec = get_registry().get(model_id)
+    if spec is None:
+        raise HTTPException(status_code=404, detail=f"Unknown model_id: {model_id}")
+    return spec
 
 
 @router.post("/generate", response_model=GenerateResponse, status_code=202)
@@ -36,37 +43,21 @@ def create_tts_job(request: GenerateRequest, db: Session = Depends(get_db)) -> G
 
     Returns immediately with a job_id. Poll /tts/jobs/{job_id} for status.
     """
-    # Refusing unknown models here is cheaper and clearer than letting a worker fail the job.
-    if request.model_id not in get_registry():
-        raise HTTPException(
-            status_code=404,
-            detail=f"Unknown model_id: {request.model_id}",
-        )
-
-    # Create job record
-    job = TTSJob(
-        model_id=request.model_id,
-        text=request.text,
-        voice_id=request.voice_id,
-        voice_profile_id=uuid.UUID(request.voice_id) if _is_uuid(request.voice_id) else None,
-        parameters={
-            "speed": request.speed,
-            "pitch": request.pitch,
-            "language": request.language,
-            "output_format": request.output_format,
-            "extra": request.extra,
-            "keep_alive": request.keep_alive,
-        },
-        status=JobStatus.PENDING,
-    )
-    db.add(job)
-    db.commit()
-    db.refresh(job)
-
-    # Dispatch to Celery worker (model-specific queue routing)
-    queue = queue_for(request.model_id)
-    generate_tts.apply_async(args=[str(job.id)], queue=queue)
-
+    spec = _spec_or_404(request.model_id)
+    parameters = {
+        "speed": request.speed,
+        "pitch": request.pitch,
+        "language": request.language,
+        "output_format": request.output_format,
+        "extra": request.extra,
+        "keep_alive": request.keep_alive,
+    }
+    try:
+        voice_id, profile = resolve_voice(db, spec, request.voice_id)
+    except SpeechError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+    job = new_job(spec, request.text, voice_id, profile, parameters)
+    submit(db, [job])
     return GenerateResponse(job_id=job.id, status=JobStatus.PENDING)
 
 
@@ -157,37 +148,25 @@ def batch_generate(
     request: BatchGenerateRequest, db: Session = Depends(get_db)
 ) -> BatchGenerateResponse:
     """Submit multiple TTS lines as a batch."""
-    import uuid as uuid_module
-
-    if request.model_id not in get_registry():
-        raise HTTPException(status_code=404, detail=f"Unknown model_id: {request.model_id}")
-
-    batch_id = uuid_module.uuid4()
-    job_ids = []
-    for line in request.lines:
-        line = line.strip()
-        if not line:
-            continue
-        job = TTSJob(
-            model_id=request.model_id,
-            text=line,
-            voice_id=request.voice_id,
-            batch_id=batch_id,
-            parameters={
-                "speed": request.speed,
-                "language": request.language,
-                "output_format": request.output_format,
-                "extra": request.extra,
-            },
-            status=JobStatus.PENDING,
-        )
-        db.add(job)
-        db.flush()
-        queue = queue_for(request.model_id)
-        generate_tts.apply_async(args=[str(job.id)], queue=queue)
-        job_ids.append(job.id)
-    db.commit()
-    return BatchGenerateResponse(batch_id=batch_id, job_ids=job_ids, total=len(job_ids))
+    spec = _spec_or_404(request.model_id)
+    try:
+        voice_id, profile = resolve_voice(db, spec, request.voice_id)
+    except SpeechError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+    parameters = {
+        "speed": request.speed,
+        "language": request.language,
+        "output_format": request.output_format,
+        "extra": request.extra,
+    }
+    batch_id = uuid.uuid4()
+    jobs = [
+        new_job(spec, line.strip(), voice_id, profile, parameters, batch_id)
+        for line in request.lines
+        if line.strip()
+    ]
+    submit(db, jobs)
+    return BatchGenerateResponse(batch_id=batch_id, job_ids=[j.id for j in jobs], total=len(jobs))
 
 
 @router.get("/batches/{batch_id}", response_model=BatchStatusResponse)
@@ -273,13 +252,3 @@ def get_batch_zip(batch_id: uuid.UUID, db: Session = Depends(get_db)) -> Streami
         media_type="application/zip",
         headers={"Content-Disposition": f"attachment; filename=batch_{batch_id}.zip"},
     )
-
-
-def _is_uuid(value: str | None) -> bool:
-    if not value:
-        return False
-    try:
-        uuid.UUID(value)
-        return True
-    except ValueError:
-        return False

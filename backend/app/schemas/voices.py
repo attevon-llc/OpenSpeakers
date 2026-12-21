@@ -53,6 +53,7 @@ class VoiceProfileResponse(BaseModel):
     reference_text: str | None = None
     reference_text_status: ReferenceTextStatus = "pending"
     reference_language: str | None = None
+    reference_segments: list[dict] | None = None
     created_at: datetime
     avg_similarity: float | None = Field(
         None,

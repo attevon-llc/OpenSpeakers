@@ -46,6 +46,7 @@ class ModelSpec:
     requires_voice: bool = False
     free_voice: bool = False
     default_voice: str | None = None
+    reference_max_seconds: float | None = None  # longest reference clip the model takes
     voice_pattern: str | None = None
     voices: list[str] = field(default_factory=list)
     aliases: list[str] = field(default_factory=list)

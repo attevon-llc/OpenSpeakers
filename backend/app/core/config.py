@@ -90,6 +90,10 @@ class Settings(BaseSettings):
     # uploads no longer dispatch the auto-transcribe task and rely on manual
     # entry only.
     AUTO_TRANSCRIBE_REFERENCES: bool = True
+    # Optional OpenAI-compatible transcription endpoint; empty = the local worker only.
+    ASR_BASE_URL: str = ""
+    ASR_API_KEY: str = ""
+    ASR_MODEL: str = "whisper-1"
     # F5-TTS-specific opt-out: when ``False`` the F5 model will refuse to
     # invoke its built-in Whisper fallback for missing transcripts (avoids a
     # surprise 600 MB download in the worker container).
