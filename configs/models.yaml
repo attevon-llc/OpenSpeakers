@@ -186,6 +186,7 @@ models:
     languages: ["en", "zh"]
     license: MIT
     vram_gb: 12.0
+    reference_min_seconds: 3
     reference_max_seconds: 60
     load_seconds: null
     max_chunk_chars: 3000
@@ -597,6 +598,7 @@ models:
       - "open_speakers/huggingface/hub/models--Qwen--Qwen2.5-7B/snapshots/*/tokenizer.json"
     supports_cloning: true
     supports_streaming: false
+    reference_min_seconds: 3
     reference_max_seconds: 60
     max_chunk_chars: 3000
     native_speakers: 4

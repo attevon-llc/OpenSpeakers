@@ -24,6 +24,7 @@
     lines = $bindable(),
     builtin,
     saved,
+    modelId,
     maxSpeakers,
     note = '',
     tags = [],
@@ -35,6 +36,7 @@
     lines: Line[];
     builtin: BuiltinVoice[];
     saved: VoiceProfile[];
+    modelId: string;
     maxSpeakers: number;
     note?: string;
     tags?: string[];
@@ -145,6 +147,7 @@
           id="speaker-voice-{i}"
           {builtin}
           {saved}
+          {modelId}
           {disabled}
           bind:value={() => voice, (v) => (speakers[i] = v)}
         />

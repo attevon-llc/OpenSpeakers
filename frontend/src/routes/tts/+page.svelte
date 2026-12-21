@@ -21,6 +21,7 @@
   import { saveFormat, savedFormat, type Format } from '#lib/prefs.js';
   import { modelStore } from '#lib/stores/models.svelte.js';
   import { parseScript, scriptText } from '#lib/script.js';
+  import { savedFor } from '#lib/voices.js';
   import { toast } from '#lib/stores/toast.svelte.js';
   import AudioPlayer from '#lib/components/AudioPlayer.svelte';
   import GenerationStatus from '#lib/components/GenerationStatus.svelte';
@@ -55,7 +56,7 @@
   let speakers = $state(['', '']);
   let lines = $state<Line[]>([toLine({ speaker: 0, text: '' }), toLine({ speaker: 1, text: '' })]);
   let builtin = $state<BuiltinVoice[]>([]);
-  let saved = $state<VoiceProfile[]>([]);
+  let voices = $state<VoiceProfile[]>([]);
   let recent = $state<TTSJob[]>([]);
   let textarea = $state<HTMLTextAreaElement>();
   let ready = $state(false);
@@ -64,6 +65,7 @@
   $effect(() => () => run.reset());
 
   const model = $derived(modelStore.get(modelId));
+  const saved = $derived(savedFor(voices, model));
   const script = $derived(mode === 'script');
   const length = $derived(script ? scriptText(lines).length : text.length);
   const maxChars = $derived(script ? (model?.maxTextChars ?? 0) : MAX_CHARS);
@@ -139,7 +141,7 @@
     voiceId = voice;
     values = defaultValues(modelStore.get(id)?.params ?? []);
     builtin = [];
-    saved = [];
+    voices = [];
     const next = modelStore.get(id);
     if (!next) return;
     localStorage.setItem(MODEL_KEY, id);
@@ -150,13 +152,14 @@
   async function loadVoices(id: string, keepSpeakers: boolean) {
     const [presets, profiles] = await Promise.all([
       listBuiltinVoices(id).catch(() => []),
-      listVoices(id)
+      listVoices()
         .then((r) => r.voices)
         .catch(() => []),
     ]);
     if (id !== modelId) return;
     builtin = presets;
-    saved = profiles;
+    voices = profiles;
+    if (voiceId && ![...saved, ...builtin].some((v) => v.id === voiceId)) voiceId = '';
     if (!keepSpeakers) assignVoices();
   }
 
@@ -279,6 +282,7 @@
             bind:lines
             {builtin}
             {saved}
+            {modelId}
             maxSpeakers={model?.maxSpeakers ?? 4}
             note={model?.speakerNote}
             tags={model?.tags}
@@ -351,7 +355,7 @@
         <label class="label mb-0" for="model">Model</label>
         <ModelSelect
           models={modelStore.list}
-          bind:value={() => modelId, (id) => choose(id)}
+          bind:value={() => modelId, (id) => choose(id, voiceId)}
           disabled={run.busy}
         />
         {#if model}
@@ -366,16 +370,23 @@
 
         {#if !script}
           <label class="label mb-0" for="voice">Voice</label>
-          <VoiceSelect id="voice" bind:value={voiceId} {builtin} {saved} disabled={run.busy} />
-          <VoiceHint voice={voiceId} {builtin} {saved} />
-          {#if model?.cloning && !saved.length}
-            <p class="text-meta text-fg-2">
-              No saved voice for this model yet. <a class="underline" href="/clone">Clone one</a>.
-            </p>
-          {/if}
-        {:else if model?.cloning && !saved.length}
+          <VoiceSelect
+            id="voice"
+            bind:value={voiceId}
+            {builtin}
+            {saved}
+            {modelId}
+            disabled={run.busy}
+          />
+          <VoiceHint voice={voiceId} {builtin} {saved} {modelId} />
+        {/if}
+        {#if model && !model.cloning && voices.length}
           <p class="text-meta text-fg-2">
-            No saved voice for this model yet. <a class="underline" href="/clone">Clone one</a>.
+            {model.name} speaks only its built-in voices. Pick a cloning model to use a saved voice.
+          </p>
+        {:else if model?.cloning && !voices.length}
+          <p class="text-meta text-fg-2">
+            No saved voice yet. <a class="underline" href="/clone">Clone one</a>.
           </p>
         {/if}
       </section>

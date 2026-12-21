@@ -76,6 +76,8 @@ def _voice_inputs(
             raise ValueError(f"Voice profile {profile_id} no longer exists")
         # ``embedding_path`` is a clone artefact only for the profile's own model; the eval
         # pipeline also caches its ``.npy`` speaker embedding there, which no TTS model reads.
+        if not Path(profile.reference_audio_path).is_file():
+            raise ValueError(f"The reference audio of voice {profile.name!r} is missing")
         artifact = profile.embedding_path or ""
         if artifact.endswith(".npy") or profile.model_id != model_id:
             artifact = ""
@@ -94,6 +96,11 @@ def _voice_inputs(
         extra["ref_text"] = profile.reference_text
 
     spec = get_registry().get(model_id)
+    if profile and spec and spec.load_class().requires_transcript and not extra.get("ref_text"):
+        raise ValueError(
+            f"Voice {profile.name!r} does not fit model {model_id}: "
+            "needs a transcript of the reference clip"
+        )
     if profile and spec and spec.multi_reference and profile.extra_references:
         # The model needs each clip's words, so one still being transcribed is left out.
         extra["extra_references"] = [

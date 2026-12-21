@@ -58,12 +58,14 @@ class TTSModelBase(ABC):
         supported_languages:    list of BCP-47 codes
         hf_repo:                HuggingFace repo ID for download info
         vram_gb_estimate:       approximate VRAM usage when loaded
+        requires_transcript:    cloning needs the words of the reference clip
     """
 
     model_id: str = ""
     model_name: str = ""
     description: str = ""
     supports_voice_cloning: bool = False
+    requires_transcript: bool = False
     supports_streaming: bool = False
     supports_speed: bool = False  # True = speed param is actively used
     supports_pitch: bool = False  # True = pitch param is actively used

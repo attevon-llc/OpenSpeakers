@@ -6,10 +6,10 @@ from pathlib import Path
 
 from fastapi import UploadFile
 
+from app.models._ref_audio import AUDIO_SUFFIXES
 from app.services.speech import SpeechError
 
 _CHUNK = 1024 * 1024
-AUDIO_SUFFIXES = {".wav", ".mp3", ".flac", ".m4a", ".ogg", ".opus", ".aac", ".mp4", ".webm"}
 
 
 def save_upload(upload: UploadFile, stem: Path, max_mb: int) -> Path:

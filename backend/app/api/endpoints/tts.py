@@ -58,7 +58,8 @@ def create_tts_job(request: GenerateRequest, db: Session = Depends(get_db)) -> G
         "extra": request.extra,
         "keep_alive": request.keep_alive,
     }
-    voice_id, profile = resolve_voice(db, spec, request.voice_id)
+    ref_text = request.extra.get("ref_text")
+    voice_id, profile = resolve_voice(db, spec, request.voice_id, ref_text)
     job = new_job(spec, request.text, voice_id, profile, parameters)
     submit(db, [job])
     return GenerateResponse(job_id=job.id, status=JobStatus.PENDING)
@@ -218,7 +219,8 @@ def batch_generate(
 ) -> BatchGenerateResponse:
     """Submit multiple TTS lines as a batch."""
     spec = _spec_or_404(request.model_id)
-    voice_id, profile = resolve_voice(db, spec, request.voice_id)
+    ref_text = request.extra.get("ref_text")
+    voice_id, profile = resolve_voice(db, spec, request.voice_id, ref_text)
     parameters = {
         "speed": request.speed,
         "language": request.language,

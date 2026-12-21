@@ -28,6 +28,7 @@ class DiaTTSModel(TTSModelBase):
         "Nari Labs Dia 1.6B — dialogue TTS with [S1]/[S2] speaker tags and nonverbal sounds"
     )
     supports_voice_cloning = True
+    requires_transcript = True
     supports_streaming = False
     supports_speed = False
     supported_languages = ["en"]

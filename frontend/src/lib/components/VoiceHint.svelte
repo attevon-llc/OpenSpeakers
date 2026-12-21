@@ -3,8 +3,12 @@
   import type { BuiltinVoice, VoiceProfile } from '#lib/api/voices.js';
   import { matchTier } from '#lib/format.js';
 
-  let { voice, builtin, saved }: { voice: string; builtin: BuiltinVoice[]; saved: VoiceProfile[] } =
-    $props();
+  let {
+    voice,
+    builtin,
+    saved,
+    modelId,
+  }: { voice: string; builtin: BuiltinVoice[]; saved: VoiceProfile[]; modelId: string } = $props();
 
   const preset = $derived(builtin.find((v) => v.id === voice));
   const profile = $derived(saved.find((v) => v.id === voice));
@@ -13,6 +17,11 @@
 {#if preset?.description}
   <p class="text-meta text-fg-2">{preset.description}</p>
 {:else if profile}
+  {#if profile.unfit[modelId]}
+    <p class="text-meta text-danger-text" role="alert">
+      {profile.name} does not fit this model: it {profile.unfit[modelId]}.
+    </p>
+  {/if}
   {#if profile.avg_similarity != null}
     <span class="chip {matchTier(profile.avg_similarity).chip}">
       Average match {profile.avg_similarity.toFixed(2)} ({profile.similarity_count} scored)

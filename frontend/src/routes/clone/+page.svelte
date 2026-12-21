@@ -7,6 +7,7 @@
   import { deleteVoiceProfile, listVoices, type VoiceProfile } from '#lib/api/voices.js';
   import { Selection } from '#lib/selection.svelte.js';
   import { modelStore } from '#lib/stores/models.svelte.js';
+  import { modelToUse } from '#lib/voices.js';
   import { toast } from '#lib/stores/toast.svelte.js';
   import BulkBar from '#lib/components/BulkBar.svelte';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
@@ -35,7 +36,7 @@
   const shown = $derived(
     voices.filter(
       (v) =>
-        (!modelFilter || v.model_id === modelFilter) &&
+        (!modelFilter || v.works_with.includes(modelFilter)) &&
         v.name.toLowerCase().includes(search.trim().toLowerCase())
     )
   );
@@ -59,7 +60,13 @@
     }
   }
 
-  const use = (v: VoiceProfile) => goto(`/tts?model=${v.model_id}&voice=${v.id}`);
+  const modelName = (id: string) => modelStore.get(id)?.name ?? id;
+
+  function use(v: VoiceProfile) {
+    const model = modelToUse(v, (id) => !!modelStore.get(id)?.enabled);
+    if (model) void goto(`/tts?model=${model}&voice=${v.id}`);
+    else toast.error(`No enabled model can use ${v.name}`);
+  }
 
   function replace(voice: VoiceProfile) {
     voices = voices.map((v) =>
@@ -140,7 +147,7 @@
       {#each shown as voice (voice.id)}
         <VoiceCard
           {voice}
-          modelName={modelStore.get(voice.model_id)?.name ?? voice.model_id}
+          worksWith={voice.works_with.filter((id) => modelStore.get(id)).map(modelName)}
           selected={selection.has(voice.id)}
           onselect={() => selection.toggle(voice.id)}
           onopen={() => (openId = voice.id)}

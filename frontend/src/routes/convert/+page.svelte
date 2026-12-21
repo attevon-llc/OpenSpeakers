@@ -161,7 +161,11 @@
           <label class="label" for="voice">Voice</label>
           <select id="voice" class="select" bind:value={voiceId}>
             <option value="">Choose a saved voice</option>
-            {#each saved as v (v.id)}<option value={v.id}>{v.name}</option>{/each}
+            {#each saved as v (v.id)}
+              <option value={v.id} disabled={!!v.unfit[model?.id ?? '']}>
+                {v.name}{v.unfit[model?.id ?? ''] ? ` (${v.unfit[model?.id ?? '']})` : ''}
+              </option>
+            {/each}
           </select>
         </div>
       {/if}

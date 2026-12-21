@@ -107,22 +107,10 @@ class ChatterboxModel(TTSModelBase):
         """
         if not request.voice_id:
             return None
-        if not Path(request.voice_id).exists():
-            logger.warning(
-                "Voice reference %r not found, using the default voice", request.voice_id
-            )
-            return None
-        try:
-            return _ref_audio.prepare_reference_to_file(
-                request.voice_id, 24000, max_seconds=30, min_seconds=min_seconds
-            )
-        except _ref_audio.ReferenceAudioError as exc:
-            if min_seconds > 1.0:  # the model needs more: say so instead of another voice
-                raise
-            logger.warning(
-                "Could not prepare %r (%s), using the default voice", request.voice_id, exc
-            )
-            return None
+        # A clip that cannot be prepared raises: never another voice than the one asked for.
+        return _ref_audio.prepare_reference_to_file(
+            request.voice_id, 24000, max_seconds=30, min_seconds=min_seconds
+        )
 
     def _result(self, wav) -> GenerateResult:
         import soundfile as sf

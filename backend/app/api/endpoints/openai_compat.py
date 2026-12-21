@@ -44,9 +44,9 @@ from app.services.audio import FORMATS, convert
 from app.services.jobs import move_job
 from app.services.model_settings import choose_gpu, resolve
 from app.services.script import MAX_TEXT_CHARS
-from app.services.speech import is_builtin_voice, new_job, submit
+from app.services.speech import check_fit, is_builtin_voice, new_job, submit
 from app.services.transcription import model_names, transcribe_file, words
-from app.services.voices import find_profile
+from app.services.voices import find_profile, unfit_reason
 
 logger = logging.getLogger(__name__)
 
@@ -116,18 +116,24 @@ def _openai_voice_names() -> list[str]:
     return sorted({name for spec in get_registry().values() for name in spec.openai_voices})
 
 
+def _model_for(spec: ModelSpec, profile: VoiceProfile, ref_text: str | None) -> ModelSpec:
+    """A tier name takes a model that can use the voice, preferring the one it was made with."""
+    registry = get_registry()
+    candidates = [spec, registry.get(profile.model_id), *registry.values()]
+    return next((s for s in candidates if s and not unfit_reason(s, profile, ref_text)), spec)
+
+
 def _voice_for(
-    db: Session, spec: ModelSpec, model_name: str, voice: str
+    db: Session, spec: ModelSpec, model_name: str, voice: str, ref_text: str | None
 ) -> tuple[ModelSpec, str | None, VoiceProfile | None]:
     """Resolve the voice: built-in, then saved profile, then an OpenAI voice name."""
     if is_builtin_voice(spec, voice):
         return spec, voice, None
     profile = find_profile(db, voice)
     if profile:
-        if model_name in spec.aliases:  # a tier name uses the model the voice was made for
-            spec = get_registry().get(profile.model_id, spec)
-        if not spec.supports_cloning:
-            raise HTTPException(400, detail=f"Model {spec.id} cannot use a cloned voice")
+        if model_name in spec.aliases:
+            spec = _model_for(spec, profile, ref_text)
+        check_fit(spec, profile, ref_text)
         return spec, str(profile.id), profile
     if voice in _openai_voice_names():
         return spec, spec.openai_voices.get(voice, spec.default_voice), None
@@ -147,7 +153,8 @@ def _create_job(db: Session, req: OpenAISpeechRequest) -> uuid.UUID:
     if spec is None:
         raise HTTPException(404, detail=f"Unknown model {req.model!r}; see /v1/models")
     voice = req.voice.id if isinstance(req.voice, VoiceRef) else req.voice
-    spec, voice_id, profile = _voice_for(db, spec, req.model, voice)
+    ref_text = req.extra.get("ref_text")
+    spec, voice_id, profile = _voice_for(db, spec, req.model, voice, ref_text)
     if spec.requires_voice and profile is None:
         raise HTTPException(400, detail=f"Model {spec.id} needs a cloned voice")
     parameters = {

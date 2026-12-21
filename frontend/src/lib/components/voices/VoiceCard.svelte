@@ -6,14 +6,14 @@
 
   let {
     voice,
-    modelName,
+    worksWith,
     selected,
     onselect,
     onopen,
     onuse,
   }: {
     voice: VoiceProfile;
-    modelName: string;
+    worksWith: string[];
     selected: boolean;
     onselect: () => void;
     onopen: () => void;
@@ -32,7 +32,9 @@
     />
     <div class="min-w-0 flex-1">
       <h2 class="truncate text-title font-semibold">{voice.name}</h2>
-      <p class="truncate text-meta text-fg-3">{modelName}</p>
+      <p class="text-meta text-fg-3">
+        {worksWith.length ? `Works with ${worksWith.join(', ')}` : 'No model here can use it'}
+      </p>
     </div>
   </div>
   <div class="flex flex-wrap gap-1.5">

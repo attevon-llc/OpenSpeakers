@@ -21,7 +21,7 @@ from typing import Any
 
 import numpy as np
 
-from app.models._ref_audio import prepare_reference
+from app.models._ref_audio import AUDIO_SUFFIXES, prepare_reference
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
 logger = logging.getLogger(__name__)
@@ -332,10 +332,4 @@ class Qwen3TTSModel(TTSModelBase):
         from pathlib import Path
 
         p = Path(path)
-        return p.exists() and p.suffix.lower() in {
-            ".wav",
-            ".mp3",
-            ".flac",
-            ".ogg",
-            ".m4a",
-        }
+        return p.exists() and p.suffix.lower() in AUDIO_SUFFIXES

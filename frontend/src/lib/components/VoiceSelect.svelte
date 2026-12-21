@@ -8,6 +8,7 @@
     value = $bindable(''),
     builtin,
     saved = [],
+    modelId = '',
     disabled = false,
     none = 'Default voice',
   }: {
@@ -15,6 +16,8 @@
     value?: string;
     builtin: BuiltinVoice[];
     saved?: VoiceProfile[];
+    /** Saved voices this model cannot use are listed with the reason, but cannot be picked. */
+    modelId?: string;
     disabled?: boolean;
     none?: string;
   } = $props();
@@ -25,7 +28,7 @@
   {#if saved.length}
     <optgroup label="My voices">
       {#each saved as v (v.id)}
-        <option value={v.id}>{v.name}</option>
+        <option value={v.id} disabled={!!v.unfit[modelId]}>{v.name}{v.unfit[modelId] ? ` (${v.unfit[modelId]})` : ''}</option>
       {/each}
     </optgroup>
   {/if}

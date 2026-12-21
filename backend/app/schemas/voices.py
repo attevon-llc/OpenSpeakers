@@ -57,6 +57,12 @@ class VoiceProfileResponse(BaseModel):
     reference_language: str | None = None
     reference_segments: list[dict] | None = None
     extra_references: list[ExtraClip] = Field(default_factory=list)
+    works_with: list[str] = Field(
+        default_factory=list, description="Cloning models that can speak in this voice"
+    )
+    unfit: dict[str, str] = Field(
+        default_factory=dict, description="Why each other cloning model cannot, by model id"
+    )
     created_at: datetime
     avg_similarity: float | None = Field(
         None,

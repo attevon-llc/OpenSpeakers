@@ -29,12 +29,19 @@ from app.schemas.voices import (
 )
 from app.services import voice_library
 from app.services.speech import SpeechError, check_reference
+from app.services.voices import model_fit
 from app.tasks.eval_tasks import reference_similarity
 from app.tasks.tts_tasks import clone_voice
 
 logger = logging.getLogger(__name__)
 
 _SCORE_TIMEOUT_SECONDS = 60
+
+
+def _response(profile: VoiceProfile) -> VoiceProfileResponse:
+    response = VoiceProfileResponse.model_validate(profile)
+    response.works_with, response.unfit = model_fit(profile)
+    return response
 
 
 def _attach_similarity_stats(
@@ -76,7 +83,7 @@ def _attach_similarity_stats(
     out: list[VoiceProfileResponse] = []
     for p in profiles:
         avg_sim, count = stats.get(p.id, (None, 0))
-        resp = VoiceProfileResponse.model_validate(p)
+        resp = _response(p)
         resp.avg_similarity = avg_sim
         resp.similarity_count = count
         out.append(resp)
@@ -94,12 +101,11 @@ def list_voices(
     model_id: str | None = None,
     db: Session = Depends(get_db),
 ) -> VoiceListResponse:
-    """List all saved voice profiles."""
-    q = db.query(VoiceProfile)
-    if model_id:
-        q = q.filter(VoiceProfile.model_id == model_id)
-    profiles = q.order_by(VoiceProfile.created_at.desc()).all()
+    """List the saved voices; with ``model_id``, those that model can speak in."""
+    profiles = db.query(VoiceProfile).order_by(VoiceProfile.created_at.desc()).all()
     voices = _attach_similarity_stats(profiles, db)
+    if model_id:
+        voices = [voice for voice in voices if model_id in voice.works_with]
     return VoiceListResponse(voices=voices, total=len(voices))
 
 
@@ -222,7 +228,7 @@ def create_voice_profile(
         task = transcribe_reference if ref_text_status == "pending" else align_reference
         task.apply_async(args=[str(profile.id)], queue="tts.asr")
 
-    return VoiceProfileResponse.model_validate(profile)
+    return _response(profile)
 
 
 def _profile_or_404(db: Session, voice_id: uuid.UUID) -> VoiceProfile:
@@ -244,7 +250,7 @@ def create_voice_from_job(
         from app.tasks.asr_tasks import align_reference
 
         align_reference.apply_async(args=[str(profile.id)], queue="tts.asr")
-    return VoiceProfileResponse.model_validate(profile)
+    return _response(profile)
 
 
 @router.post("/{voice_id}/clips", response_model=VoiceProfileResponse, status_code=201)
@@ -268,7 +274,7 @@ def add_reference_clip(
 
         transcribe_clip.apply_async(args=[str(profile.id), clip_id], queue="tts.asr")
     db.refresh(profile)
-    return VoiceProfileResponse.model_validate(profile)
+    return _response(profile)
 
 
 @router.delete("/{voice_id}/clips/{clip_id}", status_code=204)
@@ -348,7 +354,7 @@ def update_voice_profile(
 
         transcribe_reference.apply_async(args=[str(profile.id)], queue="tts.asr")
 
-    return VoiceProfileResponse.model_validate(profile)
+    return _response(profile)
 
 
 @router.post("/{voice_id}/transcribe", response_model=VoiceProfileResponse)
@@ -375,7 +381,7 @@ def retranscribe_voice_profile(
     from app.tasks.asr_tasks import transcribe_reference
 
     transcribe_reference.apply_async(args=[str(profile.id)], queue="tts.asr")
-    return VoiceProfileResponse.model_validate(profile)
+    return _response(profile)
 
 
 @router.post("/{voice_id}/test", response_model=SimilarityTestResponse)

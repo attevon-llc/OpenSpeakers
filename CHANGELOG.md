@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Every saved voice can be used with every cloning model it fits, on every page and in the API.
+  The voice library shows which models those are.
 - Script mode on the Speech page and `POST /api/tts/script`: long text or up to four speakers,
   joined into one file.
 - A Transcribe page, `POST /v1/audio/transcriptions`, and `/v1/models`, `/v1/audio/voices` and

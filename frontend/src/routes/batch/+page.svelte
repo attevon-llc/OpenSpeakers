@@ -18,6 +18,7 @@
   import { buildExtra, defaultValues, type ParamValues, type VoiceKind } from '#lib/params.js';
   import { saveFormat, savedFormat, type Format } from '#lib/prefs.js';
   import { modelStore } from '#lib/stores/models.svelte.js';
+  import { savedFor } from '#lib/voices.js';
   import { toast } from '#lib/stores/toast.svelte.js';
   import JobCard from '#lib/components/jobs/JobCard.svelte';
   import ModelSelect from '#lib/components/ModelSelect.svelte';
@@ -60,12 +61,11 @@
 
   // The id alone, so that a status poll does not reset the settings.
   const model = $derived(modelStore.get(modelId));
-  const kinds = $derived<VoiceKind[]>([voices.some((v) => v.id === voiceId) ? 'clone' : 'preset']);
+  const saved = $derived(savedFor(voices, model));
+  const kinds = $derived<VoiceKind[]>([saved.some((v) => v.id === voiceId) ? 'clone' : 'preset']);
 
   $effect(() => {
     const id = modelId;
-    voiceId = '';
-    voices = [];
     builtin = [];
     if (!id) return;
     untrack(() => {
@@ -73,16 +73,18 @@
       values = defaultValues(next?.params ?? []);
       if (next && !next.languages.includes(language)) language = next.languages[0] ?? 'en';
     });
-    void listVoices(id)
-      .then((r) => {
-        if (id === modelId) voices = r.voices;
-      })
-      .catch(() => {});
-    void listBuiltinVoices(id)
-      .then((r) => {
-        if (id === modelId) builtin = r;
-      })
-      .catch(() => {});
+    void Promise.all([
+      listVoices()
+        .then((r) => r.voices)
+        .catch(() => []),
+      listBuiltinVoices(id).catch(() => []),
+    ]).then(([profiles, presets]) => {
+      if (id !== modelId) return;
+      voices = profiles;
+      builtin = presets;
+      // A saved voice stays chosen across models; another model's built-in voice does not.
+      if (voiceId && ![...saved, ...builtin].some((v) => v.id === voiceId)) voiceId = '';
+    });
   });
 
   $effect(() => saveFormat(format));
@@ -168,8 +170,8 @@
       </label>
       <div>
         <label class="label" for="batch-voice">Voice</label>
-        <VoiceSelect id="batch-voice" bind:value={voiceId} {builtin} saved={voices} />
-        <VoiceHint voice={voiceId} {builtin} saved={voices} />
+        <VoiceSelect id="batch-voice" bind:value={voiceId} {builtin} {saved} {modelId} />
+        <VoiceHint voice={voiceId} {builtin} {saved} {modelId} />
       </div>
     </div>
     {#if model}

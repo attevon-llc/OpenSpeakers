@@ -5,7 +5,11 @@ export type ReferenceTextStatus = 'pending' | 'ready' | 'failed' | 'manual';
 export interface VoiceProfile {
   id: string;
   name: string;
+  /** The model it was saved with; any model in ``works_with`` can speak in it. */
   model_id: string;
+  works_with: string[];
+  /** Why each other cloning model cannot, by model id. */
+  unfit: Record<string, string>;
   reference_audio_path: string;
   embedding_path: string | null;
   extra_info?: Record<string, unknown> | null;

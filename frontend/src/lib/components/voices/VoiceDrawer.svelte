@@ -13,10 +13,12 @@
   import { formatTime } from '#lib/format.js';
   import { Generation } from '#lib/generation.svelte.js';
   import { modelStore } from '#lib/stores/models.svelte.js';
+  import { modelToUse } from '#lib/voices.js';
   import { toast } from '#lib/stores/toast.svelte.js';
   import AudioPlayer from '../AudioPlayer.svelte';
   import GenerationStatus from '../GenerationStatus.svelte';
   import Modal from '../Modal.svelte';
+  import ModelSelect from '../ModelSelect.svelte';
   import ExtraClips from './ExtraClips.svelte';
   import TranscriptChip from './TranscriptChip.svelte';
 
@@ -39,6 +41,15 @@
   const renamed = $derived(!!name.trim() && name.trim() !== voice.name);
   const edited = $derived(!!transcript.trim() && transcript !== voice.reference_text);
   let testText = $state('Hello, this is a test of my cloned voice.');
+  const usable = $derived(modelStore.list.filter((m) => voice.works_with.includes(m.id)));
+  const unfit = $derived(modelStore.list.filter((m) => voice.unfit[m.id]));
+  const multiClip = $derived(usable.some((m) => m.capabilities.includes('multi_reference')));
+  let picked = $state('');
+  const testModel = $derived(
+    voice.works_with.includes(picked)
+      ? picked
+      : modelToUse(voice, (id) => !!modelStore.get(id)?.enabled)
+  );
   const run = new Generation();
   $effect(() => () => run.reset());
 
@@ -77,8 +88,8 @@
   let testButton = $state<HTMLButtonElement>();
 
   function test() {
-    if (run.busy || !testText.trim()) return;
-    void run.start({ model_id: voice.model_id, voice_id: voice.id, text: testText.trim() });
+    if (run.busy || !testModel || !testText.trim()) return;
+    void run.start({ model_id: testModel, voice_id: voice.id, text: testText.trim() });
   }
 </script>
 
@@ -87,6 +98,20 @@
     <button type="button" class="btn btn-primary w-full" onclick={onuse}>Use this voice</button>
 
     <audio aria-label="Reference audio" controls preload="metadata" src={getVoiceAudioUrl(voice.id)} class="w-full"></audio>
+
+    <section class="space-y-1">
+      <h3 class="label">Works with</h3>
+      <ul class="flex flex-wrap gap-1.5">
+        {#each usable as m (m.id)}
+          <li class="chip">{m.name}</li>
+        {:else}
+          <li class="text-meta text-fg-2">No model here can use this voice.</li>
+        {/each}
+      </ul>
+      {#each unfit as m (m.id)}
+        <p class="text-meta text-fg-3">{m.name} {voice.unfit[m.id]}.</p>
+      {/each}
+    </section>
 
     <form
       class="flex items-end gap-2"
@@ -146,12 +171,17 @@
       {/if}
     </div>
 
-    {#if modelStore.get(voice.model_id)?.capabilities.includes('multi_reference')}
+    {#if multiClip}
       <ExtraClips {voice} {onchange} />
     {/if}
 
     <div class="space-y-2 border-t border-line pt-4">
       <label class="label" for="test-text">Test this voice</label>
+      <ModelSelect
+        id="test-model"
+        models={usable}
+        bind:value={() => testModel ?? '', (id) => (picked = id)}
+      />
       <textarea id="test-text" class="input" rows="2" maxlength="500" bind:value={testText}
       ></textarea>
       <button

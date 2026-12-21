@@ -67,7 +67,7 @@ class Manager:
 
 def _profile(api: SqliteApp, tmp_path: Path, name: str) -> str:
     path = tmp_path / f"{name}.wav"
-    path.write_bytes(b"RIFF")
+    sf.write(path, np.full(4 * 8000, 0.1, np.float32), 8000)  # longer than every minimum
     profile = VoiceProfile(
         id=uuid.uuid4(),
         name=name,

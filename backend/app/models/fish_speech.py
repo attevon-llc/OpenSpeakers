@@ -56,6 +56,7 @@ class FishSpeechModel(TTSModelBase):
     model_name = "Fish Audio S2-Pro"
     description = "Fish Audio S2-Pro — zero-shot voice cloning, emotion tags, 80+ languages"
     supports_voice_cloning = True
+    requires_transcript = True
     supports_streaming = True
     stream_sample_rate = 44100
     supports_speed = True  # post-processed via librosa.effects.time_stretch

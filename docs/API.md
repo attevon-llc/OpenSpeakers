@@ -34,8 +34,10 @@ The request is answered when the audio is ready.
 | `extra` | `{}` | Model-specific settings; see `params` in `GET /api/models` |
 | `keep_alive` | idle timeout | `-1` keep loaded, `0` unload after, or `"5m"` |
 
-`stream_format` accepts only `audio`; server-sent events are not supported. With a cloned voice and an
-alias such as `tts-1`, the model the voice was saved for is used.
+`stream_format` accepts only `audio`; server-sent events are not supported. A saved voice works with every
+cloning model it fits (`works_with` and `unfit` in `GET /api/voices`); one that does not fit answers 400
+with the reason. An alias whose model cannot use the voice, such as `tts-1`, takes the model the voice
+was saved with, else another that can.
 
 A request waits at most `OPENAI_WAIT_SECONDS` (default 300), then answers 504 and cancels the job. The
 first request for a model also waits for it to load. Errors use OpenAI's shape:
