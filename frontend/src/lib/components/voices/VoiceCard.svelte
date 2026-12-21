@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CardPlayer from '../CardPlayer.svelte';
   import { getVoiceAudioUrl, type VoiceProfile } from '#lib/api/voices.js';
   import { matchTier } from '#lib/format.js';
   import Icon from '../ui/Icon.svelte';
@@ -45,7 +46,7 @@
       </span>
     {/if}
   </div>
-  <audio aria-label="Reference audio of {voice.name}" controls preload="none" src={getVoiceAudioUrl(voice.id)} class="w-full"></audio>
+  <CardPlayer src={getVoiceAudioUrl(voice.id)} label="reference audio of {voice.name}" />
   <div class="mt-auto flex gap-2">
     <button type="button" class="btn-sm btn-primary flex-1" onclick={onuse}>
       <Icon name="audio-lines" size={14} /> Use this voice<span class="sr-only">: {voice.name}</span>

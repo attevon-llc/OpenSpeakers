@@ -1,5 +1,6 @@
 <!-- One saved voice: listen, fix the transcript, test it, then use it. -->
 <script lang="ts">
+  import CardPlayer from '../CardPlayer.svelte';
   import { errorText } from '#lib/api/client.js';
   import { getAudioUrl } from '#lib/api/tts.js';
   import {
@@ -97,7 +98,7 @@
   <div class="space-y-5">
     <button type="button" class="btn btn-primary w-full" onclick={onuse}>Use this voice</button>
 
-    <audio aria-label="Reference audio" controls preload="metadata" src={getVoiceAudioUrl(voice.id)} class="w-full"></audio>
+    <CardPlayer src={getVoiceAudioUrl(voice.id)} label="reference audio" />
 
     <section class="space-y-1">
       <h3 class="label">Works with</h3>

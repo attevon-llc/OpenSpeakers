@@ -8,7 +8,7 @@
 </script>
 
 {#if tags.length}
-  <div class="flex max-h-28 flex-wrap gap-1 overflow-y-auto" role="group" aria-label="Insert a tag">
+  <div class="flex flex-wrap gap-1" role="group" aria-label="Insert a tag">
     {#each tags as tag (tag)}
       <button type="button" class="chip" onclick={() => oninsert(tag)}>{tag}</button>
     {/each}

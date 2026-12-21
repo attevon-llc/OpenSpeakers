@@ -41,6 +41,12 @@
   --color-danger-text: rgb(252 165 165);
   --color-danger-fill: rgb(201 36 28);
 
+  /* One colour per model job. */
+  --color-job-1: rgb(48 209 88);
+  --color-job-2: rgb(64 156 255);
+  --color-job-3: rgb(255 159 10);
+  --color-job-4: rgb(191 90 242);
+
   --shadow-e1: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 1px 2px rgb(0 0 0 / 0.5);
   --shadow-e2: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 4px 14px rgb(0 0 0 / 0.45);
   --shadow-e3: 0 12px 32px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.08);
@@ -76,6 +82,16 @@
 }
 
 @layer base {
+  /* The page is the one scroller; an open dialog holds it still without shifting it. */
+  html {
+    scrollbar-gutter: stable;
+  }
+  html:has(dialog:modal) {
+    overflow: hidden;
+  }
+  dialog {
+    overscroll-behavior: contain;
+  }
   * {
     border-color: var(--color-line);
   }

@@ -53,7 +53,7 @@
   const smi = $derived(info?.gpu?.nvidia_smi);
 
   const rows = $derived<[string, string][]>([
-    ['GPU', info?.gpu?.device_name ?? 'Not visible to the API'],
+    ['GPU', info?.gpu?.device_name ?? 'Not reported by the web server; the workers run the models'],
     [
       'GPU memory',
       info?.gpu?.vram_total_gb

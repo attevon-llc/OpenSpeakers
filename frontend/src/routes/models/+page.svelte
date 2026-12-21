@@ -1,7 +1,9 @@
 <script lang="ts">
   import { languageName } from '#lib/format.js';
+  import { JOBS, jobOf } from '#lib/modelJobs.js';
   import { groupByTier, type ModelInfo } from '#lib/models.js';
   import { modelStore } from '#lib/stores/models.svelte.js';
+  import JobIcon from '#lib/components/JobIcon.svelte';
   import ModelSettingsDialog from '#lib/components/ModelSettingsDialog.svelte';
   import ModelState from '#lib/components/ModelState.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
@@ -72,8 +74,26 @@
       <h2 class="mb-2 text-title font-semibold">{group.label}</h2>
       <div class="card-grid">
         {#each group.models as m (m.id)}
+          {const job = $derived(jobOf(m))}
           <article class="surface flex flex-col gap-2 p-3">
-            <h3 class="text-body font-semibold">{m.name}</h3>
+            <div class="flex items-center gap-3">
+              <JobIcon {job} />
+              <div class="min-w-0">
+                <p class="text-meta text-fg-3">{JOBS[job].name}</p>
+                <h3 class="text-body font-semibold break-words" title={m.hfRepo || m.id}>
+                  {#if m.hfRepo}
+                    <a
+                      class="underline-offset-2 hover:underline"
+                      href="https://huggingface.co/{m.hfRepo}"
+                      target="_blank"
+                      rel="noopener noreferrer">{m.name}</a
+                    >
+                  {:else}
+                    {m.name}
+                  {/if}
+                </h3>
+              </div>
+            </div>
             <p class="text-meta text-fg-2">{m.description || m.help}</p>
             <p class="text-meta text-fg-3">
               {[
@@ -85,14 +105,6 @@
                 .filter(Boolean)
                 .join(' · ')}
             </p>
-            {#if m.hfRepo}
-              <a
-                class="text-meta break-all text-accent-text underline"
-                href="https://huggingface.co/{m.hfRepo}"
-                target="_blank"
-                rel="noopener noreferrer">{m.hfRepo}</a
-              >
-            {/if}
             <div class="mt-auto"><ModelState model={m} /></div>
             <div class="flex gap-2">
               {#if m.enabled}

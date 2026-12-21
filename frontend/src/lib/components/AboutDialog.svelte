@@ -1,91 +1,97 @@
 <!-- What the app is, how it works, and the models the server offers. -->
 <script lang="ts">
   import { version } from '../../../package.json';
-  import { groupByTier, TIER_LABEL } from '#lib/models.js';
+  import { groupByJob, jobOf } from '#lib/modelJobs.js';
   import { modelStore } from '#lib/stores/models.svelte.js';
+  import JobIcon from './JobIcon.svelte';
   import Modal from './Modal.svelte';
   import ErrorState from './ui/ErrorState.svelte';
+  import Icon from './ui/Icon.svelte';
+  import type { IconName } from './ui/iconRegistry.js';
   import Skeleton from './ui/Skeleton.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
 
-  const groups = $derived(groupByTier(modelStore.list));
+  const STEPS: { name: string; icon: IconName; text: string }[] = [
+    { name: 'Add a voice', icon: 'upload', text: 'Optional. A short recording, or use a built-in one.' },
+    { name: 'Write', icon: 'pen-line', text: 'A line, or a script for several speakers.' },
+    { name: 'Pick a model', icon: 'cpu', text: 'It loads onto a GPU when first needed.' },
+    { name: 'Generate', icon: 'audio-lines', text: 'Your request joins a queue as a job.' },
+    { name: 'Use it', icon: 'download', text: 'Play, download, or call it from other apps.' },
+  ];
+
+  const jobs = $derived(groupByJob(modelStore.list));
 </script>
 
-<Modal title="About OpenSpeakers" {onclose}>
+<Modal title="About OpenSpeakers" wide {onclose}>
   <div class="space-y-5 text-body text-fg-2">
-    <p>
-      OpenSpeakers turns text into speech and clones voices with open models, on your own GPU. Only
-      clone voices you have permission to use.
-    </p>
+    <div class="flex items-center gap-4 rounded-card border border-accent-line bg-accent-soft p-4">
+      <img src="/logo.svg" alt="" class="size-14 shrink-0" />
+      <div>
+        <p class="text-title font-semibold text-fg-1">Turn text into speech and clone voices</p>
+        <p>Open models on your own hardware. Only clone voices you have permission to use.</p>
+      </div>
+    </div>
 
     <section class="space-y-2">
       <h3 class="font-semibold text-fg-1">How it works</h3>
-      <ol class="list-decimal space-y-1 pl-5">
-        <li>Your request joins a queue as a job.</li>
-        <li>A worker loads the chosen model on a GPU, if it is not there already.</li>
-        <li>The model makes the audio, which you can play or download.</li>
+      <ol class="grid gap-2 sm:grid-cols-5">
+        {#each STEPS as step, i (step.name)}
+          <li class="rounded-card border border-line bg-surface-2 p-3">
+            <div class="mb-2 flex items-center justify-between text-accent-text">
+              <Icon name={step.icon} size={20} />
+              <span class="text-meta text-fg-3 tabular-nums" aria-hidden="true">{i + 1}</span>
+            </div>
+            <p class="font-medium text-fg-1">{step.name}</p>
+            <p class="text-meta text-fg-3">{step.text}</p>
+          </li>
+        {/each}
       </ol>
-      <p>
-        To clone a voice, save a short recording of it. The app writes down what is said in it (the
-        transcript, which you can correct), and models that clone use the two to speak new text in
-        that voice.
-      </p>
-      <p>
-        Script mode, on the Speech page, is for long text and conversations: several speakers, each
-        with a voice, take turns and you get one audio file.
-      </p>
-      <p>
-        Other apps can use the same features through the
-        <a class="text-accent-text underline" href="/docs" target="_blank" rel="noopener">API</a>,
-        which includes OpenAI-compatible speech endpoints.
+      <p class="text-meta text-fg-3">
+        For a saved voice, the app writes down what is said in the recording. Correct that transcript
+        if it is wrong: cloning models use both.
       </p>
     </section>
 
-    <section class="space-y-3">
-      <h3 class="font-semibold text-fg-1">Models</h3>
+    <section class="space-y-2">
+      <h3 class="font-semibold text-fg-1">Models in use</h3>
       {#if modelStore.loading}
-        <Skeleton count={1} />
-      {:else if groups.length === 0 && modelStore.error}
+        <Skeleton count={3} />
+      {:else if !jobs.length && modelStore.error}
         <ErrorState message={modelStore.error} onretry={() => modelStore.refresh()} />
       {:else}
-        {#each groups as group (group.label)}
-          <div>
-            <h4 class="mb-1 text-meta font-medium text-fg-3">{group.label}</h4>
-            <ul class="divide-y divide-line">
-              {#each group.models as m (m.id)}
-                <li class="space-y-1 py-2">
-                  <div class="flex flex-wrap items-center gap-1">
-                    <span class="mr-1 font-medium text-fg-1">{m.name}</span>
-                    <span class="chip">{TIER_LABEL[m.tier]}</span>
-                    {#if m.cloning}<span class="chip">Clones voices</span>{/if}
-                    {#if m.streaming}<span class="chip">Streams</span>{/if}
-                  </div>
-                  <p class="text-meta">{m.description.replace(`${m.name} — `, '')}</p>
-                  <p class="text-meta break-all text-fg-3">Licence: {m.license}</p>
-                </li>
-              {/each}
-            </ul>
-          </div>
-        {/each}
+        <ul class="grid items-start gap-2 sm:grid-cols-2">
+          {#each jobs as job (job.name)}
+            <li class="flex gap-3 rounded-card border border-line bg-surface-2 p-3">
+              <JobIcon job={jobOf(job.models[0])} />
+              <div class="min-w-0">
+                <p class="font-medium text-fg-1">{job.name}</p>
+                {#each job.models as m (m.id)}
+                  <p class="text-meta break-words text-fg-3" title={m.hfRepo || m.id}>
+                    <span class="text-fg-2">{m.name}</span> · {m.license}
+                  </p>
+                {/each}
+              </div>
+            </li>
+          {/each}
+        </ul>
       {/if}
     </section>
 
-    <footer class="space-y-1 border-t border-line pt-3 text-meta text-fg-3">
-      <p>
-        Version {version}.
-        <a
-          class="text-accent-text underline"
-          href="https://github.com/davidamacey/OpenSpeakers"
-          target="_blank"
-          rel="noopener">Source code</a
-        >
-      </p>
-      <p>Licensed AGPL-3.0; each model keeps its own licence.</p>
-      <p>
-        Interface styling adapted from Cropwright (AGPL-3.0). Icons by Lucide (ISC). Fonts Inter and
-        JetBrains Mono (OFL-1.1).
-      </p>
+    <footer class="border-t border-line pt-3 text-meta text-fg-3">
+      Version {version}. Licensed AGPL-3.0; each model keeps its own licence. Interface styling
+      adapted from Cropwright (AGPL-3.0). Icons by Lucide (ISC). Fonts Inter and JetBrains Mono
+      (OFL-1.1).
+      <a class="text-accent-text underline" href="/docs" target="_blank" rel="noopener">
+        API documentation
+      </a>
+      ·
+      <a
+        class="text-accent-text underline"
+        href="https://github.com/davidamacey/OpenSpeakers"
+        target="_blank"
+        rel="noopener">Source code</a
+      >
     </footer>
   </div>
 </Modal>

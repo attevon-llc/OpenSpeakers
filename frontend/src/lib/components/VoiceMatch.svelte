@@ -1,5 +1,6 @@
 <!-- How close a cloned result is to its reference. -->
 <script lang="ts">
+  import CardPlayer from './CardPlayer.svelte';
   import { getVoice, getVoiceAudioUrl } from '#lib/api/voices.js';
   import { matchTier } from '#lib/format.js';
 
@@ -48,14 +49,11 @@
       </span>
     {/if}
   </div>
-  <audio
-    aria-label="Original reference"
-    controls
-    preload="none"
+  <CardPlayer
     src={getVoiceAudioUrl(voiceId)}
-    class="w-full"
-    bind:this={reference}
-  ></audio>
+    label="original reference"
+    bind:audio={reference}
+  />
   {#if transcript}<p class="line-clamp-2 text-meta text-fg-3">{transcript}</p>{/if}
   {#if generated}
     <audio src={generated} preload="none" bind:this={result}></audio>

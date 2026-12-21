@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CardPlayer from '../CardPlayer.svelte';
   import { getAudioUrl, type TTSJob } from '#lib/api/tts.js';
   import { formatDate, formatTime, matchTier } from '#lib/format.js';
   import JobStatusChip from './JobStatusChip.svelte';
@@ -43,7 +44,12 @@
     <span>{formatDate(job.created_at)}</span>
   </div>
   {#if job.status === 'complete'}
-    <audio aria-label="Audio: {job.text.slice(0, 40)}" controls preload="none" src={getAudioUrl(job.id)} class="w-full"></audio>
+    <CardPlayer
+      src={getAudioUrl(job.id)}
+      label={job.text.slice(0, 40)}
+      length={job.duration_seconds ?? 0}
+      download
+    />
   {:else if job.error_message}
     <p class="line-clamp-2 text-meta text-danger-text">{job.error_message}</p>
   {/if}

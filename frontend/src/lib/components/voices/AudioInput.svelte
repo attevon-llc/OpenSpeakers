@@ -1,5 +1,6 @@
 <!-- Reference audio: pick or drop a file, or record from the microphone. -->
 <script lang="ts">
+  import CardPlayer from '../CardPlayer.svelte';
   import { announce } from '#lib/announce.svelte.js';
   import { errorText } from '#lib/api/client.js';
   import { recordingToWav } from '#lib/wav.js';
@@ -114,5 +115,5 @@
     <p class="text-meta text-fg-3">Recording needs HTTPS or localhost.</p>
   {/if}
   {#if problem}<p class="text-meta text-danger-text" role="alert">{problem}</p>{/if}
-  {#if preview}<audio aria-label="Preview of the reference audio" controls src={preview} class="w-full"></audio>{/if}
+  {#if preview}<CardPlayer src={preview} label="preview of the reference audio" />{/if}
 </div>

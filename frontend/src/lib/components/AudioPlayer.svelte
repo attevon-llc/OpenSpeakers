@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CardPlayer from './CardPlayer.svelte';
   import WaveSurfer from 'wavesurfer.js';
   import { formatTime } from '#lib/format.js';
   import Icon from './ui/Icon.svelte';
@@ -59,7 +60,7 @@
 </script>
 
 {#if failed}
-  <audio controls {src} class="w-full"></audio>
+  <CardPlayer {src} label="audio" download />
 {:else}
   <div class="flex items-center gap-3">
     <button
