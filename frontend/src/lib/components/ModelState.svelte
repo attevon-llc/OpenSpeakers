@@ -41,10 +41,13 @@
   {#if model.cloning}<span class="chip">Cloning</span>{/if}
   {#if model.streaming}<span class="chip">Streaming</span>{/if}
   {#if model.dialogue}<span class="chip">Dialogue</span>{/if}
+  {#if !model.enabled}<span class="chip chip-warn">Disabled</span>{/if}
   <span class="grow"></span>
-  <button type="button" class="btn-sm" aria-disabled={waiting} onclick={toggle}>
-    {loaded ? 'Unload' : 'Load now'}<span class="sr-only">: {model.name}</span>
-  </button>
+  {#if model.enabled || loaded}
+    <button type="button" class="btn-sm" aria-disabled={waiting} onclick={toggle}>
+      {loaded ? 'Unload' : 'Load now'}<span class="sr-only">: {model.name}</span>
+    </button>
+  {/if}
 </div>
 {#if model.state === 'loading' && model.loadSeconds}
   <p class="text-meta text-fg-3">Usually takes about {Math.round(model.loadSeconds)} s.</p>

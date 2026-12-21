@@ -3,6 +3,7 @@
   import { errorText, http } from '#lib/api/client.js';
   import { saveFormat, savedFormat } from '#lib/prefs.js';
   import ConnectCard from '#lib/components/ConnectCard.svelte';
+  import ModelDefaultsCard from '#lib/components/ModelDefaultsCard.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import PageHeader from '#lib/components/ui/PageHeader.svelte';
   import PageShell from '#lib/components/ui/PageShell.svelte';
@@ -99,6 +100,7 @@
           </dl>
         {/if}
       </section>
+      <ModelDefaultsCard />
       <section class="surface space-y-2 p-4">
         <h2 class="text-title font-semibold">Audio</h2>
         <label class="label">

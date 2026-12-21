@@ -50,6 +50,9 @@ class Settings(BaseSettings):
 
     # GPU
     GPU_DEVICE_ID: int = 0
+    # Host indexes of every card the stack may use, comma-separated; empty = GPU_DEVICE_ID.
+    # No setting made in the UI reaches a card outside this list.
+    ALLOWED_GPUS: str = ""
     GPU_DEVICE: str = "cuda"
     # Cap per worker; empty = the whole card.
     GPU_MEMORY_LIMIT_GB: float | None = None
@@ -115,6 +118,16 @@ class Settings(BaseSettings):
     CORS_ALLOW_ORIGINS: str = (
         "http://localhost:5173,http://localhost:5200,http://localhost:3000,http://frontend:5173"
     )
+
+    @property
+    def allowed_gpu_list(self) -> list[int]:
+        listed = {int(part) for part in self.ALLOWED_GPUS.split(",") if part.strip()}
+        return sorted(listed) or [self.GPU_DEVICE_ID]
+
+    @property
+    def default_gpu(self) -> int:
+        allowed = self.allowed_gpu_list
+        return self.GPU_DEVICE_ID if self.GPU_DEVICE_ID in allowed else allowed[0]
 
     @property
     def enabled_model_list(self) -> list[str]:

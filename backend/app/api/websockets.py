@@ -131,7 +131,7 @@ async def job_progress_ws(websocket: WebSocket, job_id: str) -> None:
 def _build_gpu_stats_payload() -> dict:
     return {
         "type": "gpu_stats",
-        "gpu": gpu_stats(settings.GPU_DEVICE_ID),
+        "gpu": gpu_stats(settings.default_gpu),
         "current_model": current_model(read_states()),
     }
 

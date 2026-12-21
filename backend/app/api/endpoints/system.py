@@ -89,7 +89,7 @@ def system_info() -> dict:
     return {
         "current_model": current_model(read_states()),
         "registered_models": list(get_registry()),
-        "gpu": gpu_stats(settings.GPU_DEVICE_ID),
+        "gpu": gpu_stats(settings.default_gpu),
         "disk": disk_usage,
         "audio_output_dir": str(audio_dir),
         "model_cache_dir": settings.MODEL_CACHE_DIR,

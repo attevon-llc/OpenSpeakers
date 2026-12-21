@@ -5,23 +5,32 @@ The API never loads a model: it reads the state the workers publish and queues t
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 from app.api.endpoints.system import gpu_stats
 from app.core.config import settings
+from app.core.database import get_db
 from app.core.registry import ModelSpec, get_registry, model_info
+from app.db import model_settings as settings_repository
+from app.db.model_settings import Override
 from app.gpu.state import read_states
 from app.schemas.models import GpuMemory, ModelInfo, ModelsStatus, ModelState
+from app.services.model_admin import default_settings
+from app.services.model_settings import resolve
 from app.services.script import MAX_SPEAKERS, MAX_TEXT_CHARS, speaker_note
 from app.tasks import residency_tasks
 
 router = APIRouter(prefix="/models", tags=["models"])
 
 
-def _describe(spec: ModelSpec, states: dict[str, dict]) -> ModelInfo:
+def _describe(spec: ModelSpec, states: dict[str, dict], rows: dict[str, Override]) -> ModelInfo:
     info = model_info(spec)
+    wanted = resolve(spec, rows)
     info.update(
+        enabled=wanted.enabled,
+        standby=wanted.keep_loaded,
         max_speakers=MAX_SPEAKERS,
         max_text_chars=MAX_TEXT_CHARS,
         requires_voice=spec.requires_voice,
@@ -43,24 +52,24 @@ def _spec_or_404(model_id: str) -> ModelSpec:
 
 
 @router.get("", response_model=list[ModelInfo])
-def list_models() -> list[ModelInfo]:
-    """List all enabled TTS models and their current status."""
-    states = read_states()
-    return [_describe(spec, states) for spec in get_registry().values()]
+def list_models(db: Session = Depends(get_db)) -> list[ModelInfo]:
+    """List every registered model, disabled ones too, and its current status."""
+    states, rows = read_states(), settings_repository.read_all(db)
+    return [_describe(spec, states, rows) for spec in get_registry().values()]
 
 
 @router.get("/status", response_model=ModelsStatus)
-def models_status() -> ModelsStatus:
+def models_status(db: Session = Depends(get_db)) -> ModelsStatus:
     """The default GPU's memory and every model's load state. Per-GPU detail: /v1/status."""
-    gpu = gpu_stats(settings.GPU_DEVICE_ID)
+    gpu = gpu_stats(settings.default_gpu)
     states = read_states()
     return ModelsStatus(
         gpu=GpuMemory(
-            index=settings.GPU_DEVICE_ID,
+            index=settings.default_gpu,
             vram_used_gb=gpu.get("vram_used_gb"),
             vram_total_gb=gpu.get("vram_total_gb"),
         ),
-        idle_unload_seconds=settings.MODEL_IDLE_TIMEOUT,
+        idle_unload_seconds=default_settings(db).effective.idle_unload_seconds,
         models=[
             ModelState(
                 id=model_id,
@@ -74,9 +83,10 @@ def models_status() -> ModelsStatus:
 
 
 @router.get("/{model_id}", response_model=ModelInfo)
-def get_model(model_id: str) -> ModelInfo:
+def get_model(model_id: str, db: Session = Depends(get_db)) -> ModelInfo:
     """Get info and status for a specific model."""
-    return _describe(_spec_or_404(model_id), read_states())
+    spec = _spec_or_404(model_id)
+    return _describe(spec, read_states(), settings_repository.read_all(db))
 
 
 class ModelLoadRequest(BaseModel):
@@ -93,11 +103,15 @@ class ModelLoadRequest(BaseModel):
 def load_model(
     model_id: str,
     req: ModelLoadRequest = Body(default_factory=ModelLoadRequest),
+    db: Session = Depends(get_db),
 ) -> ModelInfo:
     """Ask the model's worker to load it. Poll /api/models/status for progress."""
     spec = _spec_or_404(model_id)
+    rows = settings_repository.read_all(db)
+    if not resolve(spec, rows).enabled:
+        raise HTTPException(status_code=409, detail=f"Model {model_id} is disabled")
     residency_tasks.load_model.apply_async(args=[model_id, req.keep_alive], queue=spec.queue)
-    return _describe(spec, read_states())
+    return _describe(spec, read_states(), rows)
 
 
 @router.delete("/{model_id}/load", status_code=202)

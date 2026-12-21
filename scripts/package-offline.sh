@@ -93,6 +93,7 @@ fi
 run rsync -a --exclude=.git --exclude=__pycache__ --exclude='*.egg-info' "$vibevoice/" "$output/vibevoice-repo/"
 
 run cp docker-compose.yml docker-compose.gpu.yml docker-compose.offline.yml docker-compose.openwebui.yml \
+    docker-compose.multigpu.yml \
     .env.example "$output/"
 run rsync -a configs/ "$output/configs/"
 

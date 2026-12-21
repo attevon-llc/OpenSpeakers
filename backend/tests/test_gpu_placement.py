@@ -6,11 +6,17 @@ import threading
 
 import pytest
 
+from app.core.config import settings
 from app.core.registry import get_registry, gpu_for
 from app.gpu.lease import redis_lock_factory
 from app.models.manager import ModelManager
 from tests.fakes import FakeRedis, fake_model_class
 from tests.test_residency import Rig
+
+
+@pytest.fixture(autouse=True)
+def _two_allowed_cards(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "ALLOWED_GPUS", "0,1")
 
 
 def test_each_worker_group_takes_its_own_gpu(monkeypatch: pytest.MonkeyPatch) -> None:

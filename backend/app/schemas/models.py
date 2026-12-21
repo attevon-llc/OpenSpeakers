@@ -39,6 +39,7 @@ class ModelInfo(BaseModel):
     hf_repo: str
     vram_gb_estimate: float
     is_loaded: bool
+    enabled: bool = True
     status: str  # "available" | "loading" | "loaded" | "unloading"
     best_for: str = ""
     capabilities: list[str] = []

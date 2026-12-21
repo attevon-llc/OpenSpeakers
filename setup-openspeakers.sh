@@ -184,7 +184,8 @@ download_file() {
 }
 
 mkdir -p scripts configs
-for file in docker-compose.yml docker-compose.prod.yml docker-compose.gpu.yml docker-compose.openwebui.yml \
+for file in docker-compose.yml docker-compose.prod.yml docker-compose.gpu.yml docker-compose.multigpu.yml \
+    docker-compose.openwebui.yml \
     .env.example configs/models.yaml configs/presets.yaml scripts/download-models.sh; do
     download_file "$REPO/$file" "$file"
 done

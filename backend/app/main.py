@@ -32,6 +32,7 @@ from app.api.websockets import ws_router
 from app.core.config import settings
 from app.core.registry import get_registry
 from app.middleware.request_id import RequestIDMiddleware
+from app.services.model_admin import SettingsError
 from app.services.speech import SpeechError
 
 # ── Logging ───────────────────────────────────────────────────────────────────
@@ -126,7 +127,8 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException) 
 
 
 @app.exception_handler(SpeechError)
-async def speech_error_handler(request: Request, exc: SpeechError) -> JSONResponse:
+@app.exception_handler(SettingsError)
+async def service_error_handler(request: Request, exc: SpeechError | SettingsError) -> JSONResponse:
     return _error(request, exc.status_code, exc.detail)
 
 

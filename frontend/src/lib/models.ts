@@ -32,6 +32,7 @@ export interface RawModel {
   seed: boolean;
   reference_max_seconds: number | null;
   capabilities?: string[];
+  enabled?: boolean;
 }
 
 export interface ModelInfo {
@@ -61,6 +62,7 @@ export interface ModelInfo {
   seed: boolean;
   referenceMaxSeconds: number | null;
   capabilities: string[];
+  enabled: boolean;
 }
 
 export interface ModelsStatus {
@@ -97,6 +99,7 @@ export function normalizeModel(raw: RawModel): ModelInfo {
     seed: raw.seed,
     referenceMaxSeconds: raw.reference_max_seconds,
     capabilities: raw.capabilities ?? [],
+    enabled: raw.enabled ?? true,
   };
 }
 

@@ -121,6 +121,7 @@ compose_args() {
         [[ "${2:-}" == offline ]] && overlay=docker-compose.offline.yml
         COMPOSE+=(-f docker-compose.yml -f "$overlay")
         [[ "$1" != true ]] || COMPOSE+=(-f docker-compose.gpu.yml)
+        [[ "$1" != true || "${ALLOWED_GPUS:-}" != *,* ]] || COMPOSE+=(-f docker-compose.multigpu.yml)
     fi
 }
 

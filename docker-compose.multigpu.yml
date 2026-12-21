@@ -1,0 +1,23 @@
+# Several GPUs: add after docker-compose.gpu.yml. Replaces its one-card device_ids reservation with the
+# NVIDIA runtime's comma-separated list, taken from ALLOWED_GPUS (for example 0,2).
+# https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html
+
+x-cards: &cards
+  deploy: !reset null
+  environment:
+    NVIDIA_VISIBLE_DEVICES: ${ALLOWED_GPUS:?set ALLOWED_GPUS, for example 0,2}
+    NVIDIA_DRIVER_CAPABILITIES: compute,utility  # utility: NVML, to map cards by host index
+
+services:
+  # NVML only, as in docker-compose.gpu.yml.
+  backend:
+    environment:
+      NVIDIA_VISIBLE_DEVICES: ${ALLOWED_GPUS:?set ALLOWED_GPUS, for example 0,2}
+
+  worker: *cards
+  worker-kokoro: *cards
+  worker-fish: *cards
+  worker-qwen3: *cards
+  worker-f5: *cards
+  worker-orpheus: *cards
+  worker-dia: *cards
