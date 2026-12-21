@@ -20,6 +20,15 @@
     onopen: () => void;
     onuse: () => void;
   } = $props();
+
+  // Most voices fit every cloning model; a list that long buries the card.
+  const usableBy = $derived(
+    worksWith.length > 3
+      ? `Works with ${worksWith.length} models`
+      : worksWith.length
+        ? `Works with ${worksWith.join(', ')}`
+        : 'No model here can use it',
+  );
 </script>
 
 <article class="surface flex flex-col gap-2 p-3 {selected ? 'ring-2 ring-accent' : ''}">
@@ -33,8 +42,8 @@
     />
     <div class="min-w-0 flex-1">
       <h2 class="truncate text-title font-semibold">{voice.name}</h2>
-      <p class="text-meta text-fg-3">
-        {worksWith.length ? `Works with ${worksWith.join(', ')}` : 'No model here can use it'}
+      <p class="text-meta text-fg-3" title={worksWith.join(', ')}>
+        {usableBy}
       </p>
     </div>
   </div>
