@@ -47,8 +47,16 @@ class ModelSpec:
     free_voice: bool = False
     default_voice: str | None = None
     reference_max_seconds: float | None = None  # longest reference clip the model takes
+    max_chunk_chars: int = 500  # longest text of one generation call
+    native_speakers: int = 0  # speakers one call can voice; 0 = turn by turn
+    native_voices: bool = False  # the multi-speaker call takes a reference per speaker
     voice_pattern: str | None = None
     voices: list[str] = field(default_factory=list)
+    voice_meta: dict[str, dict] = field(default_factory=dict)  # name, language, gender, ...
+    params: list[dict] = field(default_factory=list)  # settings sent in ``extra``
+    tags: list[str] = field(default_factory=list)  # inline markers the model reads
+    tag_hint: str = ""
+    seed: bool = True  # whether a seed changes the output
     aliases: list[str] = field(default_factory=list)
     openai_voices: dict[str, str] = field(default_factory=dict)
 
@@ -71,6 +79,9 @@ def _all_specs() -> dict[str, ModelSpec]:
     specs = {}
     for model_id, raw in data["models"].items():
         raw = dict(raw)
+        voices = raw.pop("voices", [])
+        raw["voices"] = [voice["id"] for voice in voices]
+        raw["voice_meta"] = {voice["id"]: voice for voice in voices}
         specs[model_id] = ModelSpec(id=model_id, class_path=raw.pop("class"), **raw)
     return specs
 
@@ -137,6 +148,11 @@ def model_info(spec: ModelSpec) -> dict:
         supports_voice_cloning=spec.supports_cloning,
         supports_streaming=spec.supports_streaming,
         standby=spec.standby,
+        params=spec.params,
+        tags=spec.tags,
+        tag_hint=spec.tag_hint,
+        seed=spec.seed,
+        reference_max_seconds=spec.reference_max_seconds,
         is_loaded=False,
         status="available",
     )

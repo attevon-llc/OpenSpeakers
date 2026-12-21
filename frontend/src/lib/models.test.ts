@@ -18,6 +18,15 @@ const raw = (over: Partial<RawModel>): RawModel => ({
   languages: ['en'],
   vram_gb: 3,
   load_seconds: null,
+  max_speakers: 4,
+  max_text_chars: 20000,
+  speaker_note: '',
+  hf_repo: '',
+  params: [],
+  tags: [],
+  tag_hint: '',
+  seed: true,
+  reference_max_seconds: null,
   ...over,
 });
 

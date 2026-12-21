@@ -1,4 +1,6 @@
 export type ModelState = 'idle' | 'loading' | 'loaded' | 'unloading';
+import type { Param } from './params';
+
 /** `live`: fast and streaming. `quality`: larger and slower. */
 export type Tier = 'live' | 'quality';
 
@@ -20,6 +22,15 @@ export interface RawModel {
   languages: string[];
   vram_gb: number;
   load_seconds: number | null;
+  max_speakers: number;
+  max_text_chars: number;
+  speaker_note: string;
+  hf_repo: string;
+  params: Param[];
+  tags: string[];
+  tag_hint: string;
+  seed: boolean;
+  reference_max_seconds: number | null;
 }
 
 export interface ModelInfo {
@@ -39,6 +50,15 @@ export interface ModelInfo {
   languages: string[];
   vramGb: number;
   loadSeconds: number | null;
+  maxSpeakers: number;
+  maxTextChars: number;
+  speakerNote: string;
+  hfRepo: string;
+  params: Param[];
+  tags: string[];
+  tagHint: string;
+  seed: boolean;
+  referenceMaxSeconds: number | null;
 }
 
 export interface ModelsStatus {
@@ -65,6 +85,15 @@ export function normalizeModel(raw: RawModel): ModelInfo {
     languages: raw.languages,
     vramGb: raw.vram_gb,
     loadSeconds: raw.load_seconds,
+    maxSpeakers: raw.max_speakers,
+    maxTextChars: raw.max_text_chars,
+    speakerNote: raw.speaker_note,
+    hfRepo: raw.hf_repo,
+    params: raw.params,
+    tags: raw.tags,
+    tagHint: raw.tag_hint,
+    seed: raw.seed,
+    referenceMaxSeconds: raw.reference_max_seconds,
   };
 }
 

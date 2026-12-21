@@ -9,13 +9,10 @@ FastAPI WebSocket endpoint can stream it to the browser in real time.
 
 from __future__ import annotations
 
-import base64
-import io
 import logging
 import subprocess
 import time
 import uuid
-import wave
 from pathlib import Path
 
 from app.core.celery import celery_app
@@ -27,6 +24,7 @@ from app.services.events import publish_progress as _pub
 from app.services.jobs import move_job
 from app.services.reference import fit_reference
 from app.services.voices import as_uuid
+from app.tasks import synthesis
 from app.tasks.base import TTSTask
 
 logger = logging.getLogger(__name__)
@@ -62,38 +60,39 @@ def _wait_for_transcript(profile: VoiceProfile, db, timeout_s: float = 5.0) -> N
             return
 
 
-def _build_request(db, job: TTSJob) -> GenerateRequest:
-    """Turn a job row into a model request, resolving a voice profile to its audio.
+def _voice_inputs(
+    db, model_id: str, voice_id: str | None, profile_id: uuid.UUID | None, extra: dict
+) -> tuple[str | None, dict]:
+    """(voice id, extra) for a model, with a voice profile resolved to its audio.
 
     Each model expects ``request.voice_id`` to be either a built-in voice or a path on disk.
     A job made from a profile stores the profile UUID, which must be rewritten here, otherwise
     cloning silently falls back to the model's default voice.
     """
-    voice_id = job.voice_id
     profile: VoiceProfile | None = None
-    if job.voice_profile_id:
-        profile = db.query(VoiceProfile).filter(VoiceProfile.id == job.voice_profile_id).first()
+    if profile_id:
+        profile = db.query(VoiceProfile).filter(VoiceProfile.id == profile_id).first()
         if not profile:
-            raise ValueError(f"Voice profile {job.voice_profile_id} no longer exists")
+            raise ValueError(f"Voice profile {profile_id} no longer exists")
         # ``embedding_path`` is a clone artefact only for the profile's own model; the eval
         # pipeline also caches its ``.npy`` speaker embedding there, which no TTS model reads.
         artifact = profile.embedding_path or ""
-        if artifact.endswith(".npy") or profile.model_id != job.model_id:
+        if artifact.endswith(".npy") or profile.model_id != model_id:
             artifact = ""
         voice_id = artifact or profile.reference_audio_path
     elif voice_id and as_uuid(voice_id):
         # Deleting a profile unlinks its jobs; never fall back to the default voice.
         raise ValueError(f"Voice profile {voice_id} no longer exists")
 
-    params = job.parameters or {}
-    extra = dict(params.get("extra") or {})
+    own_ref_text = extra.get("ref_text")
+    extra = dict(extra)
     # Cloning models read the transcript from ``extra["ref_text"]``; a caller's own wins.
     if profile and profile.reference_text_status == "pending":
         _wait_for_transcript(profile, db, timeout_s=5.0)
     if profile and profile.reference_text and "ref_text" not in extra:
         extra["ref_text"] = profile.reference_text
 
-    spec = get_registry().get(job.model_id)
+    spec = get_registry().get(model_id)
     limit = spec.reference_max_seconds if spec else None
     if (
         profile
@@ -105,9 +104,17 @@ def _build_request(db, job: TTSJob) -> GenerateRequest:
         fitted = fit_reference(voice_id, profile.reference_segments, edited, limit)
         if fitted:
             voice_id = fitted[0]
-            if not (params.get("extra") or {}).get("ref_text"):
+            if not own_ref_text:
                 extra["ref_text"] = fitted[1]
+    return voice_id, extra
 
+
+def _build_request(db, job: TTSJob) -> GenerateRequest:
+    """Turn a job row into a model request."""
+    params = job.parameters or {}
+    voice_id, extra = _voice_inputs(
+        db, job.model_id, job.voice_id, job.voice_profile_id, params.get("extra") or {}
+    )
     return GenerateRequest(
         text=job.text,
         voice_id=voice_id,
@@ -118,33 +125,35 @@ def _build_request(db, job: TTSJob) -> GenerateRequest:
     )
 
 
-def _synthesize(model, request: GenerateRequest, job_id: str) -> tuple[bytes, float, str]:
-    """Return (audio, seconds, format), publishing PCM chunks as they arrive when streaming."""
-    if not getattr(model, "supports_streaming", False):
-        result = model.generate(request)
-        return result.audio_bytes, result.duration_seconds, result.format
-
-    sample_rate = 24000
-    chunks: list[bytes] = []
-    for index, pcm16 in enumerate(model.stream_generate(request)):
-        chunks.append(pcm16)
-        _pub(
-            job_id,
-            {
-                "type": "audio_chunk",
-                "chunk_data": base64.b64encode(pcm16).decode("ascii"),
-                "chunk_index": index,
-                "sample_rate": sample_rate,
-            },
-        )
-    pcm = b"".join(chunks)
-    buffer = io.BytesIO()
-    with wave.open(buffer, "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sample_rate)
-        wf.writeframes(pcm)
-    return buffer.getvalue(), len(pcm) / 2 / sample_rate, "wav"
+def _plan(db, job: TTSJob, model) -> list[synthesis.Call]:
+    spec = get_registry()[job.model_id]
+    params = job.parameters or {}
+    script = params.get("script")
+    if not script:
+        calls = synthesis.plan_text(model, spec, _build_request(db, job))
+    else:
+        # A transcript belongs to one voice, so a caller's own cannot apply to a script.
+        extra = {k: v for k, v in (params.get("extra") or {}).items() if k != "ref_text"}
+        speakers = []
+        for voice in script["speakers"]:
+            voice_id, own = _voice_inputs(db, job.model_id, voice, as_uuid(voice or ""), extra)
+            speakers.append(
+                GenerateRequest(
+                    text="",
+                    voice_id=voice_id,
+                    speed=params.get("speed", 1.0),
+                    pitch=params.get("pitch", 0.0),
+                    language=params.get("language", "en"),
+                    extra=own,
+                )
+            )
+        calls = synthesis.plan_script(spec, [tuple(t) for t in script["turns"]], speakers)
+    if len(calls) > 1:
+        # One seed for all parts keeps invented voices and delivery alike.
+        seed = job.id.int % 2**31
+        for call in calls:
+            call.request.extra.setdefault("seed", seed)
+    return calls
 
 
 def _save_audio(job_id: str, audio: bytes, audio_format: str, output_format: str) -> Path:
@@ -240,9 +249,25 @@ def generate_tts(self: TTSTask, job_id: str) -> dict:
             if job.status == JobStatus.CANCELLED:
                 return _cancelled(job_id)
             _progress(job_id, "model_loading", 100, f"{model_id} loaded, starting synthesis…")
-            request = _build_request(db, job)
+            calls = _plan(db, job, model)
             _progress(job_id, "generating", 0, f"Generating {len(job.text)} characters…")
-            audio_bytes, duration_seconds, audio_format = _synthesize(model, request, job_id)
+
+            def part_done(done: int, total: int) -> None:
+                self.manager.still_working()
+                if total == 1:
+                    return
+                _progress(job_id, "generating", done * 100 // total, f"Part {done} of {total}")
+                db.refresh(job)
+                if job.status == JobStatus.CANCELLED:
+                    raise synthesis.Cancelled
+
+            # Returning here keeps the model loaded: a cancel is not a model failure.
+            try:
+                audio_bytes, duration_seconds, audio_format = synthesis.run(
+                    model, calls, publish=lambda event: _pub(job_id, event), part_done=part_done
+                )
+            except synthesis.Cancelled:
+                return _cancelled(job_id)
 
         _progress(job_id, "generating", 100, "Saving audio…")
         output_path = _save_audio(

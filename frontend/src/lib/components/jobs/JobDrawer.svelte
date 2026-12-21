@@ -23,7 +23,8 @@
     ['Model', modelName],
     ['Created', formatDate(job.created_at)],
     ['Generated in', job.processing_time_ms ? `${(job.processing_time_ms / 1000).toFixed(1)} s` : ''],
-    ['Parameters', job.parameters ? JSON.stringify(job.parameters, null, 2) : ''],
+    // The script is already shown as the job's text.
+    ['Parameters', job.parameters ? JSON.stringify({ ...job.parameters, script: undefined }, null, 2) : ''],
   ]);
 </script>
 
@@ -51,7 +52,12 @@
       {/each}
     </dl>
     {#if job.voice_profile_id}
-      <VoiceMatch voiceId={job.voice_profile_id} score={job.speaker_similarity} />
+      <VoiceMatch
+        voiceId={job.voice_profile_id}
+        score={job.speaker_similarity}
+        generated={job.status === 'complete' ? getAudioUrl(job.id) : undefined}
+        modelId={job.model_id}
+      />
     {/if}
   </div>
 </Modal>

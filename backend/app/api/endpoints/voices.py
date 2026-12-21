@@ -224,22 +224,11 @@ def list_builtin_voices(model_id: str) -> list[BuiltinVoice]:
     if spec is None:
         raise HTTPException(status_code=404, detail=f"Model {model_id!r} not found")
 
-    builtin: list[BuiltinVoice] = []
-    for voice_id in spec.voices:
-        parts = voice_id.split("-")
-        lang = parts[0] if parts[0] in spec.languages else spec.languages[0]
-        gender = next((p for p in parts if p in ("female", "male")), None)
-        if model_id == "vibevoice":
-            from app.models.vibevoice import BUILTIN_VOICES
-
-            gender = "female" if "woman" in BUILTIN_VOICES[voice_id] else "male"
-            lang = parts[0]
-        builtin.append(
-            BuiltinVoice(
-                id=voice_id, name=voice_id, language=lang, gender=gender, model_id=model_id
-            )
-        )
-    return builtin
+    return [
+        BuiltinVoice(model_id=model_id, **{k: v for k, v in voice.items() if k != "hidden"})
+        for voice in spec.voice_meta.values()
+        if not voice.get("hidden")
+    ]
 
 
 @router.get("/{voice_id}", response_model=VoiceProfileResponse)

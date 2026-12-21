@@ -1,6 +1,7 @@
 <!-- The same text through up to four models, one after another. -->
 <script lang="ts">
   import { getAudioUrl } from '#lib/api/tts.js';
+  import { languageName } from '#lib/format.js';
   import { Generation } from '#lib/generation.svelte.js';
   import type { ModelInfo } from '#lib/models.js';
   import { modelStore } from '#lib/stores/models.svelte.js';
@@ -15,6 +16,12 @@
   let picked = $state<string[]>([]);
   let results = $state<{ model: ModelInfo; run: Generation }[]>([]);
   let comparing = $state(false);
+  let speed = $state(1);
+  let language = $state('en');
+
+  const languages = $derived(
+    [...new Set(picked.flatMap((id) => modelStore.get(id)?.languages ?? []))].sort()
+  );
   let batch = 0;
 
   $effect(() => () => {
@@ -24,6 +31,12 @@
 
   let compareButton = $state<HTMLButtonElement>();
   const blocked = $derived(comparing || !picked.length || !text.trim());
+
+  async function cancelAll() {
+    batch++;
+    comparing = false;
+    await Promise.all(results.map((r) => (r.run.busy ? r.run.cancel().catch(() => {}) : null)));
+  }
 
   async function compare() {
     if (blocked) return;
@@ -37,7 +50,13 @@
     // One GPU: running them in parallel would only queue them.
     for (const { model, run } of results) {
       if (mine !== batch) return;
-      await run.start({ model_id: model.id, text: text.trim() });
+      // A model that lacks the chosen language or speed control keeps its own.
+      await run.start({
+        model_id: model.id,
+        text: text.trim(),
+        language: model.languages.includes(language) ? language : model.languages[0],
+        speed: model.speed ? speed : 1,
+      });
     }
     comparing = false;
   }
@@ -62,6 +81,20 @@
         </label>
       {/each}
     </fieldset>
+    <div class="flex flex-wrap items-end gap-4">
+      <label class="label mb-0">
+        Language
+        <select class="select mt-1" bind:value={language}>
+          {#each languages.length ? languages : ['en'] as code (code)}
+            <option value={code}>{languageName(code)}</option>
+          {/each}
+        </select>
+      </label>
+      <label class="label mb-0">
+        Speed {speed.toFixed(1)}x
+        <input class="block" type="range" min="0.5" max="2" step="0.1" bind:value={speed} />
+      </label>
+    </div>
     <button
       type="button"
       class="btn btn-primary"
@@ -71,6 +104,9 @@
     >
       Compare
     </button>
+    {#if comparing}
+      <button type="button" class="btn" onclick={cancelAll}>Cancel all</button>
+    {/if}
   </section>
 
   <div class="card-grid mt-4">

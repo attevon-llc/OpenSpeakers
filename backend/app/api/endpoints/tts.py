@@ -26,10 +26,11 @@ from app.schemas.tts import (
     JobDeleteRequest,
     JobListResponse,
     JobResponse,
+    ScriptRequest,
 )
 from app.services.events import publish_progress
 from app.services.jobs import delete_finished_jobs, move_job
-from app.services.speech import new_job, resolve_voice, submit
+from app.services.speech import new_job, resolve_voice, script_job, submit
 
 router = APIRouter(prefix="/tts", tags=["tts"])
 
@@ -58,6 +59,24 @@ def create_tts_job(request: GenerateRequest, db: Session = Depends(get_db)) -> G
     }
     voice_id, profile = resolve_voice(db, spec, request.voice_id)
     job = new_job(spec, request.text, voice_id, profile, parameters)
+    submit(db, [job])
+    return GenerateResponse(job_id=job.id, status=JobStatus.PENDING)
+
+
+@router.post("/script", response_model=GenerateResponse, status_code=202)
+def create_script_job(request: ScriptRequest, db: Session = Depends(get_db)) -> GenerateResponse:
+    """Submit long-form or multi-speaker speech: one job, one audio file."""
+    spec = _spec_or_404(request.model_id)
+    parameters = request.model_dump(
+        include={"speed", "pitch", "language", "output_format", "extra", "keep_alive"}
+    )
+    job = script_job(
+        db,
+        spec,
+        [speaker.voice_id for speaker in request.speakers],
+        [(turn.speaker, turn.text) for turn in request.turns],
+        parameters,
+    )
     submit(db, [job])
     return GenerateResponse(job_id=job.id, status=JobStatus.PENDING)
 

@@ -55,6 +55,26 @@ LANG_CODE_MAP: dict[str, str] = {
 
 DEFAULT_SPEAKER = "Ryan"
 
+# Passed only when set, so that unset ones keep the checkpoint's generation_config.json.
+SAMPLING = {
+    "temperature": float,
+    "top_p": float,
+    "top_k": int,
+    "repetition_penalty": float,
+    "max_new_tokens": int,
+}
+
+
+def _sampling(extra: dict) -> dict:
+    return {key: cast(extra[key]) for key, cast in SAMPLING.items() if key in extra}
+
+
+def _seed(extra: dict) -> None:
+    if "seed" in extra:
+        import torch
+
+        torch.manual_seed(int(extra["seed"]))
+
 
 class Qwen3TTSModel(TTSModelBase):
     """Qwen3 TTS — multilingual TTS with built-in speakers and voice cloning."""
@@ -139,6 +159,8 @@ class Qwen3TTSModel(TTSModelBase):
             raise RuntimeError("Qwen3 TTS is not loaded")
 
         language = LANG_CODE_MAP.get(request.language, "English")
+        if request.extra.get("auto_language"):
+            language = "Auto"
 
         # Check if voice_id is a file path (voice cloning)
         if request.voice_id and self._is_audio_file(request.voice_id):
@@ -159,11 +181,13 @@ class Qwen3TTSModel(TTSModelBase):
             len(request.text),
         )
 
+        _seed(request.extra)
         wavs, sample_rate = self._custom_voice_model.generate_custom_voice(
             text=request.text,
             language=language,
             speaker=speaker,
             instruct=instruct,
+            **_sampling(request.extra),
         )
 
         if not wavs or len(wavs[0]) == 0:
@@ -227,8 +251,9 @@ class Qwen3TTSModel(TTSModelBase):
             "text": request.text,
             "language": language,
             "ref_audio": (audio_arr, ref_sr),
+            **_sampling(request.extra),
         }
-        if ref_text:
+        if ref_text and not request.extra.get("x_vector_only"):
             # Full-quality clone with transcript.
             clone_kwargs["ref_text"] = ref_text
         else:
@@ -236,6 +261,7 @@ class Qwen3TTSModel(TTSModelBase):
             # set x_vector_only_mode=True so only the speaker embedding is used.
             clone_kwargs["x_vector_only_mode"] = True
 
+        _seed(request.extra)
         try:
             wavs, sample_rate = self._clone_model.generate_voice_clone(**clone_kwargs)
         except Exception:

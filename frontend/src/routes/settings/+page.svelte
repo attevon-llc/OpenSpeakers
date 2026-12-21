@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { errorText, http } from '#lib/api/client.js';
+  import { saveFormat, savedFormat } from '#lib/prefs.js';
   import ConnectCard from '#lib/components/ConnectCard.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import PageHeader from '#lib/components/ui/PageHeader.svelte';
@@ -13,6 +14,12 @@
       device_name?: string;
       vram_used_gb?: number;
       vram_total_gb?: number;
+      nvidia_smi?: {
+        utilization_pct?: number;
+        temperature_c?: number;
+        power_draw_w?: number;
+        power_limit_w?: number;
+      };
     };
     disk?: { used_gb?: number; free_gb?: number; total_gb?: number };
     audio_output_dir?: string;
@@ -31,9 +38,18 @@
     }
   }
 
+  let format = $state(savedFormat());
+  $effect(() => saveFormat(format));
+
   onMount(() => {
     void load();
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void load();
+    }, 5000);
+    return () => clearInterval(timer);
   });
+
+  const smi = $derived(info?.gpu?.nvidia_smi);
 
   const rows = $derived<[string, string][]>([
     ['GPU', info?.gpu?.device_name ?? 'Not visible to the API'],
@@ -41,6 +57,14 @@
       'GPU memory',
       info?.gpu?.vram_total_gb
         ? `${info.gpu.vram_used_gb?.toFixed(1)} of ${info.gpu.vram_total_gb.toFixed(0)} GB used`
+        : '',
+    ],
+    ['GPU load', smi?.utilization_pct != null ? `${smi.utilization_pct}%` : ''],
+    ['GPU temperature', smi?.temperature_c != null ? `${smi.temperature_c} °C` : ''],
+    [
+      'GPU power',
+      smi?.power_draw_w != null && smi.power_limit_w != null
+        ? `${smi.power_draw_w.toFixed(0)} of ${smi.power_limit_w.toFixed(0)} W`
         : '',
     ],
     [
@@ -74,6 +98,17 @@
             {/each}
           </dl>
         {/if}
+      </section>
+      <section class="surface space-y-2 p-4">
+        <h2 class="text-title font-semibold">Audio</h2>
+        <label class="label">
+          Default output format
+          <select class="select mt-1" bind:value={format}>
+            <option value="wav">WAV (lossless, larger)</option>
+            <option value="mp3">MP3 (smaller)</option>
+            <option value="ogg">OGG</option>
+          </select>
+        </label>
       </section>
       <section class="surface space-y-2 p-4 text-body text-fg-2">
         <h2 class="text-title font-semibold text-fg-1">About</h2>

@@ -3,6 +3,7 @@
   import { onMount, type Snippet } from 'svelte';
   import Announcer from '#lib/components/Announcer.svelte';
   import AppSidebar from '#lib/components/shell/AppSidebar.svelte';
+  import ShortcutsDialog from '#lib/components/ShortcutsDialog.svelte';
   import Toasts from '#lib/components/Toasts.svelte';
   import { modelStore } from '#lib/stores/models.svelte.js';
 
@@ -43,4 +44,5 @@
 </div>
 
 <Toasts />
+<ShortcutsDialog />
 <Announcer />

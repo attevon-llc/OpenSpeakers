@@ -43,6 +43,60 @@ PARLER_EXAMPLE_VOICES = {
 }
 
 
+# Speakers the checkpoint knows by name; naming one keeps the voice the same between calls.
+# https://github.com/huggingface/parler-tts/blob/main/INFERENCE.md#speaker-consistency
+PARLER_SPEAKERS = frozenset(
+    [
+        "Laura",
+        "Gary",
+        "Jon",
+        "Lea",
+        "Karen",
+        "Rick",
+        "Brenda",
+        "David",
+        "Eileen",
+        "Jordan",
+        "Mike",
+        "Yann",
+        "Joy",
+        "James",
+        "Eric",
+        "Lauren",
+        "Rose",
+        "Will",
+        "Jason",
+        "Aaron",
+        "Naomie",
+        "Alisa",
+        "Patrick",
+        "Jerry",
+        "Tina",
+        "Jenna",
+        "Bill",
+        "Tom",
+        "Carol",
+        "Barbara",
+        "Rebecca",
+        "Anna",
+        "Bruce",
+        "Emily",
+    ]
+)
+
+
+def describe_voice(voice_id: str | None) -> str:
+    """The description for a preset, a named speaker, or text that already is one."""
+    if not voice_id or voice_id.endswith((".wav", ".mp3", ".flac")):
+        return DEFAULT_DESCRIPTION
+    if voice_id in PARLER_SPEAKERS:
+        return (
+            f"{voice_id}'s voice is clear, with a moderate speed and pitch, in a very close "
+            "recording that almost has no background noise."
+        )
+    return PARLER_EXAMPLE_VOICES.get(voice_id, voice_id)
+
+
 class ParlerTTSModel(TTSModelBase):
     model_id = "parler-tts"
     model_name = "Parler TTS Mini"
@@ -107,23 +161,22 @@ class ParlerTTSModel(TTSModelBase):
 
         import soundfile as sf
 
-        # voice_id can be a preset name or the description itself
-        description = request.extra.get("description")
-        if not description:
-            if request.voice_id and request.voice_id in PARLER_EXAMPLE_VOICES:
-                description = PARLER_EXAMPLE_VOICES[request.voice_id]
-            elif request.voice_id and not request.voice_id.endswith((".wav", ".mp3", ".flac")):
-                # Treat voice_id as a raw description string
-                description = request.voice_id
-            else:
-                description = DEFAULT_DESCRIPTION
+        description = request.extra.get("description") or describe_voice(request.voice_id)
 
         input_ids = self._tokenizer(description, return_tensors="pt").input_ids.to(self._device)
         prompt_ids = self._tokenizer(request.text, return_tensors="pt").input_ids.to(self._device)
 
+        # The description only loosely fixes the voice; a seed keeps the parts alike.
+        if "seed" in request.extra:
+            import torch
+
+            torch.manual_seed(int(request.extra["seed"]))
+
         generation = self._model.generate(
             input_ids=input_ids,
             prompt_input_ids=prompt_ids,
+            do_sample=True,
+            temperature=float(request.extra.get("temperature", 1.0)),
         )
         audio_arr = generation.cpu().numpy().squeeze()
         sr = self._model.config.sampling_rate

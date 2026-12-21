@@ -27,6 +27,14 @@ class GenerateRequest:
     extra: dict = field(default_factory=dict)  # model-specific extras
 
 
+@dataclass(frozen=True)
+class SpeakerVoice:
+    """The reference clip of one speaker in a multi-speaker call."""
+
+    voice_id: str  # path on disk
+    ref_text: str = ""
+
+
 @dataclass
 class GenerateResult:
     """Output of a TTS synthesis request."""
@@ -83,6 +91,18 @@ class TTSModelBase(ABC):
         Must be called only while the model is loaded.
         """
 
+    def generate_dialogue(
+        self,
+        turns: list[tuple[int, str]],
+        voices: list[SpeakerVoice],
+        request: GenerateRequest,
+    ) -> GenerateResult:
+        """Speak several turns in one call, for models with ``native_speakers`` in the registry.
+
+        ``voices[n]`` belongs to speaker ``n``; empty means the model invents the voices.
+        """
+        raise NotImplementedError(f"{self.model_id} does not support multi-speaker generation")
+
     def stream_generate(self, request: GenerateRequest):
         """Yield raw PCM16 audio bytes as they are generated.
 
@@ -92,7 +112,7 @@ class TTSModelBase(ABC):
         """
         raise NotImplementedError(f"{self.model_id} does not support streaming generation")
 
-    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002
+    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002  # base class signature
         """Create a voice profile from reference audio.
 
         Returns a dict of model-specific metadata to be stored alongside

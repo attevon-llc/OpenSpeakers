@@ -11,6 +11,7 @@
     type JobStatus,
     type TTSJob,
   } from '#lib/api/tts.js';
+  import { sortByMatch } from '#lib/jobs.js';
   import { Selection } from '#lib/selection.svelte.js';
   import { modelStore } from '#lib/stores/models.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
@@ -34,11 +35,14 @@
   let model = $state('');
   let status = $state<JobStatus | ''>('');
   let search = $state('');
+  let order = $state<'date' | 'match'>('date');
   let openId = $state('');
   let confirming = $state(false);
   let request = 0;
   const selection = new Selection();
   const open = $derived(jobs.find((j) => j.id === openId));
+  // Sorts what is loaded; the server pages by date.
+  const shown = $derived(order === 'match' ? sortByMatch(jobs) : jobs);
 
   async function load(next = 1) {
     const mine = ++request;
@@ -146,6 +150,10 @@
       <option value="failed">Failed</option>
       <option value="cancelled">Cancelled</option>
     </select>
+    <select class="select max-w-48" aria-label="Sort" bind:value={order}>
+      <option value="date">Newest first</option>
+      <option value="match">Best voice match first</option>
+    </select>
     <button type="button" class="btn btn-ghost btn-icon" aria-label="Refresh" onclick={() => load()}>
       <Icon name="refresh-cw" />
     </button>
@@ -163,7 +171,7 @@
     </EmptyState>
   {:else}
     <div class="card-grid">
-      {#each jobs as job (job.id)}
+      {#each shown as job (job.id)}
         <JobCard
           {job}
           modelName={modelStore.get(job.model_id)?.name ?? job.model_id}

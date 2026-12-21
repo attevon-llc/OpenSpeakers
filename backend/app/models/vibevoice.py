@@ -37,6 +37,19 @@ BUILTIN_VOICES: dict[str, str] = {
     "fr-Spk1": "fr-Spk1_woman",
     "es-Spk0": "sp-Spk0_woman",
     "es-Spk1": "sp-Spk1_man",
+    "it-Spk0": "it-Spk0_woman",
+    "it-Spk1": "it-Spk1_man",
+    "ja-Spk0": "jp-Spk0_man",
+    "ja-Spk1": "jp-Spk1_woman",
+    "ko-Spk0": "kr-Spk0_woman",
+    "ko-Spk1": "kr-Spk1_man",
+    "nl-Spk0": "nl-Spk0_man",
+    "nl-Spk1": "nl-Spk1_woman",
+    "pl-Spk0": "pl-Spk0_man",
+    "pl-Spk1": "pl-Spk1_woman",
+    "pt-Spk0": "pt-Spk0_woman",
+    "pt-Spk1": "pt-Spk1_man",
+    "in-Samuel": "in-Samuel_man",
 }
 
 DEFAULT_VOICE = "en-Emma"
@@ -47,7 +60,7 @@ VIBEVOICE_VOICES_DIR = Path("/app/demo/voices/streaming_model")
 class VibeVoiceModel(TTSModelBase):
     model_id = "vibevoice"
     model_name = "VibeVoice 0.5B"
-    description = "Microsoft VibeVoice real-time streaming TTS with 12 built-in voices"
+    description = "Microsoft VibeVoice real-time streaming TTS with 25 built-in voices"
     supports_voice_cloning = False
     supports_streaming = True
     supported_languages = [
@@ -61,14 +74,13 @@ class VibeVoiceModel(TTSModelBase):
         "pl",
         "ja",
         "ko",
-        "zh",
-        "in",
-    ]
+    ]  # one per preset voice language
+
     hf_repo = "microsoft/VibeVoice-Realtime-0.5B"
     vram_gb_estimate = 4.5
     help_text = (
-        "Real-time streaming with 12 built-in voices. Good balance of speed and quality. "
-        "10 languages. No voice cloning — use VibeVoice 1.5B for that."
+        "Real-time streaming with 25 built-in voices. English is the primary language; "
+        "the other voices are experimental. No voice cloning: use VibeVoice 1.5B for that."
     )
 
     def __init__(self) -> None:
@@ -83,7 +95,7 @@ class VibeVoiceModel(TTSModelBase):
         # Without this, torch._dynamo.package registers its CacheArtifact type twice
         # (once here, once via transformers.integrations.flex_attention) causing
         # "Artifact of type=precompile already registered in mega-cache artifact factory".
-        import torch._dynamo  # noqa: F401
+        import torch._dynamo  # noqa: F401  # imported for its side effect
 
         if device == "cuda" and not torch.cuda.is_available():
             logger.warning("CUDA not available — falling back to CPU for VibeVoice 0.5B")
@@ -178,6 +190,9 @@ class VibeVoiceModel(TTSModelBase):
         ddpm_steps = max(1, min(ddpm_steps, 50))
         self._model.set_ddpm_inference_steps(num_steps=ddpm_steps)
 
+        if "seed" in request.extra:
+            torch.manual_seed(int(request.extra["seed"]))
+
         # Generate audio
         with torch.no_grad():
             outputs = self._model.generate(
@@ -252,6 +267,9 @@ class VibeVoiceModel(TTSModelBase):
         ddpm_steps = max(1, min(ddpm_steps, 50))
         self._model.set_ddpm_inference_steps(num_steps=ddpm_steps)
 
+        if "seed" in request.extra:
+            torch.manual_seed(int(request.extra["seed"]))
+
         audio_streamer = AudioStreamer(batch_size=1, stop_signal=None, timeout=None)
         errors: list = []
         stop_event = threading.Event()
@@ -299,7 +317,7 @@ class VibeVoiceModel(TTSModelBase):
             if errors:
                 raise errors[0]
 
-    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002
+    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002  # base class signature
         raise NotImplementedError(
             "VibeVoice 0.5B (Realtime) does not support voice cloning. "
             "Use VibeVoice 1.5B for zero-shot voice cloning."

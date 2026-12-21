@@ -1,11 +1,16 @@
-<!-- Speed, pitch, language and the model's own parameters. -->
+<!-- Speed, pitch, language, format and the settings the model's schema lists. -->
 <script lang="ts">
+  import type { BuiltinVoice } from '#lib/api/voices.js';
   import { languageName } from '#lib/format.js';
   import type { ModelInfo } from '#lib/models.js';
-  import { MODEL_PARAMS, type ParamValues } from '#lib/params.js';
+  import { visibleParams, type ParamValues, type VoiceKind } from '#lib/params.js';
+  import type { Format } from '#lib/prefs.js';
+  import VoiceSelect from './VoiceSelect.svelte';
 
   let {
     model,
+    builtin,
+    kinds,
     values = $bindable(),
     language = $bindable(),
     speed = $bindable(),
@@ -14,14 +19,18 @@
     seed = $bindable(),
   }: {
     model: ModelInfo;
+    builtin: BuiltinVoice[];
+    /** Which kinds of voice are chosen; some settings only apply to one. */
+    kinds: VoiceKind[];
     values: ParamValues;
     language: string;
     speed: number;
     pitch: number;
-    format: 'wav' | 'mp3' | 'ogg';
+    format: Format;
     seed: string;
   } = $props();
 
+  const id = $props.id();
   const languages = $derived(model.languages.length ? model.languages : ['en']);
 </script>
 
@@ -56,58 +65,76 @@
       <input class="w-full" type="range" min="-12" max="12" step="0.5" bind:value={pitch} />
     </label>
   {/if}
-  {#each MODEL_PARAMS[model.id] ?? [] as p (p.key)}
-    {#if p.kind === 'range'}
-      <label class="label">
-        {p.label}: {values[p.key]}
-        <input
-          class="w-full"
-          type="range"
-          min={p.min}
-          max={p.max}
-          step={p.step}
-          value={values[p.key]}
-          oninput={(e) => (values[p.key] = e.currentTarget.valueAsNumber)}
+  {#each visibleParams(model.params, kinds) as p (p.key)}
+    <div>
+      {#if p.type === 'range'}
+        <label class="label mb-0">
+          {p.label}: {values[p.key]}
+          <input
+            class="w-full"
+            type="range"
+            min={p.min}
+            max={p.max}
+            step={p.step}
+            value={values[p.key]}
+            aria-describedby={p.hint ? `${id}-${p.key}` : undefined}
+            oninput={(e) => (values[p.key] = e.currentTarget.valueAsNumber)}
+          />
+        </label>
+      {:else if p.type === 'text'}
+        <label class="label mb-0">
+          {p.label}
+          <textarea
+            class="input mt-1"
+            rows="2"
+            maxlength={p.max_length}
+            placeholder={p.placeholder}
+            value={String(values[p.key] ?? '')}
+            aria-describedby={p.hint ? `${id}-${p.key}` : undefined}
+            oninput={(e) => (values[p.key] = e.currentTarget.value)}></textarea>
+        </label>
+        {#if p.examples?.length}
+          <select
+            class="select mt-1"
+            aria-label="Examples for {p.label}"
+            value=""
+            onchange={(e) => {
+              values[p.key] = e.currentTarget.value;
+              e.currentTarget.value = '';
+            }}
+          >
+            <option value="" disabled>Use an example</option>
+            {#each p.examples as example (example)}
+              <option value={example}>{example}</option>
+            {/each}
+          </select>
+        {/if}
+      {:else if p.type === 'toggle'}
+        <label class="flex items-center gap-2 text-body">
+          <input
+            type="checkbox"
+            checked={!!values[p.key]}
+            aria-describedby={p.hint ? `${id}-${p.key}` : undefined}
+            onchange={(e) => (values[p.key] = e.currentTarget.checked)}
+          />
+          {p.label}
+        </label>
+      {:else}
+        <label class="label mb-0" for="{id}-{p.key}-voice">{p.label}</label>
+        <VoiceSelect
+          id="{id}-{p.key}-voice"
+          {builtin}
+          none="No blend"
+          bind:value={() => String(values[p.key] ?? ''), (v) => (values[p.key] = v)}
         />
-        {#if p.hint}<span class="block text-caption text-fg-3">{p.hint}</span>{/if}
-      </label>
-    {:else if p.kind === 'text'}
-      <label class="label">
-        {p.label}
-        <input
-          class="input mt-1"
-          maxlength={p.max}
-          placeholder={p.placeholder}
-          value={values[p.key]}
-          oninput={(e) => (values[p.key] = e.currentTarget.value)}
-        />
-      </label>
-    {:else if p.kind === 'toggle'}
-      <label class="flex items-center gap-2 text-body">
-        <input
-          type="checkbox"
-          checked={!!values[p.key]}
-          onchange={(e) => (values[p.key] = e.currentTarget.checked)}
-        />
-        {p.label}
-      </label>
-    {:else}
-      <label class="label">
-        {p.label}
-        <select
-          class="select mt-1"
-          value={values[p.key]}
-          onchange={(e) => (values[p.key] = Number(e.currentTarget.value))}
-        >
-          {#each p.options as [v, name] (v)}
-            <option value={v}>{name}</option>
-          {/each}
-        </select>
-      </label>
-    {/if}
+      {/if}
+      {#if p.hint}<p class="text-caption text-fg-3" id="{id}-{p.key}">{p.hint}</p>{/if}
+    </div>
   {/each}
-  <label class="label">
-    Seed
-    <input class="input mt-1" inputmode="numeric" placeholder="Random" bind:value={seed} />
-  </label>
+  {#if model.seed}
+    <label class="label">
+      Seed
+      <input class="input mt-1" inputmode="numeric" placeholder="Random" bind:value={seed} />
+    </label>
+  {/if}
 </div>

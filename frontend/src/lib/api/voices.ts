@@ -42,6 +42,7 @@ export interface BuiltinVoice {
   name: string;
   language: string;
   gender: string | null;
+  description: string | null;
   model_id: string;
 }
 

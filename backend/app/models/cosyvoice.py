@@ -19,16 +19,16 @@ logger = logging.getLogger(__name__)
 class CosyVoice2Model(TTSModelBase):
     model_id = "cosyvoice-2"
     model_name = "CosyVoice 2.0"
-    description = "FunAudioLLM CosyVoice 2.0 — 150ms latency, MOS 5.53, zero-shot + voice design"
+    description = "FunAudioLLM CosyVoice 2.0 — zero-shot cloning, style instructions"
     supports_voice_cloning = True
     supports_streaming = False  # generate() collects all chunks; stream_generate not implemented
-    supports_speed = False
-    supported_languages = ["en", "zh", "ja", "ko", "fr", "de", "es", "pt", "ar", "ru"]
+    supports_speed = True
+    supported_languages = ["en", "zh", "ja", "ko", "fr", "de", "es", "it", "ru"]
     hf_repo = "FunAudioLLM/CosyVoice2-0.5B"
     vram_gb_estimate = 5.0
     help_text = (
-        "Ultra-low latency (150ms). Voice design via text description or reference audio. "
-        "Multilingual. Zero-shot cloning. ~5 GB VRAM."
+        "Zero-shot cloning from a reference clip, with style instructions and tags such as "
+        "[laughter] and <strong>. Multilingual, also across languages. ~5 GB VRAM."
     )
 
     def __init__(self) -> None:
@@ -127,25 +127,63 @@ class CosyVoice2Model(TTSModelBase):
         # upstream examples pass clips up to ~30 s without truncation.
         prompt_wav_path = str(prepare_reference_to_file(ref_audio, 24000, max_seconds=30))
 
-        all_audio = []
+        if "seed" in request.extra:
+            torch.manual_seed(int(request.extra["seed"]))
+        all_audio = [
+            chunk["tts_speech"]
+            for chunk in self._infer(request, ref_text, instruct_text, prompt_wav_path, ref_audio)
+        ]
 
-        if instruct_text:
+        audio = torch.cat(all_audio, dim=-1)
+        # CosyVoice 2.0 emits at 24 kHz — read the model's own property rather
+        # than hardcoding 22050 (was a ~9% pitch-shift bug).
+        sr = int(self._model.sample_rate)
+        duration = audio.shape[-1] / sr
+
+        buf = io.BytesIO()
+        sf.write(buf, audio.cpu().numpy().T, sr, format="WAV")
+        buf.seek(0)
+
+        return GenerateResult(
+            audio_bytes=buf.getvalue(),
+            sample_rate=sr,
+            duration_seconds=duration,
+            format="wav",
+        )
+
+    def _infer(
+        self,
+        request: GenerateRequest,
+        ref_text: str,
+        instruct_text: str,
+        prompt_wav_path: str,
+        ref_audio: str,
+    ):
+        """The inference mode the request calls for, as upstream's chunk generator."""
+        speed = request.speed
+        if request.extra.get("cross_lingual") and not instruct_text:
+            yield from self._model.inference_cross_lingual(
+                request.text, prompt_wav_path, stream=False, speed=speed
+            )
+        elif instruct_text:
             # Voice-design mode: shape voice with a natural-language instruction.
             # The instruct path always takes the cleaned prompt directly.
-            for chunk in self._model.inference_instruct2(
-                request.text, instruct_text, prompt_wav_path, stream=False
-            ):
-                all_audio.append(chunk["tts_speech"])
+            # Upstream's example ends the instruction with this token.
+            if not instruct_text.endswith("<|endofprompt|>"):
+                instruct_text += "<|endofprompt|>"
+            yield from self._model.inference_instruct2(
+                request.text, instruct_text, prompt_wav_path, stream=False, speed=speed
+            )
         elif ref_text:
             # Zero-shot cloning with the user's reference transcript — the
             # default upstream path.
-            for chunk in self._model.inference_zero_shot(
+            yield from self._model.inference_zero_shot(
                 request.text,
                 prompt_text=ref_text,
                 prompt_wav=prompt_wav_path,
                 stream=False,
-            ):
-                all_audio.append(chunk["tts_speech"])
+                speed=speed,
+            )
         else:
             # No transcript available: use the upstream "saved zero-shot speaker"
             # trick from cosyvoice2_example(). We register the speaker once per
@@ -173,41 +211,24 @@ class CosyVoice2Model(TTSModelBase):
                 registered = True
 
             if registered:
-                for chunk in self._model.inference_zero_shot(
+                yield from self._model.inference_zero_shot(
                     request.text,
                     "",
                     "",
                     zero_shot_spk_id=spk_id,
                     stream=False,
-                ):
-                    all_audio.append(chunk["tts_speech"])
+                    speed=speed,
+                )
             else:
-                for chunk in self._model.inference_zero_shot(
+                yield from self._model.inference_zero_shot(
                     request.text,
                     prompt_text="",
                     prompt_wav=prompt_wav_path,
                     stream=False,
-                ):
-                    all_audio.append(chunk["tts_speech"])
+                    speed=speed,
+                )
 
-        audio = torch.cat(all_audio, dim=-1)
-        # CosyVoice 2.0 emits at 24 kHz — read the model's own property rather
-        # than hardcoding 22050 (was a ~9% pitch-shift bug).
-        sr = int(self._model.sample_rate)
-        duration = audio.shape[-1] / sr
-
-        buf = io.BytesIO()
-        sf.write(buf, audio.cpu().numpy().T, sr, format="WAV")
-        buf.seek(0)
-
-        return GenerateResult(
-            audio_bytes=buf.getvalue(),
-            sample_rate=sr,
-            duration_seconds=duration,
-            format="wav",
-        )
-
-    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002  # interface argument
+    def clone_voice(self, audio_path: str, name: str = "") -> dict:  # noqa: ARG002  # base class signature
         if not Path(audio_path).exists():
             raise FileNotFoundError(f"Reference audio not found: {audio_path}")
         return {"reference_audio_path": audio_path, "model": self.model_id}

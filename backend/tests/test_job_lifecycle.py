@@ -27,6 +27,9 @@ class Manager:
     def __init__(self, during=lambda: None) -> None:
         self.during, self.requests = during, []
 
+    def still_working(self) -> None:
+        pass
+
     @contextlib.contextmanager
     def session(self, _model_id, **_kwargs):
         yield self
