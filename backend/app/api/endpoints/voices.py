@@ -28,6 +28,7 @@ from app.schemas.voices import (
     _normalise_reference_text,
 )
 from app.services import voice_library
+from app.services.speech import SpeechError, check_reference
 from app.tasks.eval_tasks import reference_similarity
 from app.tasks.tts_tasks import clone_voice
 
@@ -179,6 +180,12 @@ def create_voice_profile(
             status_code=413,
             detail=f"Audio file too large: {size_mb:.1f} MB > {MAX_REFERENCE_AUDIO_MB} MB",
         )
+
+    try:
+        check_reference(spec, str(ref_path))
+    except SpeechError:
+        ref_path.unlink(missing_ok=True)
+        raise
 
     # Create DB record. If the user supplied a transcript, persist it as
     # ``manual`` (and skip ASR entirely); otherwise mark it ``pending`` and

@@ -61,6 +61,7 @@ class ModelInfo(BaseModel):
     tag_hint: str = ""
     seed: bool = True
     reference_max_seconds: float | None = None
+    reference_min_seconds: float | None = None
     keep_alive_seconds_remaining: float | None = None  # None = no TTL set; -1 or inf = indefinite
 
 

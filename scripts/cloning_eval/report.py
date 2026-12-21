@@ -76,7 +76,8 @@ def build_report(work: Path, manifest: dict, embedders: dict[str, Embedder]) -> 
     for clone in manifest["clones"]:
         key = f"{clone['model']}/{clone['source']}"
         verdicts = {n: asdict(c.clones[key]) for n, c in scorers.items() if key in c.clones}
-        source_text = manifest["sources"][clone["source"]]["text"]
+        # Manifests written before per-model references have no reference_text.
+        source_text = clone.get("reference_text") or manifest["sources"][clone["source"]]["text"]
         clones.append(
             clone
             | {

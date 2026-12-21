@@ -27,6 +27,7 @@ const raw = (over: Partial<RawModel>): RawModel => ({
   tag_hint: '',
   seed: true,
   reference_max_seconds: null,
+  reference_min_seconds: null,
   ...over,
 });
 

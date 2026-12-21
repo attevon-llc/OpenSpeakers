@@ -1,8 +1,9 @@
 """The allowed cards as this container sees them, under their host indexes.
 
-A container numbers only its own cards, from 0. The host index is the NVML minor number
-(/dev/nvidiaN); where the two differ, both sides still count in PCI bus order.
-https://docs.nvidia.com/deploy/nvml-api/group__nvmlDeviceQueries.html
+The host index is the one ``nvidia-smi`` shows and NVIDIA_VISIBLE_DEVICES takes, which follows
+PCI bus order. A container numbers only its own cards, from 0, in that same order. Minor numbers
+(/dev/nvidiaN) need not follow it, so they are never used.
+https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html
 """
 
 from __future__ import annotations
@@ -30,9 +31,24 @@ def _text(value: str | bytes) -> str:
     return value if isinstance(value, str) else value.decode()
 
 
+def host_handles(pynvml) -> dict[int, object]:
+    """NVML handles of the allowed cards by host index; NVML must be initialised.
+
+    With more cards in sight than allowed, this sees the whole host. With as many, they are the
+    allowed ones in PCI bus order. With fewer, nothing says which is which, so none is returned.
+    """
+    allowed = settings.allowed_gpu_list
+    handles = [pynvml.nvmlDeviceGetHandleByIndex(i) for i in range(pynvml.nvmlDeviceGetCount())]
+    if len(handles) > len(allowed):
+        return {i: handle for i, handle in enumerate(handles) if i in allowed}
+    if len(handles) < len(allowed):
+        logger.warning("%d GPUs visible, %d allowed; using none", len(handles), len(allowed))
+        return {}
+    return dict(zip(allowed, handles, strict=True))
+
+
 def visible_gpus(pynvml=None) -> list[GpuInfo]:
     """The allowed cards NVML shows here; empty without a driver. Never one that is not allowed."""
-    allowed = settings.allowed_gpu_list
     if pynvml is None:
         try:
             import pynvml
@@ -40,17 +56,8 @@ def visible_gpus(pynvml=None) -> list[GpuInfo]:
             return []
     try:
         pynvml.nvmlInit()
-        handles = [pynvml.nvmlDeviceGetHandleByIndex(i) for i in range(pynvml.nvmlDeviceGetCount())]
-        try:
-            minors = [pynvml.nvmlDeviceGetMinorNumber(h) for h in handles]
-        except (AttributeError, pynvml.NVMLError):
-            minors = []
-        if len(handles) == len(allowed) and not set(allowed) <= set(minors):
-            found = list(zip(allowed, handles, strict=True))
-        else:
-            found = [(m, h) for m, h in zip(minors, handles, strict=True) if m in allowed]
         cards = []
-        for index, handle in found:
+        for index, handle in host_handles(pynvml).items():
             memory = pynvml.nvmlDeviceGetMemoryInfo(handle)
             cards.append(
                 GpuInfo(

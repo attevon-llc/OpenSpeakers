@@ -31,6 +31,7 @@ export interface RawModel {
   tag_hint: string;
   seed: boolean;
   reference_max_seconds: number | null;
+  reference_min_seconds: number | null;
   capabilities?: string[];
   enabled?: boolean;
 }
@@ -61,6 +62,7 @@ export interface ModelInfo {
   tagHint: string;
   seed: boolean;
   referenceMaxSeconds: number | null;
+  referenceMinSeconds: number | null;
   capabilities: string[];
   enabled: boolean;
 }
@@ -98,6 +100,7 @@ export function normalizeModel(raw: RawModel): ModelInfo {
     tagHint: raw.tag_hint,
     seed: raw.seed,
     referenceMaxSeconds: raw.reference_max_seconds,
+    referenceMinSeconds: raw.reference_min_seconds,
     capabilities: raw.capabilities ?? [],
     enabled: raw.enabled ?? true,
   };

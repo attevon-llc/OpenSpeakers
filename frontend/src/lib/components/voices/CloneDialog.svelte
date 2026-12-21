@@ -28,7 +28,9 @@
     if (!modelId && models.length) modelId = models[0].id;
   });
 
-  const maxSeconds = $derived(models.find((m) => m.id === modelId)?.referenceMaxSeconds);
+  const model = $derived(models.find((m) => m.id === modelId));
+  const minSeconds = $derived(model?.referenceMinSeconds);
+  const maxSeconds = $derived(model?.referenceMaxSeconds);
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
@@ -52,6 +54,7 @@
     <AudioInput bind:file />
     <p class="text-meta text-fg-3">
       Clean speech from one person works best, without music or noise.
+      {#if minSeconds}This model needs at least {minSeconds} seconds of speech.{/if}
       {#if maxSeconds}This model uses up to {maxSeconds} seconds of it.{/if}
     </p>
     <label class="label">

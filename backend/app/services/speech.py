@@ -12,6 +12,7 @@ from app.core.params import extra_error
 from app.core.registry import ModelSpec, get_registry, queue_for
 from app.db import model_settings as settings_repository
 from app.db.models import JobStatus, TTSJob, VoiceProfile
+from app.models import _ref_audio
 from app.services.jobs import move_job
 from app.services.model_settings import resolve
 from app.services.script import MAX_TEXT_CHARS, Turn, transcript, voice_error
@@ -34,6 +35,20 @@ def is_builtin_voice(spec: ModelSpec, voice: str) -> bool:
     )
 
 
+def check_reference(spec: ModelSpec, path: str) -> None:
+    """Refuse a clip the model cannot clone from, measured as the worker will prepare it."""
+    if spec.reference_min_seconds is None:
+        return
+    try:
+        _ref_audio.prepare_reference(path, 24000, min_seconds=spec.reference_min_seconds)
+    except _ref_audio.ReferenceAudioError as exc:
+        raise SpeechError(
+            400,
+            f"Model {spec.id} needs at least {spec.reference_min_seconds:g} s of speech "
+            f"in the reference clip: {exc}",
+        ) from exc
+
+
 def resolve_voice(
     db: Session, spec: ModelSpec, voice: str | None
 ) -> tuple[str | None, VoiceProfile | None]:
@@ -48,6 +63,7 @@ def resolve_voice(
     if profile:
         if not spec.supports_cloning:
             raise SpeechError(400, f"Model {spec.id} cannot use a cloned voice")
+        check_reference(spec, profile.reference_audio_path)
         return str(profile.id), profile
     if as_uuid(voice):
         raise SpeechError(404, "Voice profile not found")

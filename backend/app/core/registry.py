@@ -47,6 +47,7 @@ class ModelSpec:
     free_voice: bool = False
     default_voice: str | None = None
     reference_max_seconds: float | None = None  # longest reference clip the model takes
+    reference_min_seconds: float | None = None  # shortest, not counting silence at the ends
     max_chunk_chars: int = 500  # longest text of one generation call
     native_speakers: int = 0  # speakers one call can voice; 0 = turn by turn
     native_voices: bool = False  # the multi-speaker call takes a reference per speaker
@@ -96,6 +97,11 @@ def _all_specs() -> dict[str, ModelSpec]:
 def _in_store(root: str, patterns: tuple[str, ...]) -> bool:
     """Checked once per process: newly downloaded weights show up after a restart."""
     return all(any(Path(root).glob(pattern)) for pattern in patterns)
+
+
+def model_spec(model_id: str) -> ModelSpec:
+    """One model's entry, whether or not it is enabled here."""
+    return _all_specs()[model_id]
 
 
 def get_registry() -> dict[str, ModelSpec]:
@@ -183,6 +189,7 @@ def model_info(spec: ModelSpec) -> dict:
         tag_hint=spec.tag_hint,
         seed=spec.seed,
         reference_max_seconds=spec.reference_max_seconds,
+        reference_min_seconds=spec.reference_min_seconds,
         is_loaded=False,
         status="available",
     )

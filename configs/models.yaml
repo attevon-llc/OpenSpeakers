@@ -19,6 +19,7 @@
 # seed             false when a seed has no effect
 # requires_voice   the OpenAI API refuses it without a cloned voice
 # reference_max_seconds  longer reference clips are cut at a sentence end
+# reference_min_seconds  shorter ones are refused; silence at the ends does not count
 # max_chunk_chars  longest text of one call (default 500); longer text is split at sentence ends
 # native_speakers  speakers one call can voice (0 = a script is generated turn by turn)
 # native_voices    the multi-speaker call takes a reference clip per speaker
@@ -486,6 +487,7 @@ models:
     supports_cloning: true
     supports_streaming: false
     reference_max_seconds: 30
+    reference_min_seconds: 5.5  # upstream refuses 5 s or less
     max_chunk_chars: 300
     description: Chatterbox Turbo — small, fast cloning with paralinguistic tags
     params:

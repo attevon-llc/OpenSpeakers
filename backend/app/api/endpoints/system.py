@@ -10,6 +10,7 @@ from fastapi import APIRouter
 
 from app.core.config import settings
 from app.core.registry import get_registry
+from app.gpu.inventory import host_handles
 from app.gpu.state import current_model, read_states
 
 logger = logging.getLogger(__name__)
@@ -22,23 +23,13 @@ def health_check() -> dict:
     return {"status": "ok"}
 
 
-def _handle(pynvml, device_id: int):
-    """NVML numbers only the GPUs the container sees, so find the host index by minor number."""
-    handles = [pynvml.nvmlDeviceGetHandleByIndex(i) for i in range(pynvml.nvmlDeviceGetCount())]
-    try:
-        by_minor = {pynvml.nvmlDeviceGetMinorNumber(h): h for h in handles}
-    except (AttributeError, pynvml.NVMLError):
-        return handles[0] if len(handles) == 1 else handles[device_id]
-    return by_minor[device_id]
-
-
 def gpu_stats(device_id: int) -> dict:
     """GPU readings from NVML (no torch needed); ``available: False`` when there are none."""
     try:
         import pynvml
 
         pynvml.nvmlInit()
-        handle = _handle(pynvml, device_id)
+        handle = host_handles(pynvml)[device_id]
         name = pynvml.nvmlDeviceGetName(handle)
         mem = pynvml.nvmlDeviceGetMemoryInfo(handle)
         util = pynvml.nvmlDeviceGetUtilizationRates(handle)
