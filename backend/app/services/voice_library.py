@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.registry import get_registry
 from app.db.models import JobStatus, TTSJob, VoiceProfile
-from app.services.speech import SpeechError
+from app.services.speech import SpeechError, check_reference
 from app.services.uploads import save_upload
 
 MAX_CLIPS = 5
@@ -40,6 +40,7 @@ def profile_from_job(db: Session, job_id: uuid.UUID, name: str, model_id: str) -
     source = Path(job.output_path)
     if not source.is_file():
         raise SpeechError(404, "Audio file not found")
+    check_reference(spec, str(source))
     profile_id = uuid.uuid4()
     clip = _voices_dir() / f"{profile_id}{source.suffix}"
     shutil.copyfile(source, clip)  # deleting the job must not take the voice with it
