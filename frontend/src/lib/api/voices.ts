@@ -1,4 +1,4 @@
-import axiosInstance from '$lib/axios';
+import { http } from './client';
 
 export type ReferenceTextStatus = 'pending' | 'ready' | 'failed' | 'manual';
 
@@ -47,14 +47,14 @@ export interface BuiltinVoice {
 }
 
 export async function listVoices(modelId?: string): Promise<VoiceListResponse> {
-  const res = await axiosInstance.get<VoiceListResponse>('/voices', {
+  const res = await http.get<VoiceListResponse>('/voices', {
     params: modelId ? { model_id: modelId } : undefined,
   });
   return res.data;
 }
 
 export async function getVoice(voiceId: string): Promise<VoiceProfile> {
-  const { data } = await axiosInstance.get<VoiceProfile>(`/voices/${voiceId}`);
+  const { data } = await http.get<VoiceProfile>(`/voices/${voiceId}`);
   return data;
 }
 
@@ -71,9 +71,7 @@ export async function createVoiceProfile(
   if (referenceText !== undefined && referenceText !== null && referenceText !== '') {
     form.append('reference_text', referenceText);
   }
-  const res = await axiosInstance.post<VoiceProfile>('/voices', form, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  });
+  const res = await http.post<VoiceProfile>('/voices', form, { timeout: 120_000 });
   return res.data;
 }
 
@@ -81,31 +79,22 @@ export async function updateVoice(
   voiceId: string,
   update: VoiceProfileUpdate
 ): Promise<VoiceProfile> {
-  const { data } = await axiosInstance.patch<VoiceProfile>(`/voices/${voiceId}`, update);
+  const { data } = await http.patch<VoiceProfile>(`/voices/${voiceId}`, update);
   return data;
-}
-
-/** Convenience wrapper: PATCH the transcript only. Empty string clears it
- *  (server resets status to "pending" and re-runs ASR). */
-export async function updateVoiceTranscript(
-  voiceId: string,
-  text: string
-): Promise<VoiceProfile> {
-  return updateVoice(voiceId, { reference_text: text });
 }
 
 /** Trigger a fresh ASR run for the profile. Server resets status to "pending". */
 export async function transcribeVoice(voiceId: string): Promise<VoiceProfile> {
-  const { data } = await axiosInstance.post<VoiceProfile>(`/voices/${voiceId}/transcribe`);
+  const { data } = await http.post<VoiceProfile>(`/voices/${voiceId}/transcribe`);
   return data;
 }
 
 export async function deleteVoiceProfile(voiceId: string): Promise<void> {
-  await axiosInstance.delete(`/voices/${voiceId}`);
+  await http.delete(`/voices/${voiceId}`);
 }
 
 export async function listBuiltinVoices(modelId: string): Promise<BuiltinVoice[]> {
-  const res = await axiosInstance.get<BuiltinVoice[]>(`/voices/builtin/${modelId}`);
+  const res = await http.get<BuiltinVoice[]>(`/voices/builtin/${modelId}`);
   return res.data;
 }
 

@@ -1,4 +1,4 @@
-import axiosInstance from '$lib/axios';
+import { http } from './client';
 
 export type JobStatus = 'pending' | 'running' | 'complete' | 'failed' | 'cancelled';
 
@@ -69,12 +69,12 @@ export interface BatchStatusResponse {
 }
 
 export async function generateTTS(request: GenerateRequest): Promise<GenerateResponse> {
-  const res = await axiosInstance.post<GenerateResponse>('/tts/generate', request);
+  const res = await http.post<GenerateResponse>('/tts/generate', request);
   return res.data;
 }
 
 export async function getJob(jobId: string): Promise<TTSJob> {
-  const res = await axiosInstance.get<TTSJob>(`/tts/jobs/${jobId}`);
+  const res = await http.get<TTSJob>(`/tts/jobs/${jobId}`);
   return res.data;
 }
 
@@ -83,7 +83,7 @@ export function getAudioUrl(jobId: string): string {
 }
 
 export async function cancelJob(jobId: string): Promise<void> {
-  await axiosInstance.delete(`/tts/jobs/${jobId}`);
+  await http.delete(`/tts/jobs/${jobId}`);
 }
 
 export async function listJobs(params?: {
@@ -93,17 +93,17 @@ export async function listJobs(params?: {
   status?: JobStatus;
   search?: string;
 }): Promise<JobListResponse> {
-  const res = await axiosInstance.get<JobListResponse>('/tts/jobs', { params });
+  const res = await http.get<JobListResponse>('/tts/jobs', { params });
   return res.data;
 }
 
 export async function batchGenerate(req: BatchGenerateRequest): Promise<BatchGenerateResponse> {
-  const { data } = await axiosInstance.post<BatchGenerateResponse>('/tts/batch', req);
+  const { data } = await http.post<BatchGenerateResponse>('/tts/batch', req);
   return data;
 }
 
 export async function getBatchStatus(batchId: string): Promise<BatchStatusResponse> {
-  const { data } = await axiosInstance.get<BatchStatusResponse>(`/tts/batches/${batchId}`);
+  const { data } = await http.get<BatchStatusResponse>(`/tts/batches/${batchId}`);
   return data;
 }
 
@@ -128,4 +128,15 @@ export async function pollJob(
     await new Promise((r) => setTimeout(r, intervalMs));
   }
   throw new Error(`Job ${jobId} timed out after ${timeoutMs}ms`);
+}
+
+/** Removes finished jobs and their audio. Newer backends only. */
+export async function deleteJobs(ids: string[]): Promise<void> {
+  for (let i = 0; i < ids.length; i += 100) {
+    await http.post('/tts/jobs/delete', { ids: ids.slice(i, i + 100) });
+  }
+}
+
+export function isFinished(status: JobStatus): boolean {
+  return status === 'complete' || status === 'failed' || status === 'cancelled';
 }
