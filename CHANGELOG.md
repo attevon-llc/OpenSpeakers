@@ -149,7 +149,7 @@ integration bugs.
 ### Similarity scores (before → after, ECAPA cosine vs clean human reference)
 
 | Model | Before | After | Notes |
-|-------|--------|-------|-------|
+| ------- | -------- | ------- | ------- |
 | Fish Audio S2-Pro | ~0.20 | **0.62** | empty `text=""` was the killer |
 | F5-TTS | ~0.31 | **0.58** | exposing `nfe_step`/`cfg_strength` matters |
 | CosyVoice 2 | ~0.18 | **0.61** | sample-rate fix alone added ~0.25 |
@@ -226,6 +226,7 @@ streaming, and a SvelteKit UI.
 ### Added
 
 #### 11 TTS Models
+
 - **Kokoro 82M** — Fastest model (~1s), 50+ preset voices, standby mode
 - **VibeVoice 0.5B** — Real-time streaming TTS, 12 built-in voices, 10 languages
 - **VibeVoice 1.5B** — High-quality long-form, multi-speaker dialogue, zero-shot cloning
@@ -239,6 +240,7 @@ streaming, and a SvelteKit UI.
 - **Dia 1.6B** — Multi-speaker dialogue with [S1]/[S2] tags and nonverbal sounds
 
 #### GPU Hot-Swap Architecture
+
 - ModelManager singleton with threading.Lock for GPU serialization
 - Automatic model unloading between tasks (gc.collect + torch.cuda.empty_cache)
 - 60-second idle timer auto-unloads non-standby models
@@ -246,6 +248,7 @@ streaming, and a SvelteKit UI.
 - Ollama-style keep_alive TTL per model (-1 = indefinite, 0 = clear, N = seconds)
 
 #### Worker Architecture
+
 - 7 dedicated Celery worker containers with model-specific queues
 - QUEUE_MAP routing — single source of truth for model-to-queue mapping
 - Shared GPU base image (torch 2.10+cu128) for all secondary workers
@@ -253,6 +256,7 @@ streaming, and a SvelteKit UI.
 - Startup validation warns about unrouted or stale QUEUE_MAP entries
 
 #### API Endpoints
+
 - `POST /api/tts/generate` — Submit TTS job (async, returns job_id)
 - `GET /api/tts/jobs/{id}` — Poll job status
 - `GET /api/tts/jobs/{id}/audio` — Download generated audio
@@ -274,10 +278,12 @@ streaming, and a SvelteKit UI.
 - `GET /api/system/info` — GPU stats, disk usage, registered models
 
 #### WebSocket Endpoints
+
 - `/ws/jobs/{id}` — Real-time job progress (queued, loading, generating, audio_chunk, complete)
 - `/ws/gpu` — Live GPU stats stream (1s interval)
 
 #### Frontend (SvelteKit 2 + Svelte 5)
+
 - **TTS Page** — Model selector with help text, voice picker, speed/pitch/language controls
 - **Dialogue Editor** — Structured multi-speaker turn editor for Dia and VibeVoice 1.5B
 - **Batch Page** — Dynamic add/remove text entries, per-job progress, ZIP download
@@ -295,6 +301,7 @@ streaming, and a SvelteKit UI.
 - Toast notification system
 
 #### Infrastructure
+
 - PostgreSQL for job history, voice profiles, batch tracking
 - Redis for Celery broker and WebSocket pub/sub
 - Alembic migrations (auto-run on backend startup)
@@ -305,6 +312,7 @@ streaming, and a SvelteKit UI.
 - Pre-commit hooks: ruff, bandit, shellcheck, conventional commits
 
 #### Testing
+
 - 18 fast API smoke tests
 - Kokoro end-to-end generation test
 - Full-matrix parametrized test for all 11 models (TEST_ALL_MODELS=1)
