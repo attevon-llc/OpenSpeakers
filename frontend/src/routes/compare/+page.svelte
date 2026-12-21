@@ -1,13 +1,13 @@
 <!-- The same text through up to four models, one after another. -->
 <script lang="ts">
-  import { getAudioUrl } from '$lib/api/tts';
-  import { Generation } from '$lib/generation.svelte';
-  import type { ModelInfo } from '$lib/models';
-  import { modelStore } from '$lib/stores/models.svelte';
-  import AudioPlayer from '$lib/components/AudioPlayer.svelte';
-  import GenerationStatus from '$lib/components/GenerationStatus.svelte';
-  import PageHeader from '$lib/components/ui/PageHeader.svelte';
-  import PageShell from '$lib/components/ui/PageShell.svelte';
+  import { getAudioUrl } from '#lib/api/tts.js';
+  import { Generation } from '#lib/generation.svelte.js';
+  import type { ModelInfo } from '#lib/models.js';
+  import { modelStore } from '#lib/stores/models.svelte.js';
+  import AudioPlayer from '#lib/components/AudioPlayer.svelte';
+  import GenerationStatus from '#lib/components/GenerationStatus.svelte';
+  import PageHeader from '#lib/components/ui/PageHeader.svelte';
+  import PageShell from '#lib/components/ui/PageShell.svelte';
 
   const MAX_MODELS = 4;
 
@@ -22,7 +22,11 @@
     for (const r of results) r.run.reset();
   });
 
+  let compareButton = $state<HTMLButtonElement>();
+  const blocked = $derived(comparing || !picked.length || !text.trim());
+
   async function compare() {
+    if (blocked) return;
     const mine = ++batch;
     comparing = true;
     for (const r of results) r.run.reset();
@@ -61,7 +65,8 @@
     <button
       type="button"
       class="btn btn-primary"
-      disabled={comparing || !picked.length || !text.trim()}
+      bind:this={compareButton}
+      aria-disabled={blocked}
       onclick={compare}
     >
       Compare
@@ -75,9 +80,9 @@
         {#if run.phase === 'idle'}
           <p class="text-meta text-fg-3">{comparing ? 'Waiting its turn' : 'Not run'}</p>
         {/if}
-        <GenerationStatus {run} />
+        <GenerationStatus {run} name={model.name} oncancel={() => compareButton?.focus()} />
         {#if run.phase === 'complete' && run.job}
-          <AudioPlayer src={getAudioUrl(run.job.id)} filename="compare-{model.id}" />
+          <AudioPlayer src={getAudioUrl(run.job.id)} />
           <p class="text-meta text-fg-3">
             Generated in {((run.job.processing_time_ms ?? 0) / 1000).toFixed(1)} s
           </p>

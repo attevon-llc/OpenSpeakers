@@ -1,8 +1,8 @@
 <!-- Speed, pitch, language and the model's own parameters. -->
 <script lang="ts">
-  import { languageName } from '$lib/format';
-  import type { ModelInfo } from '$lib/models';
-  import { MODEL_PARAMS, type ParamValues } from '$lib/params';
+  import { languageName } from '#lib/format.js';
+  import type { ModelInfo } from '#lib/models.js';
+  import { MODEL_PARAMS, type ParamValues } from '#lib/params.js';
 
   let {
     model,

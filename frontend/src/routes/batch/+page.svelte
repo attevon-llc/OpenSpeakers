@@ -1,20 +1,21 @@
 <script lang="ts">
-  import { errorText } from '$lib/api/client';
+  import { announce } from '#lib/announce.svelte.js';
+  import { errorText } from '#lib/api/client.js';
   import {
     batchGenerate,
     getBatchStatus,
     getBatchZipUrl,
     isFinished,
     type TTSJob,
-  } from '$lib/api/tts';
-  import { listVoices, type VoiceProfile } from '$lib/api/voices';
-  import { modelStore } from '$lib/stores/models.svelte';
-  import { toast } from '$lib/stores/toast.svelte';
-  import JobCard from '$lib/components/jobs/JobCard.svelte';
-  import ModelSelect from '$lib/components/ModelSelect.svelte';
-  import Icon from '$lib/components/ui/Icon.svelte';
-  import PageHeader from '$lib/components/ui/PageHeader.svelte';
-  import PageShell from '$lib/components/ui/PageShell.svelte';
+  } from '#lib/api/tts.js';
+  import { listVoices, type VoiceProfile } from '#lib/api/voices.js';
+  import { modelStore } from '#lib/stores/models.svelte.js';
+  import { toast } from '#lib/stores/toast.svelte.js';
+  import JobCard from '#lib/components/jobs/JobCard.svelte';
+  import ModelSelect from '#lib/components/ModelSelect.svelte';
+  import Icon from '#lib/components/ui/Icon.svelte';
+  import PageHeader from '#lib/components/ui/PageHeader.svelte';
+  import PageShell from '#lib/components/ui/PageShell.svelte';
 
   const MAX_LINES = 100;
 
@@ -63,11 +64,22 @@
     return () => clearInterval(timer);
   });
 
-  async function upload(file: File | undefined) {
+  const blocked = $derived(running || !modelId || !lines.length || lines.length > MAX_LINES);
+
+  // Spoken once per batch: the counter itself changes too often.
+  $effect(() => {
+    if (batchId && jobs.length && finished === jobs.length) announce('Batch finished');
+  });
+
+  async function upload(input: HTMLInputElement) {
+    const file = input.files?.[0];
     if (file) script = await file.text();
+    // Lets the same file be chosen again.
+    input.value = '';
   }
 
   async function submit() {
+    if (blocked) return;
     submitting = true;
     jobs = [];
     batchId = '';
@@ -79,6 +91,7 @@
         output_format: format,
       });
       batchId = res.batch_id;
+      announce(`${res.total} lines queued`);
     } catch (err) {
       toast.error(errorText(err));
     } finally {
@@ -101,13 +114,13 @@
       <span class="tabular-nums {lines.length > MAX_LINES ? 'text-danger-text' : ''}">
         {lines.length} / {MAX_LINES} lines
       </span>
-      <label class="btn-sm">
+      <label class="btn-sm file-target">
         <Icon name="upload" size={14} /> Load a .txt file
         <input
           type="file"
           accept=".txt,text/plain"
           class="sr-only"
-          onchange={(e) => upload(e.currentTarget.files?.[0])}
+          onchange={(e) => upload(e.currentTarget)}
         />
       </label>
     </div>
@@ -137,7 +150,7 @@
     <button
       type="button"
       class="btn btn-primary"
-      disabled={running || !modelId || !lines.length || lines.length > MAX_LINES}
+      aria-disabled={blocked}
       onclick={submit}
     >
       Generate batch
@@ -146,8 +159,8 @@
 
   {#if batchId}
     <div class="my-4 flex flex-wrap items-center gap-3">
-      <progress class="h-2 w-64" max={jobs.length || 1} value={finished}></progress>
-      <span class="text-body" role="status">{finished} of {jobs.length || lines.length} done</span>
+      <progress class="h-2 w-64" aria-label="Batch progress" max={jobs.length || 1} value={finished}></progress>
+      <span class="text-body">{finished} of {jobs.length || lines.length} done</span>
       {#if jobs.some((j) => j.status === 'complete')}
         <a class="btn-sm" href={getBatchZipUrl(batchId)} download>
           <Icon name="download" size={14} /> Download ZIP

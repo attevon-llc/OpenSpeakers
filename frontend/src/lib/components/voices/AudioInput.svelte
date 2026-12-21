@@ -1,7 +1,8 @@
 <!-- Reference audio: pick or drop a file, or record from the microphone. -->
 <script lang="ts">
-  import { errorText } from '$lib/api/client';
-  import { recordingToWav } from '$lib/wav';
+  import { announce } from '#lib/announce.svelte.js';
+  import { errorText } from '#lib/api/client.js';
+  import { recordingToWav } from '#lib/wav.js';
   import Icon from '../ui/Icon.svelte';
 
   let { file = $bindable(null) }: { file?: File | null } = $props();
@@ -22,7 +23,12 @@
     return () => URL.revokeObjectURL(url);
   });
 
-  $effect(() => () => stop());
+  let starting = false;
+  let gone = false;
+  $effect(() => () => {
+    gone = true;
+    stop();
+  });
 
   $effect(() => {
     if (!recorder) return;
@@ -38,9 +44,13 @@
   }
 
   async function record() {
+    if (starting) return;
+    starting = true;
     problem = '';
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // The dialog can close while the browser is still asking for permission.
+      if (gone) return stream.getTracks().forEach((track) => track.stop());
       const chunks: Blob[] = [];
       const next = new MediaRecorder(stream);
       next.ondataavailable = (e) => chunks.push(e.data);
@@ -54,20 +64,26 @@
       };
       next.start();
       recorder = next;
+      announce('Recording started');
     } catch (err) {
       problem = errorText(err);
+    } finally {
+      starting = false;
     }
   }
 
   function stop() {
-    if (recorder?.state === 'recording') recorder.stop();
+    if (recorder?.state === 'recording') {
+      recorder.stop();
+      announce('Recording stopped');
+    }
     recorder = null;
   }
 </script>
 
 <div class="space-y-2">
   <label
-    class="flex cursor-pointer flex-col items-center gap-1 rounded-card border border-dashed border-line-strong p-5 text-center hover:bg-surface-2"
+    class="file-target flex cursor-pointer flex-col items-center gap-1 rounded-card border border-dashed border-line-strong p-5 text-center hover:bg-surface-2"
     ondragover={(e) => e.preventDefault()}
     ondrop={(e) => {
       e.preventDefault();
@@ -85,18 +101,18 @@
     />
   </label>
   {#if canRecord}
-    {#if recorder}
-      <button type="button" class="btn btn-danger w-full" onclick={stop}>
-        <Icon name="square" /> Stop recording ({seconds} s)
-      </button>
-    {:else}
-      <button type="button" class="btn w-full" onclick={record}>
-        <Icon name="mic" /> Record with the microphone
-      </button>
-    {/if}
+    <!-- One button, so focus stays put when recording starts and stops. -->
+    <button
+      type="button"
+      class="btn w-full {recorder ? 'btn-danger' : ''}"
+      onclick={recorder ? stop : record}
+    >
+      <Icon name={recorder ? 'square' : 'mic'} />
+      {recorder ? `Stop recording (${seconds} s)` : 'Record with the microphone'}
+    </button>
   {:else}
     <p class="text-meta text-fg-3">Recording needs HTTPS or localhost.</p>
   {/if}
   {#if problem}<p class="text-meta text-danger-text" role="alert">{problem}</p>{/if}
-  {#if preview}<audio controls src={preview} class="w-full"></audio>{/if}
+  {#if preview}<audio aria-label="Preview of the reference audio" controls src={preview} class="w-full"></audio>{/if}
 </div>

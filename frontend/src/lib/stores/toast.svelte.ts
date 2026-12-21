@@ -1,3 +1,5 @@
+import { announce } from '#lib/announce.svelte.js';
+
 export type ToastKind = 'success' | 'error' | 'info';
 
 let nextId = 0;
@@ -8,6 +10,7 @@ class ToastStore {
   #push(kind: ToastKind, text: string): void {
     const id = ++nextId;
     this.items = [...this.items, { id, kind, text }];
+    announce(text);
     setTimeout(() => this.dismiss(id), kind === 'error' ? 8000 : 4000);
   }
 

@@ -1,10 +1,10 @@
-import { errorText } from '$lib/api/client';
-import { getModelsStatus, listModels } from '$lib/api/models';
-import { mergeStatus, type ModelInfo, type ModelsStatus } from '$lib/models';
+import { errorText } from '#lib/api/client.js';
+import { getModelsStatus, listModels } from '#lib/api/models.js';
+import { mergeStatus, type ModelInfo, type ModelsStatus } from '#lib/models.js';
 
 class ModelStore {
   list = $state<ModelInfo[]>([]);
-  gpu = $state<ModelsStatus['gpu']>(null);
+  gpu = $state<ModelsStatus['gpu'] | null>(null);
   idleSeconds = $state<number | null>(null);
   loading = $state(true);
   error = $state('');
@@ -24,15 +24,16 @@ class ModelStore {
     return this.#pending;
   }
 
+  /** The list is static, so it is read once; polling only needs the status. */
   async #read(): Promise<void> {
     try {
       const [list, status] = await Promise.all([
-        listModels(),
-        getModelsStatus().catch(() => null),
+        this.list.length ? this.list : listModels(),
+        getModelsStatus(),
       ]);
       this.list = mergeStatus(list, status);
-      this.gpu = status?.gpu ?? null;
-      this.idleSeconds = status?.idle_unload_seconds ?? null;
+      this.gpu = status.gpu;
+      this.idleSeconds = status.idle_unload_seconds;
       this.error = '';
     } catch (err) {
       this.error = errorText(err);

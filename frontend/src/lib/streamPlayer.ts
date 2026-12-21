@@ -8,6 +8,7 @@ export class StreamPlayer {
   #pendingSeconds = 0;
   #next = 0;
   #started = false;
+  #last: AudioBufferSourceNode | null = null;
 
   push(base64: string, sampleRate: number): void {
     const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
@@ -34,6 +35,14 @@ export class StreamPlayer {
     const at = Math.max(this.#ctx.currentTime + 0.02, this.#next);
     source.start(at);
     this.#next = at + buffer.duration;
+    this.#last = source;
+  }
+
+  /** No more chunks: play what is left, then release the audio device. */
+  finish(): void {
+    this.flush();
+    if (this.#last) this.#last.onended = () => this.stop();
+    else this.stop();
   }
 
   stop(): void {

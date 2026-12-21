@@ -1,7 +1,7 @@
 <!-- One saved voice: listen, fix the transcript, test it, then use it. -->
 <script lang="ts">
-  import { errorText } from '$lib/api/client';
-  import { getAudioUrl } from '$lib/api/tts';
+  import { errorText } from '#lib/api/client.js';
+  import { getAudioUrl } from '#lib/api/tts.js';
   import {
     getVoice,
     getVoiceAudioUrl,
@@ -9,9 +9,10 @@
     updateVoice,
     type VoiceProfile,
     type VoiceProfileUpdate,
-  } from '$lib/api/voices';
-  import { Generation } from '$lib/generation.svelte';
-  import { toast } from '$lib/stores/toast.svelte';
+  } from '#lib/api/voices.js';
+  import { formatTime } from '#lib/format.js';
+  import { Generation } from '#lib/generation.svelte.js';
+  import { toast } from '#lib/stores/toast.svelte.js';
   import AudioPlayer from '../AudioPlayer.svelte';
   import GenerationStatus from '../GenerationStatus.svelte';
   import Modal from '../Modal.svelte';
@@ -33,6 +34,8 @@
 
   let name = $derived(voice.name);
   let transcript = $derived(voice.reference_text ?? '');
+  const renamed = $derived(!!name.trim() && name.trim() !== voice.name);
+  const edited = $derived(!!transcript.trim() && transcript !== voice.reference_text);
   let testText = $state('Hello, this is a test of my cloned voice.');
   const run = new Generation();
   $effect(() => () => run.reset());
@@ -69,28 +72,32 @@
     }
   }
 
-  const test = () =>
-    run.start({ model_id: voice.model_id, voice_id: voice.id, text: testText.trim() });
+  let testButton = $state<HTMLButtonElement>();
+
+  function test() {
+    if (run.busy || !testText.trim()) return;
+    void run.start({ model_id: voice.model_id, voice_id: voice.id, text: testText.trim() });
+  }
 </script>
 
 <Modal title={voice.name} side {onclose}>
   <div class="space-y-5">
     <button type="button" class="btn btn-primary w-full" onclick={onuse}>Use this voice</button>
 
-    <audio controls preload="metadata" src={getVoiceAudioUrl(voice.id)} class="w-full"></audio>
+    <audio aria-label="Reference audio" controls preload="metadata" src={getVoiceAudioUrl(voice.id)} class="w-full"></audio>
 
     <form
       class="flex items-end gap-2"
       onsubmit={(e) => {
         e.preventDefault();
-        void save({ name: name.trim() });
+        if (renamed) void save({ name: name.trim() });
       }}
     >
       <label class="label mb-0 flex-1">
         Name
         <input class="input mt-1" bind:value={name} required maxlength="128" />
       </label>
-      <button type="submit" class="btn" disabled={!name.trim() || name.trim() === voice.name}>
+      <button type="submit" class="btn" aria-disabled={!renamed}>
         Rename
       </button>
     </form>
@@ -106,32 +113,53 @@
         <button
           type="button"
           class="btn-sm"
-          disabled={!transcript.trim() || transcript === voice.reference_text}
-          onclick={() => save({ reference_text: transcript.trim() })}
+          aria-disabled={!edited}
+          onclick={() => edited && save({ reference_text: transcript.trim() })}
         >
           Save transcript
         </button>
         <button
           type="button"
           class="btn-sm btn-ghost"
-          disabled={voice.reference_text_status === 'pending'}
-          onclick={retranscribe}
+          aria-disabled={voice.reference_text_status === 'pending'}
+          onclick={() => voice.reference_text_status !== 'pending' && retranscribe()}
         >
           Transcribe again
         </button>
       </div>
+      {#if voice.reference_segments?.length}
+        <details>
+          <summary class="cursor-pointer text-meta text-fg-2">Timestamps</summary>
+          <ol class="mt-2 space-y-1 text-meta">
+            {#each voice.reference_segments as segment (segment.start)}
+              <li class="flex gap-2">
+                <span class="shrink-0 text-fg-3 tabular-nums">
+                  {formatTime(segment.start)} to {formatTime(segment.end)}
+                </span>
+                <span class="min-w-0 break-words">{segment.text}</span>
+              </li>
+            {/each}
+          </ol>
+        </details>
+      {/if}
     </div>
 
     <div class="space-y-2 border-t border-line pt-4">
       <label class="label" for="test-text">Test this voice</label>
       <textarea id="test-text" class="input" rows="2" maxlength="500" bind:value={testText}
       ></textarea>
-      <button type="button" class="btn" disabled={run.busy || !testText.trim()} onclick={test}>
+      <button
+        type="button"
+        class="btn"
+        bind:this={testButton}
+        aria-disabled={run.busy || !testText.trim()}
+        onclick={test}
+      >
         Generate test
       </button>
-      <GenerationStatus {run} onretry={test} />
+      <GenerationStatus {run} onretry={test} oncancel={() => testButton?.focus()} />
       {#if run.phase === 'complete' && run.job}
-        <AudioPlayer src={getAudioUrl(run.job.id)} autoplay filename={voice.name} />
+        <AudioPlayer src={getAudioUrl(run.job.id)} autoplay />
       {/if}
     </div>
 

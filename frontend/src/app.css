@@ -70,6 +70,9 @@
 
 :root {
   color-scheme: dark;
+  accent-color: var(--color-accent);
+  /* Keeps a focused control clear of the sticky bulk bar. */
+  scroll-padding-bottom: 5rem;
 }
 
 @layer base {
@@ -158,20 +161,29 @@
   }
   .btn-primary:hover,
   .btn-danger:hover {
-    filter: brightness(1.15);
+    /* Darker, so white text keeps its contrast. */
+    filter: brightness(0.9);
   }
   .btn-ghost {
     background-color: transparent;
     border-color: transparent;
     color: var(--color-fg-2);
   }
+  /* `aria-disabled` keeps a button focusable while its own action runs. */
   .btn:disabled,
-  .btn-sm:disabled {
+  .btn-sm:disabled,
+  .btn[aria-disabled='true'],
+  .btn-sm[aria-disabled='true'] {
     background-color: var(--color-surface-2);
     border-color: var(--color-line);
     color: var(--color-fg-3);
     filter: none;
     cursor: not-allowed;
+  }
+  /* A label around a visually hidden file input. */
+  .file-target:has(:focus-visible) {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
   }
   .btn-icon {
     width: 2rem;

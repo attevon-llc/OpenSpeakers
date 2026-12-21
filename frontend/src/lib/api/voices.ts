@@ -8,7 +8,6 @@ export interface VoiceProfile {
   model_id: string;
   reference_audio_path: string;
   embedding_path: string | null;
-  metadata?: Record<string, unknown> | null;
   extra_info?: Record<string, unknown> | null;
   description?: string | null;
   tags?: string[];
@@ -21,8 +20,8 @@ export interface VoiceProfile {
   avg_similarity: number | null;
   /** Number of scored completed jobs contributing to ``avg_similarity``. */
   similarity_count: number;
-  /** Optional duration of the reference audio in seconds. Backend may omit. */
-  reference_duration_seconds?: number | null;
+  /** Timed transcript of the reference; null until it has been transcribed. */
+  reference_segments: { start: number; end: number; text: string }[] | null;
 }
 
 export interface VoiceProfileUpdate {
@@ -68,7 +67,7 @@ export async function createVoiceProfile(
   form.append('name', name);
   form.append('model_id', modelId);
   form.append('reference_audio', referenceAudio);
-  if (referenceText !== undefined && referenceText !== null && referenceText !== '') {
+  if (referenceText) {
     form.append('reference_text', referenceText);
   }
   const res = await http.post<VoiceProfile>('/voices', form, { timeout: 120_000 });

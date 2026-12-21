@@ -1,13 +1,13 @@
 <script lang="ts">
-  import { languageName } from '$lib/format';
-  import { groupByTier } from '$lib/models';
-  import { modelStore } from '$lib/stores/models.svelte';
-  import ModelState from '$lib/components/ModelState.svelte';
-  import EmptyState from '$lib/components/ui/EmptyState.svelte';
-  import ErrorState from '$lib/components/ui/ErrorState.svelte';
-  import PageHeader from '$lib/components/ui/PageHeader.svelte';
-  import PageShell from '$lib/components/ui/PageShell.svelte';
-  import Skeleton from '$lib/components/ui/Skeleton.svelte';
+  import { languageName } from '#lib/format.js';
+  import { groupByTier } from '#lib/models.js';
+  import { modelStore } from '#lib/stores/models.svelte.js';
+  import ModelState from '#lib/components/ModelState.svelte';
+  import EmptyState from '#lib/components/ui/EmptyState.svelte';
+  import ErrorState from '#lib/components/ui/ErrorState.svelte';
+  import PageHeader from '#lib/components/ui/PageHeader.svelte';
+  import PageShell from '#lib/components/ui/PageShell.svelte';
+  import Skeleton from '#lib/components/ui/Skeleton.svelte';
 
   const idle = $derived(modelStore.idleSeconds);
 </script>
@@ -39,16 +39,18 @@
             <p class="text-meta text-fg-2">{m.description || m.help}</p>
             <p class="text-meta text-fg-3">
               {[
-                m.vramGb ? `${m.vramGb} GB VRAM` : '',
+                `${m.vramGb} GB VRAM`,
                 m.languages.slice(0, 6).map(languageName).join(', ') +
                   (m.languages.length > 6 ? ` and ${m.languages.length - 6} more` : ''),
-                m.license ?? '',
+                m.license,
               ]
                 .filter(Boolean)
                 .join(' · ')}
             </p>
             <div class="mt-auto"><ModelState model={m} /></div>
-            <a class="btn-sm" href="/tts?model={m.id}">Use in Speech</a>
+            <a class="btn-sm" href="/tts?model={m.id}">
+              Use in Speech<span class="sr-only">: {m.name}</span>
+            </a>
           </article>
         {/each}
       </div>

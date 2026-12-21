@@ -1,13 +1,9 @@
 <script lang="ts">
   import WaveSurfer from 'wavesurfer.js';
-  import { formatTime } from '$lib/format';
+  import { formatTime } from '#lib/format.js';
   import Icon from './ui/Icon.svelte';
 
-  let {
-    src,
-    autoplay = false,
-    filename = 'speech',
-  }: { src: string; autoplay?: boolean; filename?: string } = $props();
+  let { src, autoplay = false }: { src: string; autoplay?: boolean } = $props();
 
   let player: WaveSurfer | null = null;
   let playing = $state(false);
@@ -45,6 +41,21 @@
       ws.destroy();
     };
   }
+
+  // wavesurfer seeks by pointer only; give the keyboard the same.
+  function seek(e: KeyboardEvent) {
+    const to = {
+      ArrowLeft: time - 5,
+      ArrowDown: time - 5,
+      ArrowRight: time + 5,
+      ArrowUp: time + 5,
+      Home: 0,
+      End: duration,
+    }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    player?.setTime(Math.max(0, Math.min(duration, to)));
+  }
 </script>
 
 {#if failed}
@@ -60,9 +71,21 @@
     >
       <Icon name={playing ? 'pause' : 'play'} />
     </button>
-    <div class="min-w-0 flex-1" {@attach waveform}></div>
+    <div
+      class="min-w-0 flex-1"
+      role="slider"
+      tabindex="0"
+      aria-label="Playback position"
+      aria-valuemin={0}
+      aria-valuemax={Math.round(duration)}
+      aria-valuenow={Math.round(time)}
+      aria-valuetext="{formatTime(time)} of {formatTime(duration)}"
+      onkeydown={seek}
+      {@attach waveform}
+    ></div>
     <span class="text-meta text-fg-3 tabular-nums">{formatTime(time)} / {formatTime(duration)}</span>
-    <a class="btn btn-ghost btn-icon" href={src} download={filename} aria-label="Download">
+    <!-- The server's Content-Disposition names the file. -->
+    <a class="btn btn-ghost btn-icon" href={src} download aria-label="Download">
       <Icon name="download" />
     </a>
   </div>

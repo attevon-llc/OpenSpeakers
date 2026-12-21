@@ -1,12 +1,23 @@
 <!-- Where a running job is: queued, loading the model, or generating. -->
 <script lang="ts">
-  import type { Generation } from '$lib/generation.svelte';
-  import { toast } from '$lib/stores/toast.svelte';
-  import { errorText } from '$lib/api/client';
+  import { announce } from '#lib/announce.svelte.js';
+  import type { Generation } from '#lib/generation.svelte.js';
+  import { toast } from '#lib/stores/toast.svelte.js';
+  import { errorText } from '#lib/api/client.js';
   import ErrorState from './ui/ErrorState.svelte';
   import Icon from './ui/Icon.svelte';
 
-  let { run, onretry }: { run: Generation; onretry?: () => void } = $props();
+  let {
+    run,
+    name = '',
+    onretry,
+    oncancel,
+  }: {
+    run: Generation;
+    name?: string;
+    onretry?: () => void;
+    oncancel?: () => void;
+  } = $props();
 
   const LABEL = {
     queued: 'Waiting for a worker',
@@ -15,7 +26,15 @@
   };
   const steps = ['queued', 'loading', 'generating'] as const;
 
+  // Failures are announced by the alert below; the running timer is deliberately silent.
+  $effect(() => {
+    if (run.phase === 'idle' || run.phase === 'failed') return;
+    const message = run.phase === 'complete' ? 'Audio ready' : LABEL[run.phase];
+    announce(name ? `${name}: ${message}` : message);
+  });
+
   async function cancel() {
+    oncancel?.();
     try {
       await run.cancel();
       toast.info('Cancelled');
@@ -26,7 +45,7 @@
 </script>
 
 {#if run.phase === 'queued' || run.phase === 'loading' || run.phase === 'generating'}
-  <div class="space-y-2" role="status">
+  <div class="space-y-2">
     <div class="flex items-center gap-2 text-body">
       <Icon name="loader-circle" class="animate-spin text-accent" />
       <span class="flex-1">
