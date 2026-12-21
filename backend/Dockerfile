@@ -12,6 +12,10 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY --chown=appuser:appuser . .
+# The project's version files, beside /app as in the repository; a test compares the app with them.
+RUN --mount=type=bind,from=project,source=pyproject.toml,target=/tmp/pyproject.toml \
+    --mount=type=bind,from=project,source=VERSION,target=/tmp/VERSION \
+    cp /tmp/pyproject.toml /tmp/VERSION /
 RUN --mount=type=bind,from=configs,target=/tmp/configs cp -R /tmp/configs /app/configs
 RUN mkdir -p /app/audio_output && chown appuser:appuser /app /app/audio_output
 

@@ -124,7 +124,11 @@ services:
     <<: *service
     container_name: open_speakers-backend
     image: open_speakers-backend:latest
-    build: *build
+    build:
+      <<: *build
+      additional_contexts:
+        configs: ./configs
+        project: . # only pyproject.toml and VERSION are read from it
     environment: *env
     volumes: *volumes
     ports:
