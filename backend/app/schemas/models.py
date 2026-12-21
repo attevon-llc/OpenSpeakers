@@ -29,3 +29,22 @@ class ModelInfo(BaseModel):
     supports_cloning: bool
     standby: bool = False  # if True, model stays loaded between requests
     keep_alive_seconds_remaining: float | None = None  # None = no TTL set; -1 or inf = indefinite
+
+
+class GpuMemory(BaseModel):
+    index: int
+    vram_used_gb: float | None
+    vram_total_gb: float | None
+
+
+class ModelState(BaseModel):
+    id: str
+    state: str  # "idle" | "loading" | "loaded" | "unloading"
+    vram_used_gb: float | None = None
+    last_used_at: str | None = None
+
+
+class ModelsStatus(BaseModel):
+    gpu: GpuMemory
+    idle_unload_seconds: int
+    models: list[ModelState]

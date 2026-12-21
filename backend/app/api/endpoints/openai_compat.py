@@ -182,15 +182,6 @@ async def openai_speech(req: OpenAISpeechRequest, db: Session = Depends(get_db))
 @router.get("/v1/models")
 def openai_list_models():
     """OpenAI-compatible model list."""
-    from app.models.manager import ModelManager
-
-    manager = ModelManager.get_instance()
-    models = [
-        {"id": "tts-1", "object": "model", "owned_by": "openspeakers"},
-        {"id": "tts-1-hd", "object": "model", "owned_by": "openspeakers"},
-        *[
-            {"id": mid, "object": "model", "owned_by": "openspeakers"}
-            for mid in manager.registered_ids
-        ],
-    ]
+    ids = [name for spec in get_registry().values() for name in (spec.id, *spec.aliases)]
+    models = [{"id": i, "object": "model", "owned_by": "openspeakers"} for i in ids]
     return {"object": "list", "data": models}

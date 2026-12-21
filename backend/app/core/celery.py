@@ -14,7 +14,13 @@ celery_app = Celery(
     "open_speakers",
     broker=settings.CELERY_BROKER_URL,
     backend=settings.CELERY_RESULT_BACKEND,
-    include=["app.tasks.tts_tasks", "app.tasks.eval_tasks", "app.tasks.asr_tasks"],
+    include=[
+        "app.tasks.tts_tasks",
+        "app.tasks.residency_tasks",
+        "app.tasks.eval_tasks",
+        "app.tasks.asr_tasks",
+        "app.gpu.control",  # registers the eviction remote control command
+    ],
 )
 
 celery_app.conf.update(

@@ -1,32 +1,75 @@
-"""Model listing and status endpoints."""
+"""Model listing, status, and load/unload requests.
+
+The API never loads a model: it reads the state the workers publish and queues their work.
+"""
 
 from __future__ import annotations
-
-import math
 
 from fastapi import APIRouter, Body, HTTPException
 from pydantic import BaseModel, Field
 
-from app.core.registry import get_registry, model_info
-from app.models.manager import ModelManager
-from app.schemas.models import ModelInfo
+from app.api.endpoints.system import _get_pynvml_info
+from app.core.config import settings
+from app.core.registry import ModelSpec, get_registry, model_info
+from app.gpu.state import read_states
+from app.schemas.models import GpuMemory, ModelInfo, ModelsStatus, ModelState
+from app.tasks import residency_tasks
 
 router = APIRouter(prefix="/models", tags=["models"])
+
+
+def _describe(spec: ModelSpec, states: dict[str, dict]) -> ModelInfo:
+    info = model_info(spec)
+    state = states.get(spec.id)
+    if state:
+        info["status"] = state["state"]
+        info["is_loaded"] = state["state"] == "loaded"
+        info["keep_alive_seconds_remaining"] = state.get("keep_alive_seconds_remaining")
+    return ModelInfo(**info)
+
+
+def _spec_or_404(model_id: str) -> ModelSpec:
+    spec = get_registry().get(model_id)
+    if spec is None:
+        raise HTTPException(status_code=404, detail=f"Model {model_id!r} not found")
+    return spec
 
 
 @router.get("", response_model=list[ModelInfo])
 def list_models() -> list[ModelInfo]:
     """List all enabled TTS models and their current status."""
-    return [ModelInfo(**model_info(spec)) for spec in get_registry().values()]
+    states = read_states()
+    return [_describe(spec, states) for spec in get_registry().values()]
+
+
+@router.get("/status", response_model=ModelsStatus)
+def models_status() -> ModelsStatus:
+    """GPU memory and the load state of every model, for polling."""
+    gpu = _get_pynvml_info(settings.GPU_DEVICE_ID)
+    states = read_states()
+    return ModelsStatus(
+        gpu=GpuMemory(
+            index=settings.GPU_DEVICE_ID,
+            vram_used_gb=gpu.get("vram_used_gb"),
+            vram_total_gb=gpu.get("vram_total_gb"),
+        ),
+        idle_unload_seconds=settings.MODEL_IDLE_TIMEOUT,
+        models=[
+            ModelState(
+                id=model_id,
+                state=states.get(model_id, {}).get("state", "idle"),
+                vram_used_gb=states.get(model_id, {}).get("vram_used_gb"),
+                last_used_at=states.get(model_id, {}).get("last_used_at"),
+            )
+            for model_id in get_registry()
+        ],
+    )
 
 
 @router.get("/{model_id}", response_model=ModelInfo)
 def get_model(model_id: str) -> ModelInfo:
     """Get info and status for a specific model."""
-    spec = get_registry().get(model_id)
-    if spec is None:
-        raise HTTPException(status_code=404, detail=f"Model {model_id!r} not found")
-    return ModelInfo(**model_info(spec))
+    return _describe(_spec_or_404(model_id), read_states())
 
 
 class ModelLoadRequest(BaseModel):
@@ -34,44 +77,24 @@ class ModelLoadRequest(BaseModel):
         None,
         description=(
             "Seconds to keep model in GPU VRAM. "
-            "-1 = indefinite, 0 = clear TTL (use idle timeout), None = server default."
+            "-1 = until another model needs the GPU, None or 0 = the idle timeout."
         ),
     )
 
 
-@router.post("/{model_id}/load", response_model=ModelInfo)
+@router.post("/{model_id}/load", response_model=ModelInfo, status_code=202)
 def load_model(
     model_id: str,
     req: ModelLoadRequest = Body(default_factory=ModelLoadRequest),
 ) -> ModelInfo:
-    """Pre-warm a model into GPU VRAM.
-
-    Useful for 'wake' operations before a burst of requests.
-    Set keep_alive=-1 to keep the model loaded indefinitely.
-    """
-    manager = ModelManager.get_instance()
-    if model_id not in manager.registered_ids:
-        raise HTTPException(status_code=404, detail=f"Model {model_id!r} not found")
-    try:
-        manager.load_model(model_id)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-
-    if req.keep_alive is not None:
-        manager.set_keep_alive(model_id, req.keep_alive)
-
-    status = {**model_info(get_registry()[model_id]), **manager.get_status(model_id)}
-    remaining = status.get("keep_alive_seconds_remaining")
-    if remaining == math.inf:
-        status["keep_alive_seconds_remaining"] = -1  # JSON-serialisable sentinel
-    return ModelInfo(**status)
+    """Ask the model's worker to load it. Poll /api/models/status for progress."""
+    spec = _spec_or_404(model_id)
+    residency_tasks.load_model.apply_async(args=[model_id, req.keep_alive], queue=spec.queue)
+    return _describe(spec, read_states())
 
 
-@router.delete("/{model_id}/load", status_code=204)
+@router.delete("/{model_id}/load", status_code=202)
 def unload_model(model_id: str) -> None:
-    """Force-unload a model from GPU VRAM (ignores standby / keep_alive)."""
-    manager = ModelManager.get_instance()
-    if model_id not in manager.registered_ids:
-        raise HTTPException(status_code=404, detail=f"Model {model_id!r} not found")
-    if manager.current_model_id == model_id:
-        manager.unload_all(respect_standby=False)
+    """Ask the model's worker to unload it (standby models too)."""
+    spec = _spec_or_404(model_id)
+    residency_tasks.unload_model.apply_async(args=[model_id], queue=spec.queue)
