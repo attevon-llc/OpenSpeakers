@@ -38,13 +38,16 @@ submitting.
 ### Submitting a Pull Request
 
 1. Fork the repository and create a branch from `main`.
-2. Follow the code style (Python: ruff; Frontend: Prettier/svelte-check).
+2. Follow the code style (Python: ruff; Frontend: Prettier/svelte-check; hooks are never skipped).
 3. Add or update tests for any new backend logic.
-4. Run the full test suite before opening your PR:
+4. Run the hooks and the full test suite before opening your PR:
+
    ```bash
+   pre-commit run --all-files
    docker compose exec backend pytest tests/ -v
    docker compose exec frontend npm run check
    ```
+
 5. Fill out the PR template completely, including the sign-off checkbox.
 6. Target the `main` branch.
 
@@ -52,7 +55,7 @@ submitting.
 
 Use [Conventional Commits](https://www.conventionalcommits.org/):
 
-```
+```text
 feat(tts): add streaming support for Orpheus 3B
 fix(worker): prevent VRAM leak after model unload
 docs: update model VRAM table in README
