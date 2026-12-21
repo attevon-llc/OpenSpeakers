@@ -533,3 +533,20 @@ GPU pass on 2026-12-21 (host GPU 0, 11 GB cap), cut short when the card was reca
 - Left to restore after that run: recreate the backend without the GPU overrides
   (`docker compose up -d --no-deps backend`), then pin `kokoro` and `f5-tts` to GPU 1 again, and
   delete the `zz-verify` voice and its jobs.
+
+GPU pass on 2026-12-21, 13:19 to 13:35 UTC (host GPU 1, one model at a time, 8 GB cap on the
+workers started with overrides):
+
+- From the Open WebUI container: Kokoro speech, a saved voice on F5-TTS and transcription work.
+- Headless Chromium on the deployed UI, no console errors: cloned a voice from an uploaded clip,
+  generated and played with it (similarity 0.79 and 0.76), ran and played an F5-TTS two-speaker
+  script, and a five-turn long Kokoro script (833 characters, 51 s of audio).
+- Qwen3 0.6B spoke with that cloned voice (similarity 0.61).
+- VibeVoice 0.5B websocket chunks: 72 chunks, first after 72 s including the model load; warm,
+  40 chunks, first after 0.6 s.
+- Orpheus 3B does not load under an 8 GB cap: vLLM has 0.25 GiB left for the KV cache and needs
+  0.88 GiB at a sequence length of 8192. The model lists 7 GB in its settings, so admission lets it
+  try. A second generation in one load is still not verified.
+- Still not verified: Fish chunks, the Orpheus decoder-card fix on a card other than the first.
+- Left over: the voices `zz-verify` and `zz-ui-clone` and the verification jobs from 12:55 to
+  13:35 UTC are still in the library and history; their deletion was not permitted in this session.
