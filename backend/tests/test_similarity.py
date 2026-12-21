@@ -93,6 +93,22 @@ def test_reference_similarity_propagates_errors(monkeypatch: pytest.MonkeyPatch)
         sim.reference_similarity("a.wav", "b.wav")
 
 
+def test_load_audio_downmixes_resamples_and_pads(tmp_path) -> None:
+    """Real decode of a WAV: it must not depend on torchaudio.load (TorchCodec)."""
+    import soundfile as sf
+
+    path = tmp_path / "stereo.wav"
+    tone = 0.2 * np.sin(2 * np.pi * 220.0 * np.arange(24000) / 24000)
+    sf.write(str(path), np.stack([tone, tone], axis=1), 24000)
+
+    audio = sim.load_audio_mono_16k(path)
+
+    assert audio.dtype == np.float32
+    assert audio.shape == (32000,)  # one second at 16 kHz, padded to two
+    assert np.abs(audio[:16000]).max() == pytest.approx(0.2, abs=0.02)
+    assert np.all(audio[16000:] == 0)
+
+
 @pytest.mark.skipif(
     os.environ.get("RUN_SPEECHBRAIN_TESTS") != "1",
     reason="set RUN_SPEECHBRAIN_TESTS=1 to exercise real speechbrain inference",
