@@ -17,7 +17,7 @@ Two execution paths are tried, in order:
    shells out to ``docker compose exec -T worker-kokoro python -m
    app.eval.cli REF GEN`` (when present) or runs the equivalent inline
    Python via ``docker compose exec``. The audio paths are copied into
-   ``/tmp`` inside the container via ``docker cp`` first so the worker can
+   the audio folder inside the container via ``docker cp`` first so the worker can
    read them without sharing a volume.
 
 Exit codes:
@@ -31,7 +31,6 @@ import argparse
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 WORKER_CONTAINER = "worker-kokoro"
@@ -50,7 +49,7 @@ def _try_in_process(ref: Path, gen: Path) -> float | None:
     "not installed" condition.
     """
     try:
-        from app.eval.similarity import reference_similarity  # type: ignore
+        from app.eval.similarity import reference_similarity  # type: ignore[import-not-found]
     except ImportError:
         return None
     return float(reference_similarity(str(ref), str(gen)))
@@ -76,42 +75,53 @@ def _try_via_docker(ref: Path, gen: Path) -> float | None:
     container_id = probe.stdout.strip().splitlines()[0]
     # Stage the audio files inside the container so paths resolve regardless
     # of host bind mounts.
-    with tempfile.TemporaryDirectory(prefix="speakersim_") as _:
-        in_container_ref = f"/tmp/_sim_ref{ref.suffix or '.wav'}"
-        in_container_gen = f"/tmp/_sim_gen{gen.suffix or '.wav'}"
-        for src, dst in ((ref, in_container_ref), (gen, in_container_gen)):
-            cp = subprocess.run(
-                ["docker", "cp", str(src), f"{container_id}:{dst}"],
-                capture_output=True,
-                text=True,
-            )
-            if cp.returncode != 0:
-                _err(f"docker cp failed: {cp.stderr.strip()}")
-                return None
-
-        # Run the in-container similarity computation. Print only the
-        # number; we'll parse the last line of stdout below.
-        snippet = (
-            "from app.eval.similarity import reference_similarity; "
-            f"print(reference_similarity({in_container_ref!r}, {in_container_gen!r}))"
-        )
-        run = subprocess.run(
-            [
-                "docker", "compose", "exec", "-T", WORKER_CONTAINER,
-                "python", "-c", snippet,
-            ],
+    in_container_ref = f"/app/audio_output/_sim_ref{ref.suffix or '.wav'}"
+    in_container_gen = f"/app/audio_output/_sim_gen{gen.suffix or '.wav'}"
+    for src, dst in ((ref, in_container_ref), (gen, in_container_gen)):
+        cp = subprocess.run(
+            ["docker", "cp", str(src), f"{container_id}:{dst}"],
             capture_output=True,
             text=True,
         )
-        if run.returncode != 0:
-            _err(f"docker compose exec failed: {run.stderr.strip()}")
+        if cp.returncode != 0:
+            _err(f"docker cp failed: {cp.stderr.strip()}")
             return None
-        last_line = run.stdout.strip().splitlines()[-1]
-        try:
-            return float(last_line)
-        except ValueError:
-            _err(f"could not parse similarity from container output: {run.stdout!r}")
-            return None
+
+    # Run the in-container similarity computation. Print only the
+    # number; we'll parse the last line of stdout below.
+    snippet = (
+        "from app.eval.similarity import reference_similarity; "
+        f"print(reference_similarity({in_container_ref!r}, {in_container_gen!r}))"
+    )
+    run = subprocess.run(
+        [
+            "docker",
+            "compose",
+            "exec",
+            "-T",
+            WORKER_CONTAINER,
+            "python",
+            "-c",
+            snippet,
+        ],
+        capture_output=True,
+        text=True,
+    )
+    # The audio volume outlives the container, so the staged copies are removed.
+    staged = [in_container_ref, in_container_gen]
+    subprocess.run(
+        ["docker", "compose", "exec", "-T", WORKER_CONTAINER, "rm", "-f", *staged],
+        capture_output=True,
+    )
+    if run.returncode != 0:
+        _err(f"docker compose exec failed: {run.stderr.strip()}")
+        return None
+    last_line = run.stdout.strip().splitlines()[-1]
+    try:
+        return float(last_line)
+    except ValueError:
+        _err(f"could not parse similarity from container output: {run.stdout!r}")
+        return None
 
 
 def main() -> int:
