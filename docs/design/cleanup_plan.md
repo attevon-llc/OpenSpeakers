@@ -519,3 +519,17 @@ Left:
 - Fixed without a GPU, so still to be watched on a card: VibeVoice 7B's worker now restarts on
   unload (a CPU run with the 1.5B weights shows Python releasing every tensor, so what stays is in
   torch's GPU allocator); an error on the Orpheus or CosyVoice generation thread now fails the job.
+
+GPU pass on 2026-12-21 (host GPU 0, 11 GB cap), cut short when the card was recalled:
+
+- One saved voice cloned by F5-TTS, Chatterbox and CosyVoice 2: ECAPA similarity to the reference
+  0.74, 0.73 and 0.74; a different speaker scores 0.04. All transcripts match the text.
+- Voice conversion with Chatterbox and CosyVoice 2: similarity 0.69 and 0.70, words unchanged.
+- Websocket `audio_chunk` events arrive from CosyVoice 2 (4 chunks, first after 6 s) and Parler
+  (15 chunks, first after 48 s including the model load).
+- Still not verified: Qwen3 0.6B with that voice, VibeVoice 0.5B and Fish chunks, a second Orpheus
+  generation in one load, generating with a cloned voice and a two-speaker script in the browser,
+  speech requested from the Open WebUI container.
+- Left to restore after that run: recreate the backend without the GPU overrides
+  (`docker compose up -d --no-deps backend`), then pin `kokoro` and `f5-tts` to GPU 1 again, and
+  delete the `zz-verify` voice and its jobs.
