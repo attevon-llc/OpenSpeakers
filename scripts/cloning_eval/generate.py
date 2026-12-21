@@ -7,6 +7,8 @@ import urllib.error
 import uuid
 from pathlib import Path
 
+import numpy as np
+import soundfile as sf
 import test_all_models as api  # scripts/ is on PYTHONPATH (run.sh)
 
 # Speaker -> Kokoro preset voice: two female, two male.
@@ -21,6 +23,11 @@ SOURCE_TEXTS = (
     "The harbour was quiet this morning, and the fishing boats rocked gently beside the old pier.",
     "Please remember to bring your library card when you return the books on Thursday afternoon.",
     "Engineers measured the bridge twice before they agreed that the repairs could begin.",
+)
+# Appended to the first clip for models with a reference_min_seconds. Not one of SOURCE_TEXTS, so
+# the same-speaker calibration clips stay independent of the reference.
+EXTRA_REFERENCE_TEXT = (
+    "Later that week the weather turned, and we stayed indoors to read by the fire."
 )
 CLONE_TEXT = (
     "My neighbour planted three apple trees in the garden, and every autumn we share the fruit."
@@ -75,18 +82,40 @@ def make_sources(work: Path, timeout: int) -> dict:
     return sources
 
 
+def add_long_references(work: Path, sources: dict, timeout: int) -> None:
+    """Give every speaker a second, longer reference: the first clip followed by one more."""
+    for speaker, source in sources.items():
+        extra = work / f"source-{speaker}-extra.wav"
+        _speak("kokoro", EXTRA_REFERENCE_TEXT, source["voice"], extra, timeout)
+        first, rate = sf.read(work / source["reference"], dtype="float32")
+        second, _ = sf.read(extra, dtype="float32")
+        long = work / f"source-{speaker}-long.wav"
+        sf.write(long, np.concatenate([first, second]), rate)
+        source["long_reference"] = long.name
+
+
 def make_clone(
-    work: Path, model_id: str, speaker: str, source: dict, timeout: int, asr_timeout: int
+    work: Path,
+    model_id: str,
+    speaker: str,
+    source: dict,
+    timeout: int,
+    asr_timeout: int,
+    long_reference: bool = False,
 ) -> dict:
     """Clone one source with one model, then have the app transcribe the result."""
     needs_tag = api.CLONING_TEXT_OVERRIDE.get(model_id, "").startswith("[S1]")
     text = f"[S1] {CLONE_TEXT}" if needs_tag else CLONE_TEXT
     clone = {"model": model_id, "source": speaker, "text": CLONE_TEXT, "audio": None}
+    reference, clone["reference_text"] = source["reference"], source["text"]
+    if long_reference:
+        reference = source["long_reference"]
+        clone["reference_text"] = f"{source['text']} {EXTRA_REFERENCE_TEXT}"
     clip = work / f"clone-{model_id}-{speaker}.wav"
     voices: list[str] = []
     try:
         voice_id, transcript, status = _upload_and_transcribe(
-            model_id, work / source["reference"], asr_timeout, voices
+            model_id, work / reference, asr_timeout, voices
         )
         clone.update(source_transcript=transcript, source_transcript_status=status)
         _speak(model_id, text, voice_id, clip, timeout)
@@ -108,8 +137,11 @@ def generate(work: Path, models: list[str], timeout: int, asr_timeout: int) -> d
     for old in [*work.glob("source-*.wav"), *work.glob("clone-*.wav")]:
         old.unlink()
     sources = make_sources(work, timeout)
+    need_long = {m["id"] for m in api.api_get("/models") if m.get("reference_min_seconds")}
+    if need_long & set(models):
+        add_long_references(work, sources, timeout)
     clones = [
-        make_clone(work, model_id, speaker, source, timeout, asr_timeout)
+        make_clone(work, model_id, speaker, source, timeout, asr_timeout, model_id in need_long)
         for model_id in models
         for speaker, source in sources.items()
     ]
