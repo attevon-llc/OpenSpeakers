@@ -10,6 +10,7 @@ import io
 import logging
 from pathlib import Path
 
+from app.models._pcm import pcm16
 from app.models._ref_audio import check_length, prepare_reference_to_file
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
@@ -21,7 +22,7 @@ class CosyVoice2Model(TTSModelBase):
     model_name = "CosyVoice 2.0"
     description = "FunAudioLLM CosyVoice 2.0 — zero-shot cloning, style instructions"
     supports_voice_cloning = True
-    supports_streaming = False  # generate() collects all chunks; stream_generate not implemented
+    supports_streaming = True
     supports_speed = True
     supported_languages = ["en", "zh", "ja", "ko", "fr", "de", "es", "it", "ru"]
     hf_repo = "FunAudioLLM/CosyVoice2-0.5B"
@@ -94,6 +95,15 @@ class CosyVoice2Model(TTSModelBase):
     _DEFAULT_ZERO_SHOT_REF = "/opt/cosyvoice/asset/zero_shot_prompt.wav"
 
     def generate(self, request: GenerateRequest) -> GenerateResult:
+        return self._result([chunk["tts_speech"] for chunk in self._speak(request, stream=False)])
+
+    def stream_generate(self, request: GenerateRequest):
+        """Upstream can only change the speed of a whole utterance, so that one is not streamed."""
+        for chunk in self._speak(request, stream=request.speed == 1.0):
+            yield pcm16(chunk["tts_speech"].cpu().numpy())
+
+    def _speak(self, request: GenerateRequest, *, stream: bool):
+        """Upstream's chunks for this request."""
         if not self._loaded or self._model is None:
             raise RuntimeError("CosyVoice 2.0 is not loaded")
 
@@ -128,12 +138,9 @@ class CosyVoice2Model(TTSModelBase):
 
         if "seed" in request.extra:
             torch.manual_seed(int(request.extra["seed"]))
-        all_audio = [
-            chunk["tts_speech"]
-            for chunk in self._infer(request, ref_text, instruct_text, prompt_wav_path, ref_audio)
-        ]
-
-        return self._result(all_audio)
+        yield from self._infer(
+            request, ref_text, instruct_text, prompt_wav_path, ref_audio, stream=stream
+        )
 
     def _result(self, chunks: list) -> GenerateResult:
         import torch
@@ -164,12 +171,14 @@ class CosyVoice2Model(TTSModelBase):
         instruct_text: str,
         prompt_wav_path: str,
         ref_audio: str,
+        *,
+        stream: bool,
     ):
         """The inference mode the request calls for, as upstream's chunk generator."""
         speed = request.speed
         if request.extra.get("cross_lingual") and not instruct_text:
             yield from self._model.inference_cross_lingual(
-                request.text, prompt_wav_path, stream=False, speed=speed
+                request.text, prompt_wav_path, stream=stream, speed=speed
             )
         elif instruct_text:
             # Voice-design mode: shape voice with a natural-language instruction.
@@ -178,7 +187,7 @@ class CosyVoice2Model(TTSModelBase):
             if not instruct_text.endswith("<|endofprompt|>"):
                 instruct_text += "<|endofprompt|>"
             yield from self._model.inference_instruct2(
-                request.text, instruct_text, prompt_wav_path, stream=False, speed=speed
+                request.text, instruct_text, prompt_wav_path, stream=stream, speed=speed
             )
         elif ref_text:
             # Zero-shot cloning with the user's reference transcript — the
@@ -187,7 +196,7 @@ class CosyVoice2Model(TTSModelBase):
                 request.text,
                 prompt_text=ref_text,
                 prompt_wav=prompt_wav_path,
-                stream=False,
+                stream=stream,
                 speed=speed,
             )
         else:
@@ -222,7 +231,7 @@ class CosyVoice2Model(TTSModelBase):
                     "",
                     "",
                     zero_shot_spk_id=spk_id,
-                    stream=False,
+                    stream=stream,
                     speed=speed,
                 )
             else:
@@ -230,7 +239,7 @@ class CosyVoice2Model(TTSModelBase):
                     request.text,
                     prompt_text="",
                     prompt_wav=prompt_wav_path,
-                    stream=False,
+                    stream=stream,
                     speed=speed,
                 )
 

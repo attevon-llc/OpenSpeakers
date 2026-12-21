@@ -203,7 +203,7 @@ models:
     group: fish
     tier: quality
     supports_cloning: true
-    supports_streaming: false
+    supports_streaming: true
     languages: ["en", "zh", "ja", "ko", "es", "pt", "ar", "ru", "fr", "de", "sv", "it", "tr", "no", "nl", "cy", "eu", "ca", "da", "gl", "ta", "hu", "fi", "pl", "et", "hi", "la", "ur", "th", "vi", "jw", "bn", "yo", "xsl", "cs", "sw", "nn", "he", "ms", "uk", "id", "kk", "bg", "lv", "my", "tl", "sk", "ne", "fa", "af", "el", "bo", "hr", "ro", "sn", "mi", "yi", "am", "be", "km", "is", "az", "sd", "br", "sq", "ps", "mn", "ht", "ml", "sr", "sa", "te", "ka", "bs", "pa", "lt", "kn", "si", "hy", "mr", "as", "gu", "fo"]
     license: FISH_AUDIO_RESEARCH  # Non-commercial: https://github.com/fishaudio/fish-speech/blob/main/LICENSE
     vram_gb: 8.0
@@ -361,7 +361,7 @@ models:
     group: f5
     tier: quality
     supports_cloning: true
-    supports_streaming: false
+    supports_streaming: true
     requires_voice: true
     languages: ["en", "zh", "ja", "ko", "fr", "de", "es", "it", "ru"]
     license: Apache-2.0
@@ -385,7 +385,7 @@ models:
     group: f5
     tier: quality
     supports_cloning: false
-    supports_streaming: false
+    supports_streaming: true
     free_voice: true
     languages: [en]
     license: Apache-2.0

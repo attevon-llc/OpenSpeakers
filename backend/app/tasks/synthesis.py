@@ -19,8 +19,6 @@ from app.models.base import GenerateRequest, SpeakerVoice, TTSModelBase
 from app.services import stitch
 from app.services.script import Turn, native_chunks, split_marked, split_text, split_turns
 
-STREAM_RATE = 24000
-
 
 class Cancelled(Exception):
     pass
@@ -87,6 +85,7 @@ def run(
 ) -> tuple[bytes, float, str]:
     """Return (audio, seconds, format). ``part_done`` may raise Cancelled."""
     streaming = getattr(model, "supports_streaming", False)
+    rate = getattr(model, "stream_sample_rate", 24000)
     chunk_index = 0
 
     def emit(pcm16: bytes) -> None:
@@ -96,7 +95,7 @@ def run(
                 "type": "audio_chunk",
                 "chunk_data": base64.b64encode(pcm16).decode("ascii"),
                 "chunk_index": chunk_index,
-                "sample_rate": STREAM_RATE,
+                "sample_rate": rate,
             }
         )
         chunk_index += 1
@@ -111,7 +110,7 @@ def run(
         call = calls[index]
         if streaming and call.turns is None:
             if index:
-                gap = stitch.silence(call.speaker != calls[index - 1].speaker, STREAM_RATE)
+                gap = stitch.silence(call.speaker != calls[index - 1].speaker, rate)
                 emit(gap.astype(np.int16).tobytes())
             chunks = []
             for pcm16 in model.stream_generate(call.request):
@@ -121,8 +120,8 @@ def run(
             if len(calls) == 1:
                 pcm = b"".join(chunks)
                 part_done(done, len(calls))
-                return _pcm_wav(pcm, STREAM_RATE), len(pcm) / 2 / STREAM_RATE, "wav"
-            parts[index] = stitch.Part(call.speaker, samples, STREAM_RATE)
+                return _pcm_wav(pcm, rate), len(pcm) / 2 / rate, "wav"
+            parts[index] = stitch.Part(call.speaker, samples, rate)
         else:
             if call.turns is None:
                 result = model.generate(call.request)

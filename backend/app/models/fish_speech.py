@@ -27,6 +27,7 @@ from typing import Any
 import numpy as np
 
 from app.core.config import settings
+from app.models._pcm import pcm16
 from app.models._ref_audio import prepare_reference_to_file
 from app.models.base import GenerateRequest, GenerateResult, SpeakerVoice, TTSModelBase
 
@@ -54,7 +55,8 @@ class FishSpeechModel(TTSModelBase):
     model_name = "Fish Audio S2-Pro"
     description = "Fish Audio S2-Pro — zero-shot voice cloning, emotion tags, 80+ languages"
     supports_voice_cloning = True
-    supports_streaming = False
+    supports_streaming = True
+    stream_sample_rate = 44100
     supports_speed = True  # post-processed via librosa.effects.time_stretch
     supported_languages = _LANGUAGE_CODES.split()
     hf_repo = "fishaudio/s2-pro"
@@ -226,6 +228,17 @@ class FishSpeechModel(TTSModelBase):
 
     def generate(self, request: GenerateRequest) -> GenerateResult:
         """Synthesize speech using Fish Speech TTSInferenceEngine."""
+        return self._render(request.text, self._references(request), request)
+
+    def stream_generate(self, request: GenerateRequest):
+        """One chunk per ``chunk_length`` batch of text, as the engine finishes it."""
+        references = self._references(request)
+        for result in self._infer(request.text, references, request, streaming=True):
+            if result.code == "segment" and result.audio:
+                self.stream_sample_rate, audio = result.audio
+                yield pcm16(self._at_speed(np.asarray(audio, np.float32), request.speed))
+
+    def _references(self, request: GenerateRequest) -> list:
         references: list = []
         if request.voice_id and Path(request.voice_id).exists():
             ref_text = request.extra.get("ref_text", "")
@@ -243,7 +256,7 @@ class FishSpeechModel(TTSModelBase):
                     "the VoiceProfile.",
                     request.voice_id,
                 )
-        return self._render(request.text, references, request)
+        return references
 
     def generate_dialogue(
         self,
@@ -273,8 +286,8 @@ class FishSpeechModel(TTSModelBase):
         )
         return ServeReferenceAudio(audio=cleaned_path.read_bytes(), text=ref_text)
 
-    def _render(self, text: str, references: list, request: GenerateRequest) -> GenerateResult:
-        import soundfile as sf
+    def _infer(self, text: str, references: list, request: GenerateRequest, *, streaming: bool):
+        """The engine's results for this request; errors are raised."""
         from fish_speech.utils.schema import ServeTTSRequest
 
         if not self._loaded or self._engine is None:
@@ -295,14 +308,29 @@ class FishSpeechModel(TTSModelBase):
             "top_p": float(request.extra.get("top_p", 0.8)),
             "repetition_penalty": float(request.extra.get("repetition_penalty", 1.1)),
             "format": "wav",
-            "streaming": False,
+            "streaming": streaming,
             "use_memory_cache": "on",
         }
         seed = request.extra.get("seed")
         if seed is not None:
             tts_kwargs["seed"] = int(seed)
 
-        tts_request = ServeTTSRequest(**tts_kwargs)
+        for result in self._engine.inference(ServeTTSRequest(**tts_kwargs)):
+            if result.code == "error":
+                raise RuntimeError(f"Fish Speech generation error: {result.error}")
+            yield result
+
+    @staticmethod
+    def _at_speed(audio: np.ndarray, speed: float) -> np.ndarray:
+        """The engine has no speed setting, so the audio is time-stretched."""
+        if not speed or abs(speed - 1.0) <= 1e-3:
+            return audio
+        import librosa
+
+        return librosa.effects.time_stretch(audio, rate=speed)
+
+    def _render(self, text: str, references: list, request: GenerateRequest) -> GenerateResult:
+        import soundfile as sf
 
         # Collect audio segments from the generator
         # InferenceResult: code="header"|"segment"|"final"|"error"
@@ -310,9 +338,7 @@ class FishSpeechModel(TTSModelBase):
         audio_segments: list[np.ndarray] = []
         sample_rate = 44100
 
-        for result in self._engine.inference(tts_request):
-            if result.code == "error":
-                raise RuntimeError(f"Fish Speech generation error: {result.error}")
+        for result in self._infer(text, references, request, streaming=False):
             if result.code == "header" and result.audio:
                 sample_rate = result.audio[0]
             elif result.code in ("segment", "final") and result.audio:
@@ -329,13 +355,7 @@ class FishSpeechModel(TTSModelBase):
         if full_audio.dtype != np.float32:
             full_audio = full_audio.astype(np.float32)
 
-        # Fish Speech doesn't accept a speed kwarg — post-process with
-        # librosa.effects.time_stretch on the float audio array (not the bytes)
-        # when the request asks for non-1.0 speed.
-        if request.speed and abs(request.speed - 1.0) > 1e-3:
-            import librosa
-
-            full_audio = librosa.effects.time_stretch(full_audio, rate=request.speed)
+        full_audio = self._at_speed(full_audio, request.speed)
 
         duration = len(full_audio) / sample_rate
 

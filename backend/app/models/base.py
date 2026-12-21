@@ -73,6 +73,7 @@ class TTSModelBase(ABC):
     hf_repo: str = ""
     vram_gb_estimate: float = 4.0
     standby: bool = False  # True = keep loaded between requests
+    stream_sample_rate: int = 24000  # of what stream_generate yields
 
     _loaded: bool = False
 
@@ -108,7 +109,7 @@ class TTSModelBase(ABC):
 
         Only available when supports_streaming is True.
         Each yielded value is a bytes object containing 16-bit signed PCM samples
-        at the model's native sample rate (24000 Hz).
+        at ``stream_sample_rate``.
         """
         raise NotImplementedError(f"{self.model_id} does not support streaming generation")
 
