@@ -419,3 +419,71 @@ dialogue mode has two speakers sharing one voice setting.
   model has it (VibeVoice, Dia) and otherwise generates turn by turn, then joins the parts into one
   audio file with progress, playback and download.
 - Each model reports its speaker and length limits; the UI only offers what it can do.
+
+## 13. Model feature gaps
+
+Read-only audit 2026-12-20 of `feat/script-mode` against upstream cards and library source. Nothing was run or listened to.
+State: missing = not reachable from the UI; partly = API only or incomplete; broken = offered but wrong. [W2] = section 8.
+
+Exposed today:
+
+- Kokoro: 7 preset aliases, speed. VibeVoice 0.5B: 12 presets, streaming, cfg, steps.
+- VibeVoice 1.5B: cloning, 4-speaker script, cfg, steps. Fish S2: cloning, 4-speaker script, 6 tags, sampling, seed, speed.
+- Qwen3: 9 speakers, style instruction (presets only), cloning, 10 languages. Orpheus: 7 voices, streaming, 6 tags, temperature, top_p.
+- F5: cloning, speed, steps, CFG, sway, loudness, seed. Chatterbox: English cloning, sampling, seed.
+- CosyVoice 2: cloning with or without transcript, style instruction. Parler: description, 6 presets, seed.
+- Dia: 2-speaker script, cloning, 5 sounds, sampling, seed. ASR: auto transcript with timestamps, editable.
+
+| Model | Gap | State | Source |
+| --- | --- | --- | --- |
+| vibevoice-1.5b | UI always sends cfg 3 / steps 20; the class says 1.3 / 10 and that 3 / 20 destroys speaker match | broken | `frontend/src/lib/params.ts`, `models/vibevoice_1p5b.py` |
+| vibevoice-1.5b | Card supports English and Chinese only; 10 languages listed. "Speaker 0/1" picker is unclear | broken | <https://huggingface.co/microsoft/VibeVoice-1.5B> |
+| vibevoice | 13 of 25 local presets (it, ja, ko, nl, pl, pt pairs, in-Samuel); those languages are listed with no voice | missing | <https://github.com/microsoft/VibeVoice/tree/main/demo/voices/streaming_model> |
+| kokoro | 54 official voices; UI offers 7 (raw names work by API only); no es, hi, it, pt voice in the picker | partly | <https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md> |
+| kokoro | ko and pl listed, not supported (read as English). Voice blending (`a,b`) rejected by `voice_pattern` | broken / missing | <https://github.com/hexgrad/kokoro/blob/main/kokoro/pipeline.py> |
+| chatterbox | Tag chips `[laugh]` etc. belong to Turbo, not the loaded model; Turbo is in the pinned 0.1.6 wheel [W2] | broken | <https://huggingface.co/ResembleAI/chatterbox-turbo> |
+| chatterbox | Multilingual, 23 languages (`mtl_tts`, V2 in 0.1.6; V3 needs a newer release); voice conversion (`vc.py`) | missing | <https://huggingface.co/ResembleAI/chatterbox> |
+| f5-tts | "Remove silence" does nothing: `infer()` applies it only when `file_wave` is passed | broken | <https://github.com/SWivid/F5-TTS/blob/1.2.0/src/f5_tts/api.py> |
+| f5-tts | Default base checkpoint is zh + en; 12 languages listed; community checkpoints for others not loadable | broken / missing | <https://github.com/SWivid/F5-TTS/blob/main/src/f5_tts/infer/SHARED.md> |
+| f5-tts | cross_fade_duration (API only), fix_duration, speech editing | partly / missing | <https://github.com/SWivid/F5-TTS/tree/main/src/f5_tts/infer> |
+| cosyvoice-2 | Instruction passed without `<\|endofprompt\|>`, which upstream's example includes (effect untested) | broken | <https://github.com/FunAudioLLM/CosyVoice/blob/main/example.py> |
+| cosyvoice-2 | `[laughter]` `[breath]` `[cough]` `<strong>` chips; speed; cross-lingual mode; streaming; voice conversion | missing | <https://github.com/FunAudioLLM/CosyVoice/blob/main/cosyvoice/cli/cosyvoice.py> |
+| cosyvoice-2 | Card lists zh en fr es ja ko it ru de; app adds pt, ar and omits it. "Voice design" text is wrong (needs a clip) | broken | <https://huggingface.co/FunAudioLLM/CosyVoice2-0.5B> |
+| qwen3-tts | VoiceDesign (voice from text) and 0.6B variants, weights on disk [W2] | missing | <https://github.com/QwenLM/Qwen3-TTS> |
+| qwen3-tts | temperature, top_p, top_k, max_new_tokens not passed; seed ignored; language "Auto"; x-vector-only choice | missing | <https://github.com/QwenLM/Qwen3-TTS> |
+| qwen3-tts | Speaker descriptions and dialects not shown (API reports all 9 as English); instruction ignored for clones | partly | <https://github.com/QwenLM/Qwen3-TTS> |
+| fish-speech-s2 | Free-form `[tags]` (15,000+, work when typed) shown as 6 chips; 80+ languages listed as 10 | partly | <https://huggingface.co/fishaudio/s2-pro> |
+| fish-speech-s2 | Several reference clips per speaker; streaming; chunk_length, max_new_tokens (API only) | missing / partly | <https://github.com/fishaudio/fish-speech> |
+| orpheus-3b | repetition_penalty, max_tokens (package 1.3 / 1200); `<sniffle>` `<groan>` chips | missing | <https://github.com/canopyai/Orpheus-TTS> |
+| orpheus-3b | Voices `tara` (upstream's first) and `dan` rejected by the 0.1.0 package list; needs an override | missing | <https://pypi.org/project/orpheus-speech/0.1.0/> |
+| orpheus-3b | Multilingual research checkpoints (7 pairs); zero-shot cloning via the pretrained model | missing | <https://github.com/canopyai/Orpheus-TTS> |
+| parler-tts | 34 named speakers (Jon, Lea, Jenna...) for a stable voice; only by typing the name | partly | <https://github.com/huggingface/parler-tts/blob/main/INFERENCE.md> |
+| parler-tts | Streaming (`ParlerTTSStreamer`), temperature | missing | <https://github.com/huggingface/parler-tts/blob/main/INFERENCE.md> |
+| dia-1b | 5 of 21 nonverbal chips; `(whispers)` is not on upstream's list; max_tokens | partly | <https://github.com/nari-labs/dia> |
+| dia-1b | Cloning a two-speaker dialogue from one [S1]/[S2] clip (saved voices go turn by turn) | missing | <https://github.com/nari-labs/dia> |
+| ASR | No transcribe page or `/v1/audio/transcriptions` (section 11); language hint, translate, hotwords, initial_prompt | missing | <https://github.com/SYSTRAN/faster-whisper/tree/v1.2.1> |
+| all | Batch page: no built-in voices, language or model settings. Preset lists show no gender or language | partly | `frontend/src/routes/batch`, `routes/tts` |
+| all | `/v1/audio/speech` fixes `language="en"` and empty `extra` | partly | `backend/app/api/endpoints/openai_compat.py` |
+| all | Seed box shown for every model; ignored by Qwen3, CosyVoice and Orpheus | broken | `frontend/src/lib/params.ts` |
+
+Ordered work list (each with a unit test; paths under `backend/app/` or `frontend/src/`):
+
+1. Wrong output: `lib/params.ts` (1.5B defaults 1.3 / 10, drop speaker picker, Chatterbox and Dia chips); `models/f5_tts.py` (remove silence with the library helper); `models/cosyvoice.py` (append the end-of-prompt token).
+2. Honest metadata: `configs/models.yaml` and each class's `supported_languages` / `help_text` (Kokoro, 1.5B, F5, CosyVoice).
+3. Voices: name, language, gender and description per preset in `configs/models.yaml`, served by `api/endpoints/voices.py`; add the missing ones in `models/{kokoro,vibevoice,orpheus}.py` and Parler; group the picker in `routes/tts`.
+4. Controls and tags: `lib/params.ts` plus the class (Qwen3 sampling and seed, Orpheus repetition and length, CosyVoice speed and tags, Fish and Dia chips); per-model seed flag.
+5. Batch and OpenAI parity: `routes/batch` reusing `ParamFields`; `openai_compat.py` language from the voice.
+6. Bigger modes: section 8 (Turbo, VoiceDesign), then Chatterbox multilingual, CosyVoice cross-lingual, streaming for CosyVoice and Parler, voice conversion.
+
+## 14. Order of work to finish (owner approved all, 2026-12-21)
+
+1. Every current model and the speech-to-text worker pass (local faster-whisper).
+2. Cloning on every cloning model, and model swapping.
+3. Merge Script mode and per-model settings; rebuild and retest.
+4. GPU and model settings in the UI (section 10).
+5. Transcription endpoint (section 11) and a joint test with Open WebUI.
+6. Newer and unused models (sections 8 and 9).
+7. README, CLAUDE.md, CHANGELOG, `docs/MODELS.md`.
+
+Later, not now: move speech-to-text to the OpenTranscribe project's Rust engine for speed, once this
+backend works over the network.
