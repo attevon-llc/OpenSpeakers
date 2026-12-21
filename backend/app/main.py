@@ -22,11 +22,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app import __version__
 from app.api.endpoints.openai_compat import router as openai_compat_router
 from app.api.endpoints.system import router as system_router
 from app.api.router import api_router
 from app.api.websockets import ws_router
 from app.core.config import settings
+from app.core.registry import get_registry
 from app.middleware.request_id import RequestIDMiddleware
 
 # ── Logging ───────────────────────────────────────────────────────────────────
@@ -63,26 +65,8 @@ async def lifespan(_app: FastAPI):
 
     Path(settings.AUDIO_OUTPUT_DIR).mkdir(parents=True, exist_ok=True)
 
-    # Surface models that will silently route to the default "tts" queue because
-    # they lack a QUEUE_MAP entry. Not fatal — the default queue is valid — but a
-    # missing entry usually means a new model was added and the routing wasn't
-    # updated to match the worker that actually has its deps installed.
-    from app.api.endpoints.tts import QUEUE_MAP
-    from app.models.manager import ModelManager
-
-    registered = set(ModelManager.get_instance().registered_ids)
-    unrouted = sorted(m for m in registered if m not in QUEUE_MAP)
-    if unrouted:
-        logger.warning(
-            "Models without explicit QUEUE_MAP entry (falling back to 'tts' queue): %s",
-            ", ".join(unrouted),
-        )
-    stale = sorted(set(QUEUE_MAP) - registered)
-    if stale:
-        logger.warning(
-            "QUEUE_MAP has entries for unregistered models: %s",
-            ", ".join(stale),
-        )
+    # A missing or invalid model registry must stop the start, not the first request.
+    logger.info("Enabled models: %s", ", ".join(get_registry()))
 
     logger.info("OpenSpeakers backend ready")
     yield
@@ -94,7 +78,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title="OpenSpeakers",
     description="Unified TTS and voice cloning API — VibeVoice, Fish Speech, Qwen3, Kokoro",
-    version="0.1.0",
+    version=__version__,
     lifespan=lifespan,
     docs_url="/docs",
     redoc_url="/redoc",

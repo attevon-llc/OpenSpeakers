@@ -30,7 +30,6 @@ def _get_db() -> Session:
 
 @celery_app.task(
     name="asr.transcribe_reference",
-    queue="tts.asr",
     autoretry_for=(Exception,),
     retry_backoff=True,
     max_retries=2,
@@ -73,26 +72,27 @@ def transcribe_reference(voice_profile_id: str) -> dict:
             return {"voice_profile_id": voice_profile_id, "status": "manual"}
 
         try:
-            text, language = transcribe(profile.reference_audio_path)
+            result = transcribe(profile.reference_audio_path)
         except Exception:
             # Re-raise after marking the row failed so Celery's retry kicks
             # in (autoretry_for=Exception, max_retries=2).
             profile.reference_text_status = "failed"
             raise
 
-        profile.reference_text = text
-        profile.reference_language = language
+        profile.reference_text = result.text
+        profile.reference_language = result.language
+        profile.reference_segments = result.segments
         profile.reference_text_status = "ready"
         logger.info(
             "transcribe_reference: profile %s ready (lang=%s, %d chars)",
             voice_profile_id,
-            language,
-            len(text),
+            result.language,
+            len(result.text),
         )
         return {
             "voice_profile_id": voice_profile_id,
             "status": "ready",
-            "language": language,
+            "language": result.language,
         }
     finally:
         try:
@@ -101,3 +101,19 @@ def transcribe_reference(voice_profile_id: str) -> dict:
             logger.exception("transcribe_reference: commit failed for %s", voice_profile_id)
             db.rollback()
         db.close()
+
+
+@celery_app.task(name="asr.align_reference", soft_time_limit=180, time_limit=240)
+def align_reference(voice_profile_id: str) -> dict:
+    """Store the timestamps of a clip whose transcript the user typed. Never touches the text."""
+    from app.asr.whisper import transcribe
+
+    with _get_db() as db:
+        profile = db.get(VoiceProfile, uuid.UUID(voice_profile_id))
+        if profile is None:
+            return {"voice_profile_id": voice_profile_id, "status": "missing"}
+        result = transcribe(profile.reference_audio_path)
+        profile.reference_segments = result.segments
+        profile.reference_language = profile.reference_language or result.language
+        db.commit()
+    return {"voice_profile_id": voice_profile_id, "status": "aligned"}

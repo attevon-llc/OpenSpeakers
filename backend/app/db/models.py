@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from enum import Enum as PyEnum
+from enum import StrEnum
 
 from sqlalchemy import (
     JSON,
@@ -23,7 +23,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
 
-class JobStatus(str, PyEnum):
+class JobStatus(StrEnum):
     PENDING = "pending"
     RUNNING = "running"
     COMPLETE = "complete"
@@ -103,6 +103,8 @@ class VoiceProfile(Base):
         String(16), nullable=False, server_default="pending"
     )
     reference_language: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    # Timestamped transcript of the reference clip (see app.asr.whisper.Transcript).
+    reference_segments: Mapped[list | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
