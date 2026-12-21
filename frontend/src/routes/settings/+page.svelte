@@ -112,21 +112,6 @@
           </select>
         </label>
       </section>
-      <section class="surface space-y-2 p-4 text-body text-fg-2">
-        <h2 class="text-title font-semibold text-fg-1">About</h2>
-        <p>
-          OpenSpeakers is text to speech and voice cloning with open models, on your own GPU.
-          Licensed AGPL-3.0; each model keeps its own licence. Only clone voices you have permission
-          to use.
-        </p>
-        <p class="text-meta text-fg-3">
-          Interface styling adapted from Cropwright (AGPL-3.0). Icons by Lucide (ISC). Fonts Inter
-          and JetBrains Mono (OFL-1.1).
-        </p>
-        <a class="text-accent-text underline" href="/docs" target="_blank" rel="noopener">
-          API documentation
-        </a>
-      </section>
     </div>
   </div>
 </PageShell>
