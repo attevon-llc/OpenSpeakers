@@ -349,3 +349,33 @@ generates audio on GPU 0 and survives a swap.
    (community conversion, unverified provenance).
 
 VibeVoice ASR models are speech recognition and stay out of scope.
+
+## 9. Newer models to add (researched 2026-12-20)
+
+Nothing downloaded or run; VRAM and quality are the publishers' figures unless marked AA ([Artificial Analysis arena](https://artificialanalysis.ai/text-to-speech/leaderboard),
+blind-vote Elo on provider voices, not a cloning test). Card = `https://huggingface.co/<repo>`. All ungated. NC = non-commercial weights.
+vO = [vLLM-Omni latest docs](https://docs.vllm.ai/projects/vllm-omni/en/latest/models/supported_models/) (may be ahead of v0.34.0); SG = [SGLang-Omni](https://github.com/sgl-project/sglang-omni).
+
+| Rank, `hf download` id | Released | Size, VRAM | Clone / stream | Languages, licence | Serve | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 quality+live `BreezeBlue/Breeze-TTS-2` | 2026-08 | 7.7 GB; 7.7 GiB (14.4 fast) | yes, needs transcript / yes | en, zh; NC | vO, own | AA 1232 |
+| 2 quality `fishaudio/drama-3-int4` (unofficial quant) | 2026-10 | 22 GB; fit on 48 GB unverified | yes, needs transcript / yes | many; Fish Community (NC, no hosting for others) | SG | full model AA 1279, first |
+| 3 live `Zyphra/ZONOS3-Mini-hf` | 2026-11 | 2.4 GB; not stated | yes, no transcript / yes | 43; Apache-2.0 | SG, Transformers from source | [vendor benchmark](https://www.zyphra.com/our-work/zonos3-mini); replaces Zonos v0.1 |
+| 4 quality `bosonai/higgs-tts-3-4b` | 2026-06 | 9.3 GB; not stated | yes / yes | 100+; Boson NC | vO, SG | AA 1032; official, replaces our community copy |
+| 5 live `inclusionAI/Ming-3.0-tts-0.5B` | 2026-09 | 3 GB; not stated | yes / not on card | 7; MIT | vO, own repo | AA "Ming-3.0-tts" 1174 (variant not named) |
+| 6 quality `OpenMOSS-Team/MOSS-TTS-Local-Transformer-v1.5` + `OpenMOSS-Team/MOSS-Audio-Tokenizer-v2` | 2026-06 | 9 + 8.5 GB; not stated | yes / yes | 31; Apache-2.0 | SG, own | vendor: steadier cloning than v1.0 on disk |
+| 7 quality `IndexTeam/IndexTTS-2.5` | 2026-08 | 5.5 GB; about 6 GB | yes / not on card | zh, en, ja, es, ar; bilibili licence | own; vO from a native bundle | card only; take instead of IndexTTS-2 |
+| 8 live `software-mansion/Reverb-TTS` | 2026-10 | 6 GB repo; not stated | yes / not on card | 7; CC-BY-NC-4.0 | own | author's [Open TTS Leaderboard](https://huggingface.co/spaces/hf-audio/open_tts_leaderboard) table |
+| 9 live `herimor/voxtream3` | 2026-12 | 1.6 GB; not stated | yes / full (text in, audio out) | 80; CC-BY-NC-4.0 | own | self-reported only; very new |
+
+Order for wave 2: Breeze 2, ZONOS3-Mini, Higgs 3 (official), then Drama 3. These rank above Zonos v0.1, XTTS-v2 and the Higgs conversion in section 8.
+Full `fishaudio/drama-3` (41.5 GB) is not practical here: its [recipe](https://recipes.vllm.ai/fishaudio/drama-3) asks for at least 48 GB, leaving nothing for anything else.
+The int4 card was tested on A100 80 GB and H200 only (GPTQ-Marlin supports Ampere). SG is a second serving stack; section 1a chose our own workers, so try each model's own code first.
+
+Reference transcription with word timestamps: **yes, upgrade from faster-whisper small.**
+
+- Cheapest: stay on faster-whisper, set `WHISPER_MODEL=large-v3-turbo` (`mobiuslabsgmbh/faster-whisper-large-v3-turbo`, 1.6 GB, MIT; the library's own `turbo` alias). Do this first.
+- Best candidate: `CohereLabs/cohere-transcribe-2.0-nano` (2026-12, 0.9 GB, Apache-2.0, 14 languages, word timestamps at 10 ms, Transformers 5.27+, Python 3.11+).
+  Its [card](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) reports lower Open ASR Leaderboard WER than whisper-large-v3 (5.77 vs 8.24); timestamp accuracy and CPU speed are unmeasured here. It does not compare with whisper small.
+- Not chosen: [`moondream/parakeet-ultra`](https://huggingface.co/moondream/parakeet-ultra) (CC-BY-4.0, word timestamps, no Chinese or Japanese);
+  [`Qwen/Qwen3-ASR-0.6B`](https://huggingface.co/Qwen/Qwen3-ASR-0.6B) (needs `Qwen/Qwen3-ForcedAligner-0.6B` for timestamps, 11 languages).
