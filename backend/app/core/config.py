@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import secrets
 from functools import lru_cache
 
 from pydantic import field_validator, model_validator
@@ -13,7 +12,6 @@ class Settings(BaseSettings):
     # Application
     ENVIRONMENT: str = "development"
     # Empty default so we can require it in non-dev at boot time.
-    SECRET_KEY: str = ""
     LOG_LEVEL: str = "INFO"
 
     # Database
@@ -139,20 +137,6 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.CORS_ALLOW_ORIGINS.split(",") if o.strip()]
-
-    @model_validator(mode="after")
-    def _secret_key_required_in_non_dev(self) -> Settings:
-        """Production / staging must supply SECRET_KEY via env. Dev gets an
-        ephemeral random key so local runs never leak a default secret."""
-        if not self.SECRET_KEY:
-            if self.ENVIRONMENT.lower() == "development":
-                self.SECRET_KEY = secrets.token_urlsafe(32)
-            else:
-                raise ValueError(
-                    "SECRET_KEY must be set via environment variable when "
-                    f"ENVIRONMENT={self.ENVIRONMENT!r} (only 'development' auto-generates)"
-                )
-        return self
 
 
 @lru_cache
