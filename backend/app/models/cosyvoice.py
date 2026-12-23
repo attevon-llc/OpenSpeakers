@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import logging
 from pathlib import Path
+from typing import Any
 
 from app.models._pcm import pcm16
 from app.models._ref_audio import check_length, prepare_reference_to_file
@@ -33,7 +34,7 @@ class CosyVoice2Model(TTSModelBase):
     )
 
     def __init__(self) -> None:
-        self._model = None
+        self._model: Any = None
         # Cache of voice_id -> bool, populated on first generation for that
         # profile when no ref_text is available. Keyed by stable id (the
         # voice_id path is effectively the profile id). Cleared on unload().

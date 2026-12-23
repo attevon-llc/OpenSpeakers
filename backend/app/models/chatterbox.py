@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import logging
 from pathlib import Path
+from typing import Any
 
 from app.models import _ref_audio
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
@@ -32,7 +33,7 @@ class ChatterboxModel(TTSModelBase):
     )
 
     def __init__(self) -> None:
-        self._model = None
+        self._model: Any = None
         self._device = "cuda"
         self._default_conds = None
 

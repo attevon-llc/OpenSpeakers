@@ -69,6 +69,11 @@ def _installed_classes() -> dict[str, type[TTSModelBase]]:
     return classes
 
 
+_NOTHING_LOADED = Resolved(  # replaced by every load; nothing here is kept or capped
+    enabled=True, gpu=None, keep_loaded=False, idle_unload_seconds=None, memory_cap_gb=None
+)
+
+
 class ModelManager:
     _instance: ModelManager | None = None
     _singleton_lock = threading.Lock()
@@ -103,7 +108,7 @@ class ModelManager:
         self.current_model_id: str | None = None
         self.current_model: TTSModelBase | None = None
         self.loading_model_id: str | None = None
-        self._resolved: Resolved | None = None  # settings of the current or loading model
+        self._resolved: Resolved = _NOTHING_LOADED  # settings of the current or loading model
         self._gpu = self._loading_gpu = settings.default_gpu  # host indexes
         self._ordinal: int | None = None  # torch's index of the bound card
         self._state_lock = threading.RLock()  # published state; never held during a load
@@ -281,9 +286,9 @@ class ModelManager:
                 self._exit_process()
 
     def _unload_current(self) -> None:
-        if self.current_model is None:
-            return
         model, model_id = self.current_model, self.current_model_id
+        if model is None or model_id is None:
+            return
         logger.info("Unloading model %s", model_id)
         self._publish(model_id, "unloading")
         self.current_model = self.current_model_id = self._keep_until = None

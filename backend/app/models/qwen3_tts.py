@@ -17,7 +17,7 @@ from __future__ import annotations
 import gc
 import io
 import logging
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -257,7 +257,9 @@ class Qwen3TTSModel(TTSModelBase):
         # Pre-clean the reference (mono, 24 kHz, ≤30s). Upstream README advertises
         # a "3-second rapid clone" sweet spot, but the model card notes longer
         # references improve quality. Upstream accepts a (numpy, sr) tuple.
-        audio_arr, ref_sr = prepare_reference(request.voice_id, 24000, max_seconds=30)
+        # generate() calls this only when voice_id is an audio file.
+        path = cast(str, request.voice_id)
+        audio_arr, ref_sr = prepare_reference(path, 24000, max_seconds=30)
 
         clone_kwargs: dict[str, Any] = {
             "text": request.text,

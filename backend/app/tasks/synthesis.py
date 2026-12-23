@@ -9,8 +9,9 @@ from __future__ import annotations
 import base64
 import io
 import wave
-from collections.abc import Callable
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
+from typing import cast
 
 import numpy as np
 
@@ -36,7 +37,7 @@ class Call:
     speaker: int
     request: GenerateRequest
     turns: list[Turn] | None = None  # set for a native multi-speaker call
-    voices: list[SpeakerVoice] | None = None
+    voices: list[SpeakerVoice] = field(default_factory=list)
 
 
 def plan_text(model: TTSModelBase, spec: ModelSpec, request: GenerateRequest) -> list[Call]:
@@ -57,7 +58,8 @@ def _native_call(chunk: list[Turn], speakers: list[GenerateRequest]) -> Call:
         turns = [(order.index(speaker), text) for speaker, text in chunk]
         voices = [
             SpeakerVoice(
-                speakers[s].voice_id,
+                # services.script.voice_error: every speaker has a voice, or none has.
+                cast(str, speakers[s].voice_id),
                 speakers[s].extra.get("ref_text", ""),
                 tuple(speakers[s].extra.get("extra_references", ())),
             )
@@ -70,7 +72,8 @@ def plan_script(spec: ModelSpec, turns: list[Turn], speakers: list[GenerateReque
     """``speakers`` holds each speaker's request without text."""
     voiced = any(s.voice_id for s in speakers)
     if spec.native_speakers and not spec.native_voices and two_speaker_clip(speakers):
-        clip = SpeakerVoice(speakers[0].voice_id, speakers[0].extra["ref_text"])
+        # two_speaker_clip holds only for a saved voice.
+        clip = SpeakerVoice(cast(str, speakers[0].voice_id), speakers[0].extra["ref_text"])
         bare = replace(speakers[0], voice_id=None)
         chunks = native_chunks(turns, spec.max_chunk_chars, spec.native_speakers)
         return [Call(chunk[0][0], bare, chunk, [clip]) for chunk in chunks]
@@ -118,11 +121,11 @@ def run(
         chunk_index += 1
 
     # Speaker by speaker unless streaming: a model may have to swap weights between voices.
-    order = range(len(calls))
+    order: Sequence[int] = range(len(calls))
     if not streaming:
         order = sorted(order, key=lambda i: calls[i].speaker)
 
-    parts: list[stitch.Part | None] = [None] * len(calls)
+    parts: dict[int, stitch.Part] = {}
     for done, index in enumerate(order, 1):
         call = calls[index]
         if streaming and call.turns is None:
@@ -152,5 +155,6 @@ def run(
 
     native = calls[0].turns is not None
     several = len({c.speaker for c in calls}) > 1
-    audio, seconds, _rate = stitch.join(parts, match_levels=several and not native)
+    in_order = [parts[index] for index in range(len(calls))]
+    audio, seconds, _rate = stitch.join(in_order, match_levels=several and not native)
     return audio, seconds, "wav"

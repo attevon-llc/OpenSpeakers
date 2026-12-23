@@ -144,7 +144,7 @@ def transcribe_clip(voice_profile_id: str, clip_id: str) -> dict:
         profile = db.get(VoiceProfile, uuid.UUID(voice_profile_id))
         clips = list(profile.extra_references or []) if profile else []
         clip = next((c for c in clips if c["id"] == clip_id), None)
-        if clip is None:
+        if profile is None or clip is None:
             return {"voice_profile_id": voice_profile_id, "status": "missing"}
         text = transcribe(clip["path"]).text
         db.refresh(profile, with_for_update=True)  # clips may have changed meanwhile

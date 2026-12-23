@@ -12,10 +12,14 @@ import os
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import yaml
 
 from app.core.config import settings
+
+if TYPE_CHECKING:
+    from app.models.base import TTSModelBase
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +71,7 @@ class ModelSpec:
     supports_editing: bool = False  # re-speaks part of a recording
     multi_reference: bool = False  # clones from several clips of one voice
 
-    def load_class(self) -> type:
+    def load_class(self) -> type[TTSModelBase]:
         module, _, name = self.class_path.rpartition(".")
         return getattr(importlib.import_module(module), name)
 

@@ -52,9 +52,10 @@ def visible_gpus(pynvml=None) -> list[GpuInfo]:
     """The allowed cards NVML shows here; empty without a driver. Never one that is not allowed."""
     if pynvml is None:
         try:
-            import pynvml
+            import pynvml as installed
         except ImportError:
             return []
+        pynvml = installed
     try:
         pynvml.nvmlInit()
         cards = []

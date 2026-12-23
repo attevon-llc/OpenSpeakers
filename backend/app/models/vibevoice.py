@@ -14,6 +14,7 @@ import copy
 import io
 import logging
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -85,8 +86,8 @@ class VibeVoiceModel(TTSModelBase):
     )
 
     def __init__(self) -> None:
-        self._model = None
-        self._processor = None
+        self._model: Any = None
+        self._processor: Any = None
         self._device: str = "cuda"
 
     def load(self, device: str = "cuda") -> None:

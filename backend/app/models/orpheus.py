@@ -10,6 +10,7 @@ import contextlib
 import io
 import logging
 import wave
+from typing import Any
 
 from app.gpu.inventory import explicit_device
 from app.gpu.memory import memory_fraction
@@ -45,7 +46,7 @@ class OrpheusTTSModel(TTSModelBase):
     )
 
     def __init__(self) -> None:
-        self._model = None
+        self._model: Any = None
         self._stream_errors: list[BaseException] = []
 
     def load(self, device: str = "cuda") -> None:

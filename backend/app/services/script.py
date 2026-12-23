@@ -68,8 +68,8 @@ def split_marked(text: str, limit: int) -> list[str]:
     joiner = "\n" if "Speaker" in text else " "
     chunks = pieces[:1]
     for previous, piece in zip(pieces, pieces[1:], strict=False):
-        same_speaker = _MARKER.match(previous) and _MARKER.match(piece)
-        same_speaker = same_speaker and previous.split()[0] == piece.split()[0]
+        marked = _MARKER.match(previous) is not None and _MARKER.match(piece) is not None
+        same_speaker = marked and previous.split()[0] == piece.split()[0]
         if not same_speaker and len(chunks[-1]) + len(joiner) + len(piece) <= limit:
             chunks[-1] += joiner + piece
         else:
@@ -84,7 +84,8 @@ def split_turns(turns: Sequence[Turn], limit: int) -> list[Turn]:
 def native_chunks(turns: Sequence[Turn], limit: int, max_speakers: int) -> list[list[Turn]]:
     """Group turns into calls of at most ``limit`` characters and ``max_speakers`` voices."""
     chunks: list[list[Turn]] = []
-    size, speakers = 0, set()
+    size = 0
+    speakers: set[int] = set()
     for speaker, text in split_turns(turns, limit):
         if not chunks or size + len(text) > limit or len(speakers | {speaker}) > max_speakers:
             chunks.append([])

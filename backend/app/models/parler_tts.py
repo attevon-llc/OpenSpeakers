@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 from concurrent.futures import Future, ThreadPoolExecutor
+from typing import Any
 
 from app.gpu.inventory import on_this_gpu
 from app.models._pcm import pcm16
@@ -120,8 +121,8 @@ class ParlerTTSModel(TTSModelBase):
     )
 
     def __init__(self) -> None:
-        self._model = None
-        self._tokenizer = None
+        self._model: Any = None
+        self._tokenizer: Any = None
         self._device = "cuda"
 
     def load(self, device: str = "cuda") -> None:
