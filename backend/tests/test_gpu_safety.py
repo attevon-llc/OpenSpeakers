@@ -88,3 +88,43 @@ def test_a_long_job_that_keeps_finishing_parts_is_not_hung() -> None:
             rig.manager.check_hung()
             rig.manager.still_working()
     assert calls == []
+
+
+def test_a_load_that_never_returns_is_still_caught_by_the_hang_check() -> None:
+    # Fish's loader waits for ever when its loading thread fails (CUDA out of memory). The tick
+    # used to wait for the load lock the hung load held, so the hang check never ran again.
+    started, release = threading.Event(), threading.Event()
+
+    class Hangs(fake_model_class("f5-tts", [])):
+        def load(self, **_kwargs) -> None:
+            started.set()
+            release.wait(10)
+
+    rig = _rig(classes={"f5-tts": Hangs})
+    calls: list[str] = []
+    rig.manager._kill_process = lambda: calls.append("kill")
+    loader = threading.Thread(target=rig.run, args=("f5-tts",))
+    loader.start()
+    assert started.wait(2)
+
+    rig.now += rig.manager.max_session_seconds + 1
+    tick = threading.Thread(target=rig.manager.tick_once)
+    tick.start()
+    tick.join(2)
+    finished = not tick.is_alive()
+    release.set()
+    loader.join(5)
+    tick.join(5)
+
+    assert finished
+    assert calls == ["kill"]
+
+
+def test_a_tick_without_a_load_still_unloads_an_idle_model() -> None:
+    rig = _rig()
+    rig.run("f5-tts")
+    rig.now += 10_000
+
+    rig.manager.tick_once()
+
+    assert rig.manager.current_model_id is None

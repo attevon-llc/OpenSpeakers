@@ -402,9 +402,20 @@ class ModelManager:
         while True:
             time.sleep(_TICK_SECONDS)
             try:
-                self.check_hung()
-                self.publish_heartbeat()
-                self.unload_idle()
-                self.refresh_settings()  # last: a database outage must not stop the rest
+                self.tick_once()
             except Exception:
                 logger.exception("Model residency tick failed")
+
+    def tick_once(self) -> None:
+        self.check_hung()
+        self.publish_heartbeat()
+        # A load holds the load lock for minutes, and a hung one for ever (Fish's loader waits
+        # without end when its thread fails). Waiting for it here would stop the hang check above,
+        # so the steps that need it skip this tick; there is nothing to unload mid-load anyway.
+        if not self._load_lock.acquire(blocking=False):
+            return
+        try:
+            self.unload_idle()
+            self.refresh_settings()  # last: a database outage must not stop the rest
+        finally:
+            self._load_lock.release()
