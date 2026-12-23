@@ -134,11 +134,6 @@ def gpu_env_name(queue: str) -> str:
     return f"GPU_DEVICE_ID_{group.upper()}"
 
 
-def gpu_for(spec: ModelSpec) -> int:
-    """Host GPU index of the model's worker; GPU_DEVICE_ID unless the worker has its own."""
-    return int(os.environ.get(gpu_env_name(spec.queue)) or settings.GPU_DEVICE_ID)
-
-
 def queue_names() -> list[str]:
     return sorted({spec.queue for spec in _all_specs().values()})
 

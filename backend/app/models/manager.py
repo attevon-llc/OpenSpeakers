@@ -130,10 +130,6 @@ class ModelManager:
     def existing(cls) -> ModelManager | None:
         return cls._instance
 
-    @property
-    def registered_ids(self) -> list[str]:
-        return list(self._classes)
-
     def _lease_for(self, gpu: int) -> GpuLease:
         if self._lease_override:
             return self._lease_override

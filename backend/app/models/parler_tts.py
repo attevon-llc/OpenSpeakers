@@ -224,7 +224,3 @@ class ParlerTTSModel(TTSModelBase):
                 if chunk.size:
                     yield pcm16(chunk)
         run.result()  # raises what generation raised
-
-    @classmethod
-    def get_example_voices(cls) -> dict[str, str]:
-        return PARLER_EXAMPLE_VOICES

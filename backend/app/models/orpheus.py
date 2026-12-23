@@ -21,16 +21,6 @@ logger = logging.getLogger(__name__)
 # The README's voices (tara first) plus julia from the 0.1.0 package list, which omits tara and
 # dan. generate_speech does not check the name. https://github.com/canopyai/Orpheus-TTS
 ORPHEUS_VOICES = ["tara", "leah", "jess", "leo", "dan", "mia", "zac", "zoe", "julia"]
-ORPHEUS_EMOTION_TAGS = [
-    "<laugh>",
-    "<chuckle>",
-    "<sigh>",
-    "<cough>",
-    "<sniffle>",
-    "<groan>",
-    "<yawn>",
-    "<gasp>",
-]
 DEFAULT_VOICE = "zoe"
 SAMPLE_RATE = 24000
 

@@ -83,12 +83,11 @@ _MODEL_TIMEOUT: dict[str, int] = {
 def _get_model_ids() -> list[str]:
     """Discover registered models at collection time.
 
-    The ModelManager is a singleton so we only hit it once per session, and we
-    skip Kokoro because it's already covered by the fast-path test.
+    Kokoro is skipped because the fast-path test already covers it.
     """
-    from app.models.manager import ModelManager
+    from app.core.registry import get_registry
 
-    return [m for m in ModelManager.get_instance().registered_ids if m != "kokoro"]
+    return [m for m in get_registry() if m != "kokoro"]
 
 
 @pytest.mark.skipif(not _FULL_MATRIX_ENABLED, reason="Set TEST_ALL_MODELS=1 to run")

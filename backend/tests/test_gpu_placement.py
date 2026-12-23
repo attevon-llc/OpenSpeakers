@@ -9,10 +9,11 @@ import types
 import pytest
 
 from app.core.config import settings
-from app.core.registry import get_registry, gpu_for
+from app.core.registry import get_registry
 from app.gpu import inventory
 from app.gpu.lease import redis_lock_factory
 from app.models.manager import ModelManager
+from app.services.model_settings import choose_gpu
 from tests.fakes import FakeRedis, fake_model_class
 from tests.test_residency import Rig
 
@@ -26,9 +27,9 @@ def test_each_worker_group_takes_its_own_gpu(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("GPU_DEVICE_ID_F5", "1")
     monkeypatch.setenv("GPU_DEVICE_ID_KOKORO", "")  # compose passes unset values as empty
     registry = get_registry()
-    assert gpu_for(registry["f5-tts"]) == 1
-    assert gpu_for(registry["kokoro"]) == 0
-    assert gpu_for(registry["vibevoice"]) == 0
+    assert choose_gpu(registry["f5-tts"], None, []) == 1
+    assert choose_gpu(registry["kokoro"], None, []) == 0
+    assert choose_gpu(registry["vibevoice"], None, []) == 0
 
 
 def test_every_queue_has_its_own_env_name() -> None:
