@@ -9,11 +9,37 @@ from pathlib import Path
 from fastapi import UploadFile
 
 from app.core.config import settings
-from app.services.speech import SpeechError
+from app.core.registry import ASR_QUEUE
+from app.db.models import VoiceProfile
+from app.gpu import presence
+from app.services.speech import SpeechError, offline_message
 from app.services.uploads import save_upload
 from app.tasks.asr_tasks import transcribe_upload
 
 logger = logging.getLogger(__name__)
+
+_OFFLINE = offline_message("transcription")
+_SKIPPED = "transcript_error"  # key of a voice's extra_info: why it has no transcript
+
+
+def worker_online() -> bool:
+    return ASR_QUEUE in presence.online_queues()
+
+
+def require_worker() -> None:
+    if not worker_online():
+        raise SpeechError(503, _OFFLINE)
+
+
+def mark_skipped(profile: VoiceProfile) -> None:
+    """Instead of queueing a transcription that would stay pending: say why there is none."""
+    profile.reference_text_status = "failed"
+    profile.extra_info = {**(profile.extra_info or {}), _SKIPPED: _OFFLINE}
+
+
+def clear_skipped(profile: VoiceProfile) -> None:
+    if profile.extra_info and _SKIPPED in profile.extra_info:
+        profile.extra_info = {k: v for k, v in profile.extra_info.items() if k != _SKIPPED}
 
 
 def model_names() -> list[str]:
@@ -23,13 +49,14 @@ def model_names() -> list[str]:
 
 def transcribe_file(upload: UploadFile, language: str | None, prompt: str | None) -> dict:
     """{"text", "language", "duration", "segments"}. Blocks: call from a sync endpoint."""
+    require_worker()
     folder = Path(settings.AUDIO_OUTPUT_DIR).resolve() / "uploads"
     with tempfile.TemporaryDirectory(dir=_made(folder)) as scratch:
         path = save_upload(upload, Path(scratch) / "audio", settings.MAX_UPLOAD_MB)
         try:
             pending = transcribe_upload.apply_async(
                 args=[str(path), language or None, prompt or None],
-                queue="tts.asr",
+                queue=ASR_QUEUE,
                 expires=settings.OPENAI_WAIT_SECONDS,
             )
             return pending.get(timeout=settings.OPENAI_WAIT_SECONDS)

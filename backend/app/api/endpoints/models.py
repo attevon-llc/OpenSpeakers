@@ -15,11 +15,12 @@ from app.core.database import get_db
 from app.core.registry import ModelSpec, get_registry, model_info
 from app.db import model_settings as settings_repository
 from app.db.model_settings import Override
-from app.gpu.state import read_states
+from app.gpu.state import read_model_states
 from app.schemas.models import GpuMemory, ModelInfo, ModelsStatus, ModelState
 from app.services.model_admin import default_settings
 from app.services.model_settings import resolve
 from app.services.script import MAX_SPEAKERS, MAX_TEXT_CHARS, speaker_note
+from app.services.speech import require_worker
 from app.tasks import residency_tasks
 
 router = APIRouter(prefix="/models", tags=["models"])
@@ -54,7 +55,7 @@ def _spec_or_404(model_id: str) -> ModelSpec:
 @router.get("", response_model=list[ModelInfo])
 def list_models(db: Session = Depends(get_db)) -> list[ModelInfo]:
     """List every registered model, disabled ones too, and its current status."""
-    states, rows = read_states(), settings_repository.read_all(db)
+    states, rows = read_model_states(), settings_repository.read_all(db)
     return [_describe(spec, states, rows) for spec in get_registry().values()]
 
 
@@ -62,7 +63,7 @@ def list_models(db: Session = Depends(get_db)) -> list[ModelInfo]:
 def models_status(db: Session = Depends(get_db)) -> ModelsStatus:
     """The default GPU's memory and every model's load state. Per-GPU detail: /v1/status."""
     gpu = gpu_stats(settings.default_gpu)
-    states = read_states()
+    states = read_model_states()
     return ModelsStatus(
         gpu=GpuMemory(
             index=settings.default_gpu,
@@ -86,7 +87,7 @@ def models_status(db: Session = Depends(get_db)) -> ModelsStatus:
 def get_model(model_id: str, db: Session = Depends(get_db)) -> ModelInfo:
     """Get info and status for a specific model."""
     spec = _spec_or_404(model_id)
-    return _describe(spec, read_states(), settings_repository.read_all(db))
+    return _describe(spec, read_model_states(), settings_repository.read_all(db))
 
 
 class ModelLoadRequest(BaseModel):
@@ -110,8 +111,9 @@ def load_model(
     rows = settings_repository.read_all(db)
     if not resolve(spec, rows).enabled:
         raise HTTPException(status_code=409, detail=f"Model {model_id} is disabled")
+    require_worker(spec)
     residency_tasks.load_model.apply_async(args=[model_id, req.keep_alive], queue=spec.queue)
-    return _describe(spec, read_states(), rows)
+    return _describe(spec, read_model_states(), rows)
 
 
 @router.delete("/{model_id}/load", status_code=202)

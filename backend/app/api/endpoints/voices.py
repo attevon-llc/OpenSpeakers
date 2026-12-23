@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.registry import get_registry, queue_for
+from app.core.registry import ASR_QUEUE, get_registry, queue_for
 from app.db.models import JobStatus, TTSJob, VoiceProfile
 from app.schemas.voices import (
     MAX_REFERENCE_TEXT_LEN,
@@ -27,8 +27,8 @@ from app.schemas.voices import (
     VoiceProfileUpdate,
     _normalise_reference_text,
 )
-from app.services import voice_library
-from app.services.speech import SpeechError, check_reference
+from app.services import transcription, voice_library
+from app.services.speech import SpeechError, check_reference, require_worker
 from app.services.voices import model_fit
 from app.tasks.eval_tasks import reference_similarity
 from app.tasks.tts_tasks import clone_voice
@@ -134,6 +134,7 @@ def create_voice_profile(
         normalised_reference_text = _normalise_reference_text(reference_text)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    require_worker(spec)
     # Validate file type — accept all common audio containers (ffmpeg handles decoding)
     ALLOWED_TYPES = {
         "audio/wav",
@@ -211,6 +212,9 @@ def create_voice_profile(
         reference_text=ref_text_value,
         reference_text_status=ref_text_status,
     )
+    asr = settings.AUTO_TRANSCRIBE_REFERENCES and transcription.worker_online()
+    if settings.AUTO_TRANSCRIBE_REFERENCES and not asr and ref_text_status == "pending":
+        transcription.mark_skipped(profile)
     db.add(profile)
     db.commit()
     db.refresh(profile)
@@ -222,11 +226,11 @@ def create_voice_profile(
     # Sending args by name to keep the call site readable; the task lives in
     # a separate worker container so we route via apply_async + queue.
     # Every clip gets timestamps; a typed transcript is kept and only aligned.
-    if settings.AUTO_TRANSCRIBE_REFERENCES:
+    if asr:
         from app.tasks.asr_tasks import align_reference, transcribe_reference
 
         task = transcribe_reference if ref_text_status == "pending" else align_reference
-        task.apply_async(args=[str(profile.id)], queue="tts.asr")
+        task.apply_async(args=[str(profile.id)], queue=ASR_QUEUE)
 
     return _response(profile)
 
@@ -246,10 +250,10 @@ def create_voice_from_job(
     profile = voice_library.profile_from_job(db, request.job_id, request.name, request.model_id)
     db.refresh(profile)
     clone_voice.apply_async(args=[str(profile.id)], queue=queue_for(request.model_id))
-    if settings.AUTO_TRANSCRIBE_REFERENCES:
+    if settings.AUTO_TRANSCRIBE_REFERENCES and transcription.worker_online():
         from app.tasks.asr_tasks import align_reference
 
-        align_reference.apply_async(args=[str(profile.id)], queue="tts.asr")
+        align_reference.apply_async(args=[str(profile.id)], queue=ASR_QUEUE)
     return _response(profile)
 
 
@@ -269,10 +273,10 @@ def add_reference_clip(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     clip_id = voice_library.add_clip(db, profile, reference_audio, text)
-    if not text and settings.AUTO_TRANSCRIBE_REFERENCES:
+    if not text and settings.AUTO_TRANSCRIBE_REFERENCES and transcription.worker_online():
         from app.tasks.asr_tasks import transcribe_clip
 
-        transcribe_clip.apply_async(args=[str(profile.id), clip_id], queue="tts.asr")
+        transcribe_clip.apply_async(args=[str(profile.id), clip_id], queue=ASR_QUEUE)
     db.refresh(profile)
     return _response(profile)
 
@@ -339,7 +343,11 @@ def update_voice_profile(
         if update.reference_text is None:
             profile.reference_text = None
             profile.reference_text_status = "pending"
-            redispatch_asr = True
+            transcription.clear_skipped(profile)
+            if settings.AUTO_TRANSCRIBE_REFERENCES:
+                redispatch_asr = transcription.worker_online()
+                if not redispatch_asr:
+                    transcription.mark_skipped(profile)
         else:
             profile.reference_text = update.reference_text
             profile.reference_text_status = "manual"
@@ -349,10 +357,10 @@ def update_voice_profile(
     db.commit()
     db.refresh(profile)
 
-    if redispatch_asr and settings.AUTO_TRANSCRIBE_REFERENCES:
+    if redispatch_asr:
         from app.tasks.asr_tasks import transcribe_reference
 
-        transcribe_reference.apply_async(args=[str(profile.id)], queue="tts.asr")
+        transcribe_reference.apply_async(args=[str(profile.id)], queue=ASR_QUEUE)
 
     return _response(profile)
 
@@ -371,7 +379,9 @@ def retranscribe_voice_profile(
     profile = db.query(VoiceProfile).filter(VoiceProfile.id == voice_id).first()
     if not profile:
         raise HTTPException(status_code=404, detail="Voice profile not found")
+    transcription.require_worker()
 
+    transcription.clear_skipped(profile)
     profile.reference_text = None
     profile.reference_segments = None
     profile.reference_text_status = "pending"
@@ -380,7 +390,7 @@ def retranscribe_voice_profile(
 
     from app.tasks.asr_tasks import transcribe_reference
 
-    transcribe_reference.apply_async(args=[str(profile.id)], queue="tts.asr")
+    transcribe_reference.apply_async(args=[str(profile.id)], queue=ASR_QUEUE)
     return _response(profile)
 
 

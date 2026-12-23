@@ -37,14 +37,20 @@ from app.core.registry import (
 )
 from app.db import model_settings as settings_repository
 from app.db.models import JobStatus, TTSJob, VoiceProfile
-from app.gpu.state import read_states
+from app.gpu.state import read_model_states
 from app.schemas.models import FeedModel, FeedPool, StatusFeed
 from app.schemas.transcription import Transcription, VerboseTranscription
 from app.services.audio import FORMATS, convert
 from app.services.jobs import move_job
 from app.services.model_settings import choose_gpu, resolve
 from app.services.script import MAX_TEXT_CHARS
-from app.services.speech import check_fit, is_builtin_voice, new_job, submit
+from app.services.speech import (
+    check_fit,
+    is_builtin_voice,
+    new_job,
+    offline_message,
+    submit,
+)
 from app.services.transcription import model_names, transcribe_file, words
 from app.services.voices import find_profile, unfit_reason
 
@@ -263,7 +269,7 @@ def _entry(name: str, kind: str, abilities: list[str], best_for: str, warm: bool
 
 def _speech_models(db: Session) -> list[dict]:
     """Every id and alias, with llama-swap's "is it cold" status of the model behind it."""
-    states, rows = read_states(), settings_repository.read_all(db)
+    states, rows = read_model_states(), settings_repository.read_all(db)
     return [
         _entry(
             name,
@@ -303,7 +309,7 @@ def openai_audio_models(db: Session = Depends(get_db)) -> dict:
     return {"models": [{"id": model["id"]} for model in _speech_models(db)]}
 
 
-_FEED_STATES = {"idle": "stopped", "loaded": "ready"}
+_FEED_STATES = {"idle": "stopped", "offline": "stopped", "loaded": "ready"}
 
 
 def _pool(gpu: int) -> FeedPool:
@@ -319,24 +325,30 @@ def _pool(gpu: int) -> FeedPool:
 @router.get("/status", response_model=StatusFeed)
 def status_feed(db: Session = Depends(get_db)) -> StatusFeed:
     """Load state and GPU placement of every model, for a gateway or dashboard to poll."""
-    states, rows = read_states(), settings_repository.read_all(db)
+    states, rows = read_model_states(), settings_repository.read_all(db)
     models = []
     for spec in get_registry().values():
         state = states.get(spec.id, {})
         name = state.get("state", "idle")
         wanted = resolve(spec, rows)
+        title = model_info(spec)["name"]
+        reason = None
+        if not wanted.enabled:
+            reason = "disabled"
+        elif name == "offline":
+            reason = offline_message(title)
         models.append(
             FeedModel(
                 id=spec.id,
-                name=model_info(spec)["name"],
+                name=title,
                 state=_FEED_STATES.get(name, name),
                 gpu=state.get("gpu", choose_gpu(spec, wanted.gpu, [])),
                 vram_mb=round(spec.vram_gb * 1024),
                 expected_load_s=spec.load_seconds,
                 since=state.get("since"),
                 busy=state.get("busy", False),
-                available=wanted.enabled,
-                reason=None if wanted.enabled else "disabled",
+                available=reason is None,
+                reason=reason,
             )
         )
     pools = [_pool(gpu) for gpu in sorted({model.gpu for model in models})]

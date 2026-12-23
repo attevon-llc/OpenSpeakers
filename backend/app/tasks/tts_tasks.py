@@ -378,7 +378,7 @@ def clone_voice(voice_profile_id: str) -> dict:
             raise ValueError(f"Model {profile.model_id} does not support voice cloning")
         metadata = model.clone_voice(audio_path=profile.reference_audio_path, name=profile.name)
 
-        profile.extra_info = metadata
+        profile.extra_info = {**(profile.extra_info or {}), **metadata}
         if "embedding_path" in metadata:
             profile.embedding_path = metadata["embedding_path"]
         db.commit()

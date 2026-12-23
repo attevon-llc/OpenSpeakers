@@ -53,6 +53,11 @@ curl -H "Authorization: Bearer $API_TOKEN" "$BASE/v1/audio/voices"  # OpenAI nam
 curl -H "Authorization: Bearer $API_TOKEN" "$BASE/v1/status"        # load state and GPU of every model
 ```
 
+A model is usable only while its worker runs. Speech, load, cloning and transcription requests whose
+worker is not running answer 503, `The <name> worker is not running`; `/v1/status` marks the model
+`available: false` with that `reason`, and `/api/models` reports it as `offline`. A worker that stops
+is noticed within 30 seconds.
+
 ## Transcription: `POST /v1/audio/transcriptions`
 
 ```bash

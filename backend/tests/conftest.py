@@ -13,9 +13,10 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core import registry
 from app.core.config import settings
 from app.db import model_settings
-from app.gpu import inventory
+from app.gpu import inventory, presence
 from app.main import app
 
 
@@ -30,6 +31,14 @@ def _default_model_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     """No stored settings and no real GPU unless a test brings its own."""
     monkeypatch.setattr(model_settings, "read_all", lambda _db: {})
     monkeypatch.setattr(inventory, "visible_gpus", lambda *_args: [])
+
+
+@pytest.fixture(autouse=True)
+def _every_worker_online(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Which workers happen to run must not decide what a test expects."""
+    monkeypatch.setattr(
+        presence, "online_queues", lambda: {*registry.queue_names(), registry.ASR_QUEUE}
+    )
 
 
 @pytest.fixture(autouse=True)

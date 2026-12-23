@@ -9,9 +9,10 @@ import uuid
 from sqlalchemy.orm import Session
 
 from app.core.params import extra_error
-from app.core.registry import ModelSpec, get_registry, queue_for
+from app.core.registry import ModelSpec, get_registry, model_info, queue_for
 from app.db import model_settings as settings_repository
 from app.db.models import JobStatus, TTSJob, VoiceProfile
+from app.gpu import presence
 from app.services.jobs import move_job
 from app.services.model_settings import resolve
 from app.services.script import MAX_TEXT_CHARS, Turn, transcript, voice_error
@@ -26,6 +27,16 @@ class SpeechError(Exception):
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
+
+
+def offline_message(worker: str) -> str:
+    return f"The {worker} worker is not running"
+
+
+def require_worker(spec: ModelSpec) -> None:
+    """503 rather than queueing work that no worker will take."""
+    if spec.queue not in presence.online_queues():
+        raise SpeechError(503, offline_message(model_info(spec)["name"]))
 
 
 def is_builtin_voice(spec: ModelSpec, voice: str) -> bool:
@@ -134,8 +145,10 @@ def submit(db: Session, jobs: list[TTSJob]) -> None:
     """Persist the jobs, then queue them: a worker must find its row."""
     rows, registry = settings_repository.read_all(db), get_registry()
     for model_id in {job.model_id for job in jobs}:
-        if (spec := registry.get(model_id)) and not resolve(spec, rows).enabled:
-            raise SpeechError(409, f"Model {model_id} is disabled")
+        if spec := registry.get(model_id):
+            if not resolve(spec, rows).enabled:
+                raise SpeechError(409, f"Model {model_id} is disabled")
+            require_worker(spec)
     db.add_all(jobs)
     db.commit()
     for index, job in enumerate(jobs):

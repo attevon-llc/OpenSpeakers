@@ -40,7 +40,7 @@ class ModelInfo(BaseModel):
     vram_gb_estimate: float
     is_loaded: bool
     enabled: bool = True
-    status: str  # "available" | "loading" | "loaded" | "unloading"
+    status: str  # "available" | "loading" | "loaded" | "unloading" | "offline" (no worker)
     best_for: str = ""
     capabilities: list[str] = []
     group: str
@@ -73,7 +73,7 @@ class GpuMemory(BaseModel):
 
 class ModelState(BaseModel):
     id: str
-    state: str  # "idle" | "loading" | "loaded" | "unloading"
+    state: str  # "idle" | "loading" | "loaded" | "unloading" | "offline" (no worker)
     vram_used_gb: float | None = None
     last_used_at: str | None = None
 
