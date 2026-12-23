@@ -28,7 +28,7 @@ DEV="COMPOSE_FILE=\${COMPOSE_FILE:-docker-compose.yml:docker-compose.gpu.yml}:do
 declare -A TIER_CMD=(
     [precommit]=".venv/bin/pre-commit run --all-files && .venv/bin/pre-commit run --all-files --hook-stage pre-push"
     [unit]="$UNIT"
-    [cloning - eval]="PYTHONPATH=scripts:scripts/cloning_eval $PY -m pytest scripts/cloning_eval -q -p no:cacheprovider"
+    ["cloning-eval"]="PYTHONPATH=scripts:scripts/cloning_eval $PY -m pytest scripts/cloning_eval -q -p no:cacheprovider"
     [frontend]="cd frontend && npm ci && npm run check && npm run lint && npm test && npm run build"
     [docs]="cd docs-site && npm ci && npm run typecheck && npm run build"
     [images]="build_images"
