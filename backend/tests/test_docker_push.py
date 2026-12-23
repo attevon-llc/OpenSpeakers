@@ -11,7 +11,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+from tests.checkout import REPO, in_checkout
 
 FAKE_DOCKER = r"""#!/usr/bin/env bash
 printf '%s\n' "$*" >> "$FAKE_LOG"
@@ -26,8 +26,8 @@ exit 0
 def _push(tmp_path: Path, contents: str) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     repo = tmp_path / "repo"
     (repo / "scripts").mkdir(parents=True)
-    shutil.copy2(ROOT / "scripts" / "docker_push.sh", repo / "scripts")
-    shutil.copytree(ROOT / "scripts" / "release", repo / "scripts" / "release")
+    shutil.copy2(in_checkout(REPO / "scripts" / "docker_push.sh"), repo / "scripts")
+    shutil.copytree(in_checkout(REPO / "scripts" / "release"), repo / "scripts" / "release")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "docker").write_text(FAKE_DOCKER)

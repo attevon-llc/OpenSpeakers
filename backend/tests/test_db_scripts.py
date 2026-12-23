@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
+from tests.checkout import REPO, in_checkout
 
 FAKE_DOCKER = r"""#!/usr/bin/env bash
 printf '%s\n' "$*" >> "$FAKE_LOG"
@@ -30,7 +30,8 @@ class Stack:
     def __init__(self, tmp_path: Path) -> None:
         self.root = tmp_path / "repo"
         self.root.mkdir()
-        shutil.copy2(ROOT / "openspeakers.sh", self.root)
+        shutil.copy2(in_checkout(REPO / "openspeakers.sh"), self.root)
+        shutil.copytree(in_checkout(REPO / "scripts" / "lib"), self.root / "scripts" / "lib")
         bin_dir = tmp_path / "bin"
         bin_dir.mkdir()
         docker = bin_dir / "docker"
@@ -150,8 +151,8 @@ class Upgrade:
     def __init__(self, tmp_path: Path) -> None:
         self.root = tmp_path / "repo"
         (self.root / "scripts").mkdir(parents=True)
-        shutil.copytree(ROOT / "scripts" / "db", self.root / "scripts" / "db")
-        shutil.copytree(ROOT / "scripts" / "lib", self.root / "scripts" / "lib")
+        shutil.copytree(in_checkout(REPO / "scripts" / "db"), self.root / "scripts" / "db")
+        shutil.copytree(in_checkout(REPO / "scripts" / "lib"), self.root / "scripts" / "lib")
         bin_dir = tmp_path / "bin"
         bin_dir.mkdir()
         for name, body in {"docker": UPGRADE_DOCKER, "sleep": "#!/bin/sh\nexit 0\n"}.items():
