@@ -154,7 +154,12 @@
       <option value="date">Newest first</option>
       <option value="match">Best voice match first</option>
     </select>
-    <button type="button" class="btn btn-ghost btn-icon" aria-label="Refresh" onclick={() => load()}>
+    <button
+      type="button"
+      class="btn btn-ghost btn-icon"
+      aria-label="Refresh"
+      onclick={() => load()}
+    >
       <Icon name="refresh-cw" />
     </button>
   </div>

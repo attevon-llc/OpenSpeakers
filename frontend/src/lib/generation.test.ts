@@ -3,9 +3,9 @@ import { phaseFromEvent } from './generation.svelte';
 
 describe('phaseFromEvent', () => {
   it('shows loading while the model loads', () => {
-    expect(
-      phaseFromEvent({ type: 'progress', step: 'model_loading', percent: 0 }, 'queued')
-    ).toBe('loading');
+    expect(phaseFromEvent({ type: 'progress', step: 'model_loading', percent: 0 }, 'queued')).toBe(
+      'loading'
+    );
   });
 
   it('moves on once the model is loaded', () => {

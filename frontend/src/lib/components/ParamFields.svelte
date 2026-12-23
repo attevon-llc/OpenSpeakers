@@ -57,13 +57,29 @@
   {#if model.speed}
     <label class="label">
       Speed {speed.toFixed(1)}x
-      <input class="range" type="range" min="0.5" max="2" step="0.1" bind:value={speed} {@attach rangeFill(speed)} />
+      <input
+        class="range"
+        type="range"
+        min="0.5"
+        max="2"
+        step="0.1"
+        bind:value={speed}
+        {@attach rangeFill(speed)}
+      />
     </label>
   {/if}
   {#if model.pitch}
     <label class="label">
       Pitch {pitch.toFixed(1)}
-      <input class="range" type="range" min="-12" max="12" step="0.5" bind:value={pitch} {@attach rangeFill(pitch)} />
+      <input
+        class="range"
+        type="range"
+        min="-12"
+        max="12"
+        step="0.5"
+        bind:value={pitch}
+        {@attach rangeFill(pitch)}
+      />
     </label>
   {/if}
   {#each visibleParams(model.params, kinds) as p (p.key)}

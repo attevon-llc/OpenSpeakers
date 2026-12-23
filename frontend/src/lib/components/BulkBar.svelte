@@ -3,11 +3,8 @@
   import { announce, focusMain } from '#lib/announce.svelte.js';
   import type { Selection } from '#lib/selection.svelte.js';
 
-  let {
-    selection,
-    all,
-    actions,
-  }: { selection: Selection; all: string[]; actions: Snippet } = $props();
+  let { selection, all, actions }: { selection: Selection; all: string[]; actions: Snippet } =
+    $props();
 
   $effect(() => {
     if (selection.count) announce(`${selection.count} selected`);

@@ -125,9 +125,7 @@
         Name
         <input class="input mt-1" bind:value={name} required maxlength="128" />
       </label>
-      <button type="submit" class="btn" aria-disabled={!renamed}>
-        Rename
-      </button>
+      <button type="submit" class="btn" aria-disabled={!renamed}> Rename </button>
     </form>
 
     <div class="space-y-2">

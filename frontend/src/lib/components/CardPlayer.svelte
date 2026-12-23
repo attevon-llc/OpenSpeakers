@@ -72,4 +72,6 @@
     </a>
   {/if}
 </div>
-{#if failed}<p class="text-meta text-danger-text" role="alert">This audio could not be played.</p>{/if}
+{#if failed}<p class="text-meta text-danger-text" role="alert">
+    This audio could not be played.
+  </p>{/if}

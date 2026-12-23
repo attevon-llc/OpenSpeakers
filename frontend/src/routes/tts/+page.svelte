@@ -305,8 +305,10 @@
           <span
             class="text-caption tabular-nums {length > maxChars && model
               ? 'text-danger-text'
-              : 'text-fg-3'}">{length} / {maxChars} characters</span
+              : 'text-fg-3'}"
           >
+            {length} / {maxChars} characters
+          </span>
           <button
             type="button"
             class="btn btn-primary"
@@ -322,11 +324,7 @@
 
       {#if run.phase !== 'idle'}
         <section class="surface space-y-3 p-4" aria-label="Result">
-          <GenerationStatus
-            {run}
-            onretry={generate}
-            oncancel={() => generateButton?.focus()}
-          />
+          <GenerationStatus {run} onretry={generate} oncancel={() => generateButton?.focus()} />
           {#if job}
             <AudioPlayer src={getAudioUrl(job.id)} autoplay={!run.streaming} />
             {#if job.processing_time_ms}

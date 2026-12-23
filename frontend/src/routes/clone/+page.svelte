@@ -159,7 +159,11 @@
 
   <BulkBar {selection} all={shown.map((v) => v.id)}>
     {#snippet actions()}
-      <button type="button" class="btn-sm btn-danger" onclick={() => (deleting = [...selection.ids])}>
+      <button
+        type="button"
+        class="btn-sm btn-danger"
+        onclick={() => (deleting = [...selection.ids])}
+      >
         <Icon name="trash-2" size={14} /> Delete
       </button>
     {/snippet}

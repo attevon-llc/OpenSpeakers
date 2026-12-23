@@ -76,9 +76,7 @@
   }
 
   const marked = (index: number) =>
-    !!span &&
-    index >= Math.min(...span) &&
-    index <= Math.max(...span);
+    !!span && index >= Math.min(...span) && index <= Math.max(...span);
 
   async function generate() {
     if (!ready || !file || !model) return;

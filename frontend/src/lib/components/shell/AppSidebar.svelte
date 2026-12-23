@@ -48,8 +48,10 @@
     href="/docs"
     target="_blank"
     rel="noopener"
-    class="flex min-h-11 items-center px-2 text-meta text-fg-3 md:mt-auto md:min-h-6">API docs</a
+    class="flex min-h-11 items-center px-2 text-meta text-fg-3 md:mt-auto md:min-h-6"
   >
+    API docs
+  </a>
 </nav>
 
 {#if about}

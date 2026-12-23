@@ -86,8 +86,10 @@
                       class="underline-offset-2 hover:underline"
                       href="https://huggingface.co/{m.hfRepo}"
                       target="_blank"
-                      rel="noopener noreferrer">{m.name}</a
+                      rel="noopener noreferrer"
                     >
+                      {m.name}
+                    </a>
                   {:else}
                     {m.name}
                   {/if}

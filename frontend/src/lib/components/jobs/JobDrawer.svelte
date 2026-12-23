@@ -22,9 +22,15 @@
   const rows = $derived<[string, string][]>([
     ['Model', modelName],
     ['Created', formatDate(job.created_at)],
-    ['Generated in', job.processing_time_ms ? `${(job.processing_time_ms / 1000).toFixed(1)} s` : ''],
+    [
+      'Generated in',
+      job.processing_time_ms ? `${(job.processing_time_ms / 1000).toFixed(1)} s` : '',
+    ],
     // The script is already shown as the job's text.
-    ['Parameters', job.parameters ? JSON.stringify({ ...job.parameters, script: undefined }, null, 2) : ''],
+    [
+      'Parameters',
+      job.parameters ? JSON.stringify({ ...job.parameters, script: undefined }, null, 2) : '',
+    ],
   ]);
 </script>
 
