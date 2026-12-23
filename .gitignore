@@ -1,6 +1,7 @@
 # Environment
 .env
-.env.local
+.env.*
+!.env.example
 
 # Python
 __pycache__/
@@ -64,7 +65,20 @@ coverage.xml
 # Security — never commit keys or tokens
 *.pem
 *.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+id_ecdsa*
+.pypirc
+.netrc
+.npmrc
+credentials.json
+service-account*.json
 tokens/
+
+# Database dumps (openspeakers.sh db backup)
+/backups/
 
 # Claude Code internal state
 .claude/
