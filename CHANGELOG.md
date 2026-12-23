@@ -101,9 +101,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrading from 0.2.0
 
-- **Database:** 0.3.0 runs PostgreSQL 18 in a new volume. Run `scripts/db/upgrade-postgres-18.sh`
-  once: it dumps the 0.2.0 database, restores it into the new volume and compares row counts. The
-  old `postgres_data` volume and the dump in `backups/` are kept until you remove them.
+- **Database:** 0.3.0 runs PostgreSQL 18 in a new volume. `scripts/db/upgrade-postgres-18.sh` dumps
+  the 0.2.0 database, restores it into the new volume and compares row counts; the setup script runs
+  it before starting the stack, and a source checkout runs it with `--if-needed` before
+  `docker compose up -d`. The old `postgres_data` volume and the dump in `backups/` are kept until
+  you remove them.
 - **Voiceprints:** the scoring worker computes a voiceprint for each saved voice from its reference
   audio when it first starts. The `.npy` files 0.2.0 wrote next to the voices are no longer read and
   can be deleted; the next release drops the code that skips them.

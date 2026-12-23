@@ -237,7 +237,8 @@ tar -xzf "$SOURCE_DIR/source.tar.gz" -C "$SOURCE_DIR" --strip-components=1
 
 # Every file is checked before one is copied: a release with another layout leaves the folder as it was.
 REQUIRED_FILES=(docker-compose.yml docker-compose.prod.yml docker-compose.gpu.yml
-    docker-compose.multigpu.yml .env.example scripts/download-models.sh scripts/lib/env.sh)
+    docker-compose.multigpu.yml .env.example scripts/download-models.sh scripts/lib/env.sh
+    scripts/db/upgrade-postgres-18.sh)
 for file in "${REQUIRED_FILES[@]}"; do
     if [[ ! -f "$SOURCE_DIR/$file" ]]; then
         print_error "These files have no $file: they are older than this setup script."
@@ -245,7 +246,7 @@ for file in "${REQUIRED_FILES[@]}"; do
         exit 1
     fi
 done
-mkdir -p scripts/lib configs
+mkdir -p scripts/lib scripts/db configs
 for file in "${REQUIRED_FILES[@]}"; do
     cp "$SOURCE_DIR/$file" "$file"
 done
@@ -255,7 +256,7 @@ for file in docker-compose.openwebui.yml docker-compose.offline.yml; do
         cp "$SOURCE_DIR/$file" "$file"
     fi
 done
-chmod +x scripts/download-models.sh
+chmod +x scripts/download-models.sh scripts/db/upgrade-postgres-18.sh
 print_success "Files downloaded"
 
 # ── Generate .env ──────────────────────────────────────────────────────────────
@@ -422,6 +423,14 @@ fi
 # ── Start services ─────────────────────────────────────────────────────────────
 
 print_header "Starting OpenSpeakers"
+
+# An install from 0.2.0 or earlier keeps its database in a PostgreSQL 17 volume, which 18 cannot read:
+# it is moved first (dump and restore; the old volume is kept). Nothing happens on any other install.
+if ! ./scripts/db/upgrade-postgres-18.sh --if-needed; then
+    print_error "The database could not be moved to PostgreSQL 18; nothing was deleted."
+    echo "  See the messages above, then run ./scripts/db/upgrade-postgres-18.sh again."
+    exit 1
+fi
 
 docker compose up -d "${SERVICES[@]}"
 

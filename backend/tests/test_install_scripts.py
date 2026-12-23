@@ -317,6 +317,18 @@ def test_setup_installs_a_current_release(box: Sandbox) -> None:
     assert "compose up -d" in box.calls()
 
 
+def test_setup_moves_a_postgres_17_database_before_starting(box: Sandbox) -> None:
+    # Re-running the installer is the documented upgrade; 0.3.0 runs PostgreSQL 18 in a new volume.
+    done = box.setup()
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (box.install_dir / "scripts" / "db" / "upgrade-postgres-18.sh").stat().st_mode & 0o100
+    calls = box.calls()
+    looked = next(i for i, c in enumerate(calls) if "volume=postgres_data" in c)
+    started = calls.index("compose up -d")
+    assert looked < started
+
+
 def test_setup_allows_this_machine_by_name(box: Sandbox) -> None:
     done = box.setup()
 

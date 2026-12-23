@@ -170,9 +170,9 @@ class Upgrade:
             "FAKE_PG17_UP": "yes",
         }
 
-    def run(self, **env: str) -> subprocess.CompletedProcess[str]:
+    def run(self, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            ["bash", str(self.root / "scripts" / "db" / "upgrade-postgres-18.sh")],
+            ["bash", str(self.root / "scripts" / "db" / "upgrade-postgres-18.sh"), *args],
             capture_output=True,
             text=True,
             env={**self.env, **env},
@@ -245,3 +245,24 @@ def test_upgrade_without_an_old_volume_changes_nothing(upgrade: Upgrade) -> None
     assert not any(
         c.startswith(w) or c.startswith(f"compose {w}") for c in upgrade.calls() for w in writes
     )
+
+
+def test_upgrade_if_needed_passes_an_install_already_upgraded(upgrade: Upgrade) -> None:
+    # The installer runs it on every install; once both volumes exist it has nothing to do.
+    result = upgrade.run(
+        "--if-needed", FAKE_NEW="openspeakers_postgres18_data", FAKE_NEW_HAS_CLUSTER="0"
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "already" in result.stdout
+    assert not any("stop" in c or "pg_dump" in c or "volume rm" in c for c in upgrade.calls())
+
+
+def test_upgrade_if_needed_still_upgrades_an_install_that_needs_it(upgrade: Upgrade) -> None:
+    assert upgrade.run("--if-needed").returncode == 0
+    assert any("pg_restore" in c for c in upgrade.calls())
+
+
+def test_upgrade_refuses_an_unknown_option(upgrade: Upgrade) -> None:
+    result = upgrade.run("--force")
+    assert result.returncode == 2
+    assert upgrade.calls() == []

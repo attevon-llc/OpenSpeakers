@@ -55,10 +55,12 @@ An install made this way has no `openspeakers.sh`; use `docker compose` directly
 ## Upgrading from 0.2.0
 
 [Back up](../operations/backup-restore.md) first. Then run the setup script again from the folder
-above your install folder. It keeps your `.env`, including `POSTGRES_PASSWORD`, and changes three
+above your install folder. It keeps your `.env`, including `POSTGRES_PASSWORD`, and changes four
 things:
 
 - `VERSION` is set to the release it installs.
+- The database moves to PostgreSQL 18 in a new volume before the stack starts; the old volume is
+  kept. See [Upgrading](../operations/upgrading.md#coming-from-020).
 - An empty or missing `API_TOKEN` gets a random one, so `/v1` then requires it: give it to the apps
   that use `/v1`. A token already set stays.
 - 0.2.0 left a development value in `COMPOSE_FILE`. The script shows the new line and asks before

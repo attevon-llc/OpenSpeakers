@@ -3,7 +3,10 @@
 # PostgreSQL 18 image the compose files now run (volume `postgres18_data`), by dump and restore: a new
 # major cannot read the old data folder.
 #
-#   scripts/db/upgrade-postgres-18.sh
+#   scripts/db/upgrade-postgres-18.sh [--if-needed]
+#
+# --if-needed: a PostgreSQL 18 volume that already holds a database means the upgrade is done, exit 0
+# (setup-openspeakers.sh runs it on every install). Without it that state is refused (exit 1).
 #
 # It stops the backend and the workers, dumps the old database with PostgreSQL 17's pg_dump (from the
 # running 17 container, else a temporary one on the old volume), restores it into the new server with
@@ -11,6 +14,16 @@
 # migrates) and the workers. The dump stays in backups/ and the old volume is never removed: the
 # command to remove it is printed for the owner. Nothing to upgrade (no old volume) exits 0.
 set -euo pipefail
+
+if_needed=false
+case "${1:-}" in
+    "") ;;
+    --if-needed) if_needed=true ;;
+    *)
+        echo "usage: $0 [--if-needed]" >&2
+        exit 2
+        ;;
+esac
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
@@ -58,6 +71,10 @@ new_volume="$(volume_of postgres18_data)"
 if [[ -n "$new_volume" ]] \
     && docker run --rm --network none -v "${new_volume}:/new:ro" --entrypoint sh "$pg17_image" \
         -c 'test -e /new/18/docker/PG_VERSION'; then
+    if [[ "$if_needed" == true ]]; then
+        log "The PostgreSQL 18 volume ${new_volume} already holds a database: nothing to upgrade."
+        exit 0
+    fi
     log "The PostgreSQL 18 volume ${new_volume} already holds a database; nothing was changed."
     log "If it is an empty install started by mistake, remove it and run this again:"
     log "  docker compose stop postgres && docker compose rm -f postgres && docker volume rm ${new_volume}"
