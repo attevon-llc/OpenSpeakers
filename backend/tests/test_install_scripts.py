@@ -152,16 +152,39 @@ class Sandbox:
         return archive
 
     def setup(self, without: tuple[str, ...] = (), **env: str) -> subprocess.CompletedProcess[str]:
-        """Run the installer the way the one-liner does, from an empty folder."""
-        work = self.base / "work"
-        work.mkdir(exist_ok=True)
-        env = {
-            "OPENSPEAKERS_UNATTENDED": "1",
+        """Run the installer unattended, as the one-liner does."""
+        env = {"OPENSPEAKERS_UNATTENDED": "1", **self._release_env(without), **env}
+        return self.run(str(self.repo / "setup-openspeakers.sh"), cwd=self.work, **env)
+
+    def setup_on_a_terminal(self, answer: str) -> subprocess.CompletedProcess[str]:
+        """Run the installer with a controlling terminal on which `answer` is typed."""
+        keyboard, terminal = os.openpty()
+        try:
+            os.write(keyboard, answer.encode())
+            return subprocess.run(
+                ["setsid", "--ctty", "--wait", "bash", str(self.repo / "setup-openspeakers.sh")],
+                cwd=self.work,
+                env={**self.env, **self._release_env(())},
+                stdin=terminal,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+        finally:
+            os.close(keyboard)
+            os.close(terminal)
+
+    def _release_env(self, without: tuple[str, ...]) -> dict[str, str]:
+        return {
             "OPENSPEAKERS_VERSION": "9.9.9",
             "FAKE_ARCHIVE": str(self.release(without)),
-            **env,
         }
-        return self.run(str(self.repo / "setup-openspeakers.sh"), cwd=work, **env)
+
+    @property
+    def work(self) -> Path:
+        work = self.base / "work"
+        work.mkdir(exist_ok=True)
+        return work
 
     @property
     def install_dir(self) -> Path:
@@ -432,3 +455,92 @@ def test_the_documented_no_gpu_setting_asks_for_no_gpu(box: Sandbox, page: str) 
 
     assert documented, f"{page} does not give the COMPOSE_FILE for a machine without a GPU"
     assert runtimes(box.config(box.repo, documented.group(1))) == set()
+
+
+# -- an install from 0.2.0 ----------------------------------------------------------
+
+# What 0.2.0 left behind: its setup copied .env.example and passed the compose files with -f.
+OLD_ENV = """COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.gpu.yml
+POSTGRES_PASSWORD=chosen-long-ago
+MODEL_CACHE_DIR=./model_cache
+QWEN3_TTS_MODEL_PATH=Qwen/Qwen3-TTS
+"""
+PUBLISHED_GPU = "docker-compose.yml:docker-compose.prod.yml:docker-compose.gpu.yml"
+
+
+def old_install(box: Sandbox, env: str = OLD_ENV) -> Path:
+    box.install_dir.mkdir(parents=True)
+    env_file = box.install_dir / ".env"
+    env_file.write_text(env)
+    return env_file
+
+
+def started(box: Sandbox) -> bool:
+    return any(call.startswith(("compose up", "compose pull")) for call in box.calls())
+
+
+def test_unattended_setup_prints_the_new_line_and_changes_nothing(box: Sandbox) -> None:
+    env_file = old_install(box)
+
+    done = box.setup()
+
+    assert done.returncode != 0
+    assert f"COMPOSE_FILE={PUBLISHED_GPU}\n" in done.stdout
+    assert env_file.read_text() == OLD_ENV
+    assert not started(box)
+
+
+def test_setup_rewrites_an_old_compose_file_when_told_to(box: Sandbox) -> None:
+    env_file = old_install(box)
+    leftover = box.install_dir / "docker-compose.override.yml"
+    leftover.write_text("services:\n  backend:\n    command: left-over\n")
+
+    done = box.setup_on_a_terminal("y\n")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert env_line(env_file, "COMPOSE_FILE") == PUBLISHED_GPU
+    assert env_line(env_file, "POSTGRES_PASSWORD") == "chosen-long-ago"
+    assert "MODEL_STORE_DIR" in done.stdout
+    backend = box.config(box.install_dir)["services"]["backend"]
+    assert backend["image"] == "davidamacey/openspeakers-backend:9.9.9"
+    assert backend.get("command") != ["left-over"]
+
+
+def test_setup_leaves_env_alone_when_told_no(box: Sandbox) -> None:
+    env_file = old_install(box)
+
+    done = box.setup_on_a_terminal("n\n")
+
+    assert done.returncode != 0
+    assert env_file.read_text() == OLD_ENV
+    assert not started(box)
+
+
+def test_setup_keeps_an_added_compose_file(box: Sandbox) -> None:
+    old_install(box, OLD_ENV.replace("gpu.yml\n", "gpu.yml:docker-compose.openwebui.yml\n", 1))
+
+    done = box.setup()
+
+    assert f"COMPOSE_FILE={PUBLISHED_GPU}:docker-compose.openwebui.yml\n" in done.stdout
+
+
+def test_setup_offers_to_drop_gpu_files_from_env_without_a_gpu(box: Sandbox) -> None:
+    env_file = old_install(box, f"COMPOSE_FILE={PUBLISHED_GPU}\nVERSION=9.9.8\n")
+
+    done = box.setup(FAKE_RUNTIMES=WITHOUT_NVIDIA)
+
+    assert done.returncode != 0
+    assert "COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml\n" in done.stdout
+    assert env_line(env_file, "COMPOSE_FILE") == PUBLISHED_GPU
+
+
+def test_setup_run_again_leaves_a_current_env_alone(box: Sandbox) -> None:
+    assert box.setup().returncode == 0
+    env_file = box.install_dir / ".env"
+    env_file.write_text(env_file.read_text() + "MODEL_CACHE_DIR=./model_cache\n")
+    before = env_file.read_text()
+
+    done = box.setup()
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert env_file.read_text() == before

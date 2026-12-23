@@ -276,6 +276,65 @@ else
     echo "    BACKEND_PORT    — API port (default: 8080)"
 fi
 
+# shellcheck source=scripts/lib/env.sh
+. ./scripts/lib/env.sh
+
+# What COMPOSE_FILE should be for this .env and this machine. 0.2.0 passed its files with -f and left
+# the development COMPOSE_FILE and MODEL_CACHE_DIR in .env; without a GPU the GPU files must go.
+wanted_compose_file() {
+    local current old=false file files=() kept=()
+    current="$(env_file_value COMPOSE_FILE)"
+    if [[ "$current" == *docker-compose.override.yml* ]] \
+        || [[ -n "$(env_file_value MODEL_CACHE_DIR)" && "$current" != *docker-compose.prod.yml* ]]; then
+        old=true
+        kept=(docker-compose.yml docker-compose.prod.yml)
+        [[ "$HAS_GPU" == false ]] || kept+=(docker-compose.gpu.yml)
+    fi
+    IFS=':' read -ra files <<< "$current"
+    for file in "${files[@]}"; do
+        case "$file" in
+            docker-compose.gpu.yml | docker-compose.multigpu.yml)
+                [[ "$HAS_GPU" == true ]] || continue
+                ;;
+        esac
+        if [[ "$old" == true ]]; then
+            case "$file" in
+                docker-compose.yml | docker-compose.override.yml) continue ;;
+                docker-compose.prod.yml | docker-compose.gpu.yml) continue ;;
+            esac
+        fi
+        kept+=("$file")
+    done
+    (
+        IFS=':'
+        printf '%s' "${kept[*]}"
+    )
+}
+
+# An existing COMPOSE_FILE changes only with the user's word.
+wanted="$(wanted_compose_file)"
+if [[ "$wanted" != "$(env_file_value COMPOSE_FILE)" ]]; then
+    print_warning "COMPOSE_FILE in .env does not fit these files and this machine. It should be:"
+    echo "COMPOSE_FILE=$wanted"
+    ans=""
+    is_unattended || read -r -p "Change that line in .env? (y/N): " ans < /dev/tty
+    if [[ ! "$ans" =~ ^[Yy] ]]; then
+        print_error ".env was left as it is. Set that line, then run this script again."
+        exit 1
+    fi
+    if grep -q '^COMPOSE_FILE=' .env; then
+        sed -i "s|^COMPOSE_FILE=.*|COMPOSE_FILE=${wanted}|" .env
+    else
+        printf '\nCOMPOSE_FILE=%s\n' "$wanted" >> .env
+    fi
+    print_success "COMPOSE_FILE updated"
+fi
+if [[ -n "$(env_file_value MODEL_CACHE_DIR)" ]]; then
+    print_warning "MODEL_CACHE_DIR is no longer read: weights now come from MODEL_STORE_DIR."
+    echo "  To keep the ones you downloaded, see \"Upgrading from 0.2.0\":"
+    echo "  https://attevon-llc.github.io/OpenSpeakers/docs/getting-started/install#upgrading-from-020"
+fi
+
 # The image tag always follows the files just downloaded, also when an existing .env is kept.
 if grep -q '^VERSION=' .env; then
     sed -i "s|^VERSION=.*|VERSION=${IMAGE_TAG}|" .env

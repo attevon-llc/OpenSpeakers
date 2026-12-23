@@ -49,3 +49,42 @@ or the Compose plugin is missing.
   [Configuration](../configuration/basic.md).
 
 An install made this way has no `openspeakers.sh`; use `docker compose` directly.
+
+## Upgrading from 0.2.0
+
+[Back up](../operations/backup-restore.md) first. Then run the setup script again from the folder
+above your install folder. It keeps your `.env`, including `POSTGRES_PASSWORD`, and changes two
+things:
+
+- `VERSION` is set to the release it installs.
+- 0.2.0 left a development value in `COMPOSE_FILE`. The script shows the new line and asks before
+  writing it. Unattended, it prints the line and stops: set it yourself and run the script again.
+
+If you run compose yourself, add `--remove-orphans` once, to remove containers of services that no
+longer exist:
+
+```bash
+docker compose up -d --remove-orphans
+```
+
+### Model weights
+
+`MODEL_CACHE_DIR` is gone. Weights now come from `MODEL_STORE_DIR` (default `./model_store`),
+mounted read-only, and are no longer downloaded on first use. To keep what you have, move the two
+cache folders, make them readable by uid 1000, and run the downloader for the models you use:
+
+```bash
+mkdir -p model_store/open_speakers
+mv model_cache/huggingface model_cache/torch model_store/open_speakers/
+./scripts/download-models.sh --models kokoro,asr,scoring
+docker compose restart
+```
+
+### Other keys in `.env`
+
+| Key from 0.2.0 | Now |
+| --- | --- |
+| `MODEL_CACHE_DIR` | Not read. Use `MODEL_STORE_DIR` |
+| `ENVIRONMENT`, `SECRET_KEY`, `QWEN3_TTS_MODEL_PATH`, `KOKORO_MODEL_PATH` | Not read; delete them |
+| `VIBEVOICE_MODEL_PATH`, `FISH_SPEECH_MODEL_PATH`, `POSTGRES_HOST`, `REDIS_HOST`, `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND` | Set by the compose files; your values are ignored |
+| `HF_TOKEN` | Delete it from `.env` and give it on the command line of `download-models.sh` |
