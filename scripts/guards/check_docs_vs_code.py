@@ -7,7 +7,9 @@ Over every tracked Markdown file (scope with ``--docs PATH ...``):
 * an environment variable in backticks that starts with a configured prefix (``--env-prefix APP_``,
   repeatable, or ``[docs_vs_code] env_prefixes`` in ``guards.toml``) is read by some non-Markdown file;
 * a route in backticks such as ``GET /items/{id}`` or ``/items`` exists in the OpenAPI file given by
-  ``--openapi PATH`` (JSON) when that option is set.
+  ``--openapi PATH`` (JSON) when that option is set, or is a whole-segment prefix of one (``/v1``
+  naming a group of routes). ``[docs_vs_code] route_prefixes`` (for example ``["/api", "/v1"]``)
+  limits which backticked paths count as routes, so a container path such as ``/models`` is not one.
 
 Links that resolve into a directory listed in ``[docs_vs_code] out_of_scope`` (path prefixes such as
 ``docs/archive/``, for example an archive that is not kept in the repo) are not checked.
@@ -48,6 +50,20 @@ def openapi_paths(path: Path) -> set[str]:
     return {re.sub(r"\{[^}]*\}", "{}", p) for p in spec.get("paths", {})}
 
 
+def missing_routes(line: str, routes: set[str], prefixes: tuple[str, ...]) -> list[str]:
+    """Backticked routes on the line that are neither an OpenAPI path nor a prefix of one."""
+    out = []
+    for _method, route in ROUTE.findall(line):
+        if prefixes and not any(
+            route == p or route.startswith(p.rstrip("/") + "/") for p in prefixes
+        ):
+            continue
+        shape = re.sub(r"\{[^}]*\}", "{}", route.rstrip("/") or "/")
+        if shape not in routes and not any(r.startswith(shape + "/") for r in routes):
+            out.append(route)
+    return out
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     parser.add_argument("--docs", nargs="*", default=None, help="Markdown files or directories")
@@ -61,10 +77,10 @@ def main() -> int:
     )
     prefixes = args.env_prefix or cfg.get("docs_vs_code", {}).get("env_prefixes", [])
     files = tracked(root, cfg)
-    tracked_set = set(files)
-    dirs = {str(Path(f).parent) for f in files} | {
-        p for f in files for p in map(str, Path(f).parents)
-    }
+    # The scope says which files are scanned; a link may point at any tracked file.
+    every = tracked(root)
+    tracked_set = set(every)
+    dirs = {p for f in every for p in map(str, Path(f).parents)}
     scope = [Path(d) for d in (args.docs or [])]
     docs = [
         f
@@ -74,6 +90,7 @@ def main() -> int:
     ]
     code = "\n".join(t for f in files if not f.endswith(".md") and (t := read_text(root, f)))
     routes = openapi_paths(args.openapi) if args.openapi else None
+    route_prefixes = tuple(cfg.get("docs_vs_code", {}).get("route_prefixes", []))
     alternatives = "|".join(map(re.escape, prefixes))
     env_rx = re.compile(rf"`((?:{alternatives})[A-Z0-9_]+)`") if prefixes else None
     errors: list[str] = []
@@ -107,9 +124,10 @@ def main() -> int:
                     if not re.search(rf"\b{re.escape(var)}\b", code)
                 ]
             if routes is not None:
-                for _method, route in ROUTE.findall(line):
-                    if re.sub(r"\{[^}]*\}", "{}", route.rstrip("/") or "/") not in routes:
-                        errors.append(f"{rel}:{n}: route {route} is not in the OpenAPI file")
+                errors += [
+                    f"{rel}:{n}: route {route} is not in the OpenAPI file"
+                    for route in missing_routes(line, routes, route_prefixes)
+                ]
     if errors:
         sys.stderr.write("ERROR: docs name something the code does not have\n")
         sys.stderr.writelines(f"  {e}\n" for e in errors)
