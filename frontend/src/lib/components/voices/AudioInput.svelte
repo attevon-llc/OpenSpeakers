@@ -3,12 +3,13 @@
   import CardPlayer from '../CardPlayer.svelte';
   import { announce } from '#lib/announce.svelte.js';
   import { errorText } from '#lib/api/client.js';
+  import { uploadProblem } from '#lib/api/limits.js';
+  import { limitsStore } from '#lib/stores/limits.svelte.js';
   import { recordingToWav } from '#lib/wav.js';
   import Icon from '../ui/Icon.svelte';
 
   let { file = $bindable(null) }: { file?: File | null } = $props();
 
-  const MAX_BYTES = 50 * 1024 * 1024;
   // Browsers only offer the microphone on HTTPS or localhost.
   const canRecord = !!navigator.mediaDevices?.getUserMedia && 'MediaRecorder' in window;
 
@@ -16,6 +17,7 @@
   let seconds = $state(0);
   let problem = $state('');
   let preview = $state('');
+  const maxMb = $derived(limitsStore.value?.max_upload_mb);
 
   $effect(() => {
     if (!file) return void (preview = '');
@@ -40,7 +42,7 @@
 
   function pick(picked: File | undefined) {
     if (!picked) return;
-    problem = picked.size > MAX_BYTES ? 'The file is over 50 MB.' : '';
+    problem = maxMb === undefined ? '' : uploadProblem(picked.size, maxMb);
     file = problem ? null : picked;
   }
 
@@ -93,7 +95,9 @@
   >
     <Icon name="upload" size={22} class="text-fg-3" />
     <span class="text-body break-all">{file ? file.name : 'Drop an audio file or choose one'}</span>
-    <span class="text-meta text-fg-3">WAV, MP3, FLAC, M4A or OGG, up to 50 MB</span>
+    <span class="text-meta text-fg-3">
+      WAV, MP3, FLAC, M4A or OGG{maxMb === undefined ? '' : `, up to ${maxMb} MB`}
+    </span>
     <input
       type="file"
       accept="audio/*"
