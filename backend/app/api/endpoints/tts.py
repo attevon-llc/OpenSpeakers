@@ -164,7 +164,7 @@ def list_jobs(
     page_size: int = Query(20, ge=1, le=100),
     model_id: str | None = Query(None),
     status: JobStatus | None = Query(None),
-    search: str | None = Query(None),
+    search: str | None = Query(None, max_length=200),
     db: Session = Depends(get_db),
 ) -> JobListResponse:
     """List recent TTS jobs, newest first."""
@@ -174,7 +174,7 @@ def list_jobs(
     if status:
         q = q.filter(TTSJob.status == status)
     if search:
-        q = q.filter(TTSJob.text.ilike(f"%{search}%"))
+        q = q.filter(TTSJob.text.icontains(search, autoescape=True))
 
     total = q.count()
     jobs = (

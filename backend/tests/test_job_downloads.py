@@ -1,4 +1,4 @@
-"""A batch's ZIP."""
+"""The job list's search and a batch's ZIP."""
 
 from __future__ import annotations
 
@@ -23,6 +23,34 @@ def _add(api: SqliteApp, *jobs: TTSJob) -> None:
     with api.sessions() as db:
         db.add_all(jobs)
         db.commit()
+
+
+@pytest.mark.parametrize(
+    ("search", "found"),
+    [
+        ("50%", ["Save 50% today"]),
+        ("a_b", ["file a_b"]),
+        ("c:\\new", ["path c:\\new"]),
+        ("SAVE", ["Save 50% today"]),
+    ],
+)
+def test_search_finds_the_typed_text_literally(
+    api: SqliteApp, search: str, found: list[str]
+) -> None:
+    texts = ["Save 50% today", "50 apples", "file a_b", "file axb", "path c:\\new", "c:new"]
+    _add(api, *[TTSJob(id=uuid.uuid4(), model_id="kokoro", text=text) for text in texts])
+
+    response = api.client.get("/api/tts/jobs", params={"search": search})
+
+    assert [job["text"] for job in response.json()["jobs"]] == found
+    assert response.json()["total"] == len(found)
+
+
+@pytest.mark.parametrize(("length", "status"), [(200, 200), (201, 422)])
+def test_search_is_bounded(api: SqliteApp, length: int, status: int) -> None:
+    response = api.client.get("/api/tts/jobs", params={"search": "x" * length})
+
+    assert response.status_code == status
 
 
 def test_batch_zip_stores_the_audio_as_it_is(api: SqliteApp) -> None:
