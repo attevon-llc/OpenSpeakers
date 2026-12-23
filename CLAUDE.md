@@ -38,8 +38,8 @@ PostgreSQL. Swagger at <http://localhost:8080/docs>. Postgres and Redis publish 
 
 1. `backend/app/models/<name>.py` implementing `TTSModelBase` (`backend/app/models/base.py`; copy
    `kokoro.py` for the shape). Import ML libraries inside `load()`.
-2. Add the entry to `configs/models.yaml` (its header documents every key). Give weights that not every
-   install has a `requires` glob.
+2. Add the entry to `configs/models.yaml` (its header documents every key), with a `requires` glob
+   for its weights as `download-models.sh` stores them: a model is listed only once they are there.
 3. Add its id to `scripts/download-models.sh`, and to `CLONING_MODELS` in `scripts/test_all_models.py`
    if it clones.
 4. New dependencies: the worker's `requirements-worker-*.txt`, then re-lock. A new worker also needs a
