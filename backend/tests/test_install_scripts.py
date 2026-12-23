@@ -665,9 +665,13 @@ def test_the_reader_search_finds_a_known_reader() -> None:
     assert not has_a_reader("NOTHING_READS_THIS")
 
 
-@pytest.mark.parametrize("key", example_keys())
-def test_every_example_setting_has_a_reader(key: str) -> None:
-    assert has_a_reader(key), f"{key} is in .env.example and nothing reads it"
+# One test, not one per key: nothing may read the checkout while pytest collects, or a run without
+# one (the backend container) stops before any test.
+def test_every_example_setting_has_a_reader() -> None:
+    keys = example_keys()
+
+    assert "POSTGRES_PASSWORD" in keys
+    assert [key for key in keys if not has_a_reader(key)] == [], "in .env.example, read by nothing"
 
 
 def test_the_example_names_the_settings_that_have_no_value() -> None:
