@@ -106,9 +106,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it before starting the stack, and a source checkout runs it with `--if-needed` before
   `docker compose up -d`. The old `postgres_data` volume and the dump in `backups/` are kept until
   you remove them.
-- **Voiceprints:** the scoring worker computes a voiceprint for each saved voice from its reference
-  audio when it first starts. The `.npy` files 0.2.0 wrote next to the voices are no longer read and
-  can be deleted; the next release drops the code that skips them.
+- **Voiceprints:** when the scoring worker first starts, it stores each saved voice's voiceprint in
+  the database, from the `.npy` file 0.2.0 wrote next to the voice or, without one, from the
+  reference audio. After that the `.npy` files are not read and can be deleted.
 - **Settings:** `MODEL_CACHE_DIR` is now `MODEL_STORE_DIR`. Set `ALLOWED_HOSTS` only for a public
   host name, such as a domain in front of a reverse proxy.
 - **API key:** `setup-openspeakers.sh` writes an `API_TOKEN` when `.env` has none, so after upgrading
