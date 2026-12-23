@@ -32,7 +32,8 @@ ports):
 ALLOWED_HOSTS=my-server,my-server.local
 ```
 
-Then run `docker compose up -d`.
+Then run `docker compose up -d`. `setup-openspeakers.sh` writes this machine's own names there when
+the line is missing, and never changes a value you set.
 
 Scripts, SDKs, `curl` and server-side clients such as Open WebUI send none of the headers a browser
 does and need no setting. A browser application served from another origin needs that origin in

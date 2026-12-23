@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import tarfile
 from pathlib import Path
@@ -314,6 +315,29 @@ def test_setup_installs_a_current_release(box: Sandbox) -> None:
     assert done.returncode == 0, done.stdout + done.stderr
     assert env_line(box.install_dir / ".env", "VERSION") == "9.9.9"
     assert "compose up -d" in box.calls()
+
+
+def test_setup_allows_this_machine_by_name(box: Sandbox) -> None:
+    done = box.setup()
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    allowed = env_line(box.install_dir / ".env", "ALLOWED_HOSTS").split(",")
+    assert socket.gethostname().lower().split(".")[0] in allowed
+
+
+def test_setup_keeps_the_allowed_hosts_already_set(box: Sandbox) -> None:
+    assert box.setup().returncode == 0
+    env_file = box.install_dir / ".env"
+    env_file.write_text(
+        re.sub(
+            r"^ALLOWED_HOSTS=.*$", "ALLOWED_HOSTS=studio.example", env_file.read_text(), flags=re.M
+        )
+    )
+
+    done = box.setup()
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert env_line(env_file, "ALLOWED_HOSTS") == "studio.example"
 
 
 # -- newly downloaded models -----------------------------------------------------

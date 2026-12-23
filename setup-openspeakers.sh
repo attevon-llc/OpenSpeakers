@@ -350,6 +350,17 @@ else
 fi
 print_success "Images: v${IMAGE_TAG}"
 
+# A browser that opens the UI by this machine's name sends that name as Host, which the API refuses
+# unless it is listed (a page on another site could otherwise reach the API by DNS rebinding).
+if ! grep -q '^ALLOWED_HOSTS=' .env; then
+    names="$(hostname -s 2> /dev/null || hostname)"
+    full="$(hostname -f 2> /dev/null || true)"
+    [[ -n "$full" && "$full" != "$names" && "$full" != localhost* ]] && names="${names},${full}"
+    names="${names,,}"
+    printf '\n# Names a browser may use for this machine (see .env.example).\nALLOWED_HOSTS=%s\n' "$names" >> .env
+    print_success "Browsers may open the UI as: localhost, an IP address, ${names//,/, }"
+fi
+
 # ── Create data directories ────────────────────────────────────────────────────
 
 print_header "Creating data directories"
