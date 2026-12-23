@@ -113,7 +113,7 @@ done
 
 if [[ ! -f .env ]]; then
     sed -e 's|^COMPOSE_FILE=.*|COMPOSE_FILE=docker-compose.yml:docker-compose.offline.yml:docker-compose.gpu.yml|' \
-        -e "s|^SECRET_KEY=.*|SECRET_KEY=$(head -c 48 /dev/urandom | base64 | tr -d '\n/+=')|" \
+        -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')|" \
         .env.example > .env
     echo "Created .env; review it (POSTGRES_PASSWORD, MODEL_STORE_DIR, API_BIND_ADDRESS)."
 fi

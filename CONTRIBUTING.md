@@ -26,7 +26,7 @@ submitting.
 
 ### Reporting Bugs
 
-- Search [existing issues](https://github.com/davidamacey/OpenSpeakers/issues) first to avoid duplicates.
+- Search [existing issues](https://github.com/attevon-llc/OpenSpeakers/issues) first to avoid duplicates.
 - Use the **Bug Report** issue template.
 - Include logs, steps to reproduce, and your OS/GPU/Docker version.
 
@@ -70,7 +70,7 @@ docs: update model VRAM table in README
 See the [README](README.md) for full setup instructions. The short version:
 
 ```bash
-git clone https://github.com/davidamacey/OpenSpeakers.git
+git clone https://github.com/attevon-llc/OpenSpeakers.git
 cd OpenSpeakers
 cp .env.example .env
 ./scripts/download-models.sh --models kokoro,asr,scoring

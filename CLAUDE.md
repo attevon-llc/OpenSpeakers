@@ -38,8 +38,8 @@ PostgreSQL. Swagger at <http://localhost:8080/docs>. Postgres and Redis publish 
 
 1. `backend/app/models/<name>.py` implementing `TTSModelBase` (`backend/app/models/base.py`; copy
    `kokoro.py` for the shape). Import ML libraries inside `load()`.
-2. Add the entry to `configs/models.yaml` (its header documents every key). Give weights that not every
-   install has a `requires` glob.
+2. Add the entry to `configs/models.yaml` (its header documents every key), with a `requires` glob
+   for its weights as `download-models.sh` stores them: a model is listed only once they are there.
 3. Add its id to `scripts/download-models.sh`, and to `CLONING_MODELS` in `scripts/test_all_models.py`
    if it clones.
 4. New dependencies: the worker's `requirements-worker-*.txt`, then re-lock. A new worker also needs a
@@ -50,7 +50,8 @@ PostgreSQL. Swagger at <http://localhost:8080/docs>. Postgres and Redis publish 
 
 - `docker compose up -d` (`COMPOSE_FILE` in `.env` picks the files); without a GPU:
   `docker compose up postgres redis backend frontend`.
-- Tests: `docker compose exec backend pytest tests/ -v`. Smoke: `python3 scripts/test_all_models.py`.
+- Tests need the development overlay (`docker-compose.override.yml` in `COMPOSE_FILE`; it mounts
+  `backend/tests`): `docker compose exec backend pytest tests/ -v`. Smoke: `python3 scripts/test_all_models.py`.
   Cloning scores: `scripts/cloning_eval/run.sh`.
 - Migrations apply on backend startup; new one:
   `docker compose exec backend alembic revision --autogenerate -m "description"`.
