@@ -35,7 +35,7 @@ Kokoro and F5-TTS) with the
 ```bash
 curl -fsSL https://raw.githubusercontent.com/attevon-llc/OpenSpeakers/main/setup-openspeakers.sh | bash
 cd openspeakers
-./scripts/download-models.sh --models kokoro,asr,scoring   # smallest useful set, about 2 GB
+./scripts/download-models.sh --models kokoro,asr,scoring   # smallest useful set, about 1 GB
 ```
 
 The script checks Docker and the GPU, downloads the compose files of the latest release, writes
@@ -49,8 +49,14 @@ git clone https://github.com/attevon-llc/OpenSpeakers.git
 cd OpenSpeakers
 cp .env.example .env              # set GPU_DEVICE_ID and MODEL_STORE_DIR if the defaults do not suit
 ./scripts/download-models.sh --models kokoro,asr,scoring
-docker compose up -d --build      # the first build takes a while: the GPU images are large
+docker compose up -d --build postgres redis backend frontend worker-kokoro worker-asr
 ```
+
+The first build takes a while: the GPU worker image is about 10 GB. Build and start only the workers
+for the models you download; `docker compose up -d --build` builds all eight. To add a model later,
+download it and start its worker, for example
+`./scripts/download-models.sh --models f5-tts && docker compose up -d --build worker-f5`
+(the table under [Development](#development) maps models to workers).
 
 Either way:
 

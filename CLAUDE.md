@@ -50,7 +50,8 @@ PostgreSQL. Swagger at <http://localhost:8080/docs>. Postgres and Redis publish 
 
 - `docker compose up -d` (`COMPOSE_FILE` in `.env` picks the files); without a GPU:
   `docker compose up postgres redis backend frontend`.
-- Tests: `docker compose exec backend pytest tests/ -v`. Smoke: `python3 scripts/test_all_models.py`.
+- Tests need the development overlay (`docker-compose.override.yml` in `COMPOSE_FILE`; it mounts
+  `backend/tests`): `docker compose exec backend pytest tests/ -v`. Smoke: `python3 scripts/test_all_models.py`.
   Cloning scores: `scripts/cloning_eval/run.sh`.
 - Migrations apply on backend startup; new one:
   `docker compose exec backend alembic revision --autogenerate -m "description"`.
