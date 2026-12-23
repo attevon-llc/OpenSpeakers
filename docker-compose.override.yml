@@ -46,6 +46,9 @@ services:
     volumes:
       - ./frontend:/app
       - /app/node_modules
+    environment:
+      # Vite refuses unknown Host names; this machine's bare name has to be listed (vite.config.ts).
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
     ports: !override
       - "${FRONTEND_PORT:-5200}:5173"
     healthcheck:

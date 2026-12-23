@@ -36,6 +36,9 @@ the test and lint tools of `backend/requirements-dev.txt`. It mounts the backend
 checkout for the tests, reloads the API on changes and serves the UI with Vite. After adding or
 removing the overlay, run `docker compose up -d --build`.
 
+Vite accepts `localhost`, IP addresses and `.local`, `.lan`, `.home`, `.home.arpa` and `.internal`
+names. To open the development UI by this machine's bare name, list it in `ALLOWED_HOSTS` in `.env`.
+
 Workers mount the source too, but do not reload: restart the one you changed, for example
 `docker compose restart worker-kokoro`.
 
