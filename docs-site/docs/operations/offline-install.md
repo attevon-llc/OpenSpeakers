@@ -20,19 +20,13 @@ The script needs `rsync`. Options: `-o <dir>` sets the output folder, `--no-mode
 weights out, `--dry-run` prints what it would do.
 
 The package holds the images, the compose files, `.env.example`, `configs/`, the VibeVoice code,
-an `install.sh` and, from the model store:
+an `install.sh` and, from the model store, what the model registry (`configs/models.yaml`) names:
 
 - `open_speakers/` (the Hugging Face cache, so most models)
-- `fish-speech/s2-pro/`
-- `vibevoice/VibeVoice-Realtime-0.5B/` and `vibevoice/VibeVoice-1.5B/`
+- the folder of each registered model that keeps its own, for example `fish-speech/s2-pro/`,
+  `vibevoice/VibeVoice-1.5B/` or `tts-candidates/chatterbox-turbo/`, when it has been downloaded
 
-:::note
-
-`tts-candidates/` (Chatterbox Turbo, Qwen3 0.6B and Voice Design) and `vibevoice/VibeVoice-Large/`
-(VibeVoice 7B) are **not** packaged. Copy those folders into the package's `model_store/` yourself
-if you need them.
-
-:::
+Other folders in the store are left out, and the script names each of them.
 
 ## On the target
 

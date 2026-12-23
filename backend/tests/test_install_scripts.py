@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from app.core import registry
 from app.core.registry import gpu_env_name, queue_names
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -787,3 +788,36 @@ def test_rebuilding_kokoro_builds_the_worker_image(box: Sandbox, command: tuple[
     assert done.returncode == 0, done.stdout + done.stderr
     acted = [call for call in box.calls() if call.startswith(("compose build", "compose up"))]
     assert acted == ["compose build worker", "compose up -d --build worker-kokoro"]
+
+
+# -- the offline package carries what the registry loads -----------------------------
+
+
+def test_the_offline_package_holds_every_registered_models_folder(box: Sandbox) -> None:
+    store = box.base / "store"
+    registered = {
+        "/".join(glob.split("/")[:2])
+        for spec in registry._all_specs().values()
+        for glob in spec.requires
+    }
+    unused = {"tts-candidates/not-registered", "vibevoice/Some-Other-Model"}
+    for folder in registered | unused:
+        (store / folder).mkdir(parents=True, exist_ok=True)
+
+    done = box.run(
+        "scripts/package-offline.sh",
+        "--dry-run",
+        "-o",
+        str(box.base / "out"),
+        MODEL_STORE_DIR=str(store),
+    )
+
+    assert done.returncode == 0, done.stderr
+    [rsync] = [line for line in done.stdout.splitlines() if f"{store}/./" in line]
+    copied = set(re.findall(rf"{re.escape(str(store))}/\./(\S+)", rsync))
+    assert "vibevoice/VibeVoice-Large" in registered
+    missing = {f for f in registered if f not in copied and f.split("/")[0] not in copied}
+    assert missing == set()
+    assert copied & unused == set()
+    for folder in unused:
+        assert folder in done.stderr
