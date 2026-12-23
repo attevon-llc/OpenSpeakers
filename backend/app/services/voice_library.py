@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.registry import get_registry
 from app.db.models import JobStatus, TTSJob, VoiceProfile
-from app.services.speech import SpeechError, check_reference
+from app.services.speech import SpeechError, check_reference, require_worker
 from app.services.uploads import save_upload
 
 MAX_CLIPS = 5
@@ -30,6 +30,7 @@ def profile_from_job(db: Session, job_id: uuid.UUID, name: str, model_id: str) -
     spec = get_registry().get(model_id)
     if spec is None or not spec.supports_cloning:
         raise SpeechError(400, f"Model {model_id} cannot clone voices")
+    require_worker(spec)  # the new voice is handed to that model's worker
     job = db.get(TTSJob, job_id)
     if job is None:
         raise SpeechError(404, "Job not found")

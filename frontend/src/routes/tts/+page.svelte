@@ -28,6 +28,7 @@
   import GenerationStatus from '#lib/components/GenerationStatus.svelte';
   import JobCard from '#lib/components/jobs/JobCard.svelte';
   import ModelSelect from '#lib/components/ModelSelect.svelte';
+  import { offlineNote } from '#lib/models.js';
   import ModelState from '#lib/components/ModelState.svelte';
   import ParamFields from '#lib/components/ParamFields.svelte';
   import ScriptEditor, { toLine, type Line } from '#lib/components/ScriptEditor.svelte';
@@ -70,8 +71,14 @@
   const script = $derived(mode === 'script');
   const length = $derived(script ? scriptText(lines).length : text.length);
   const maxChars = $derived(script ? (model?.maxTextChars ?? 0) : MAX_CHARS);
+  const offline = $derived(offlineNote(model));
   const canGenerate = $derived(
-    !!model && length > 0 && (script || !!text.trim()) && length <= maxChars && !run.busy
+    !!model &&
+      !offline &&
+      length > 0 &&
+      (script || !!text.trim()) &&
+      length <= maxChars &&
+      !run.busy
   );
   let generateButton = $state<HTMLButtonElement>();
   const job = $derived(run.phase === 'complete' ? run.job : null);
@@ -321,6 +328,9 @@
             Generate speech
           </button>
         </div>
+        {#if offline}
+          <p class="text-meta text-danger-text" role="alert">{offline}</p>
+        {/if}
       </section>
 
       {#if run.phase !== 'idle'}

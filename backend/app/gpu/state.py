@@ -12,6 +12,7 @@ import redis
 
 from app.core.config import settings
 from app.core.registry import get_registry
+from app.gpu import presence
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +64,16 @@ def get_state_store() -> ModelStateStore:
 
 def read_states() -> dict[str, dict]:
     return get_state_store().read(list(get_registry()))
+
+
+def read_model_states() -> dict[str, dict]:
+    """Published states, with every model whose worker is not running as ``offline``."""
+    states, online = read_states(), presence.online_queues()
+    return states | {
+        model_id: {"state": "offline"}
+        for model_id, spec in get_registry().items()
+        if spec.queue not in online
+    }
 
 
 def current_model(states: dict[str, dict]) -> str | None:

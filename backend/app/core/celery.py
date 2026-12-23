@@ -3,11 +3,12 @@ from __future__ import annotations
 import logging
 
 from celery import Celery
-from celery.signals import celeryd_after_setup
+from celery.signals import celeryd_after_setup, worker_ready
 from kombu import Queue
 
 from app.core.config import settings
-from app.core.registry import queue_names
+from app.core.registry import ASR_QUEUE, queue_names
+from app.gpu import presence
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +41,7 @@ celery_app.conf.update(
     # https://docs.celeryq.dev/en/stable/getting-started/backends-and-brokers/redis.html#visibility-timeout
     broker_transport_options={"visibility_timeout": 6 * 3600},
     # One queue per worker image (configs/models.yaml) plus transcription.
-    task_queues=[Queue(name) for name in [*queue_names(), "tts.asr"]],
+    task_queues=[Queue(name) for name in [*queue_names(), ASR_QUEUE]],
     # Default routes (overridden at dispatch time for model-specific routing)
     task_routes={
         "app.tasks.tts_tasks.generate_tts": {"queue": "tts"},
@@ -73,3 +74,11 @@ def fail_orphaned_jobs_of(instance, **_kwargs) -> None:
 
     with SessionLocal() as db:
         fail_orphaned_jobs(db, set(instance.app.amqp.queues.consume_from))
+
+
+@worker_ready.connect
+def announce_queues(sender, **_kwargs) -> None:
+    """Tell the API these queues have a worker. ``sender`` is the worker's consumer.
+    https://docs.celeryq.dev/en/stable/userguide/signals.html#worker-ready
+    """
+    presence.start_heartbeat(sender.app.amqp.queues.consume_from)

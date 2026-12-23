@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+ASR_QUEUE = "tts.asr"  # transcription; no model of models.yaml uses it
+
 _CONFIG_PATHS = (
     Path("/app/configs/models.yaml"),  # inside a container
     Path(__file__).resolve().parents[3] / "configs" / "models.yaml",  # checkout

@@ -12,8 +12,9 @@ import logging
 import wave
 from typing import Any
 
+from app.core.registry import model_spec
 from app.gpu.inventory import explicit_device
-from app.gpu.memory import memory_fraction
+from app.gpu.memory import memory_fraction, share_of_card
 from app.models._threads import ending_on_error
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
@@ -27,6 +28,15 @@ SAMPLE_RATE = 24000
 
 
 MAX_MODEL_LEN = 8192  # prompt plus max_tokens of audio codes
+# The audio decoder and the CUDA context live on the same card, outside vLLM's share.
+MAX_VLLM_SHARE = 0.9
+
+
+def vllm_share(need_gb: float) -> float:
+    """``gpu_memory_utilization``: the memory cap if one is set, else what the model needs.
+    https://docs.vllm.ai/en/stable/configuration/engine_args.html
+    """
+    return memory_fraction() or min(share_of_card(need_gb) or MAX_VLLM_SHARE, MAX_VLLM_SHARE)
 
 
 class OrpheusTTSModel(TTSModelBase):
@@ -38,7 +48,6 @@ class OrpheusTTSModel(TTSModelBase):
     supports_speed = False
     supported_languages = ["en"]
     hf_repo = "canopylabs/orpheus-3b-0.1-ft"
-    vram_gb_estimate = 7.0
     help_text = (
         "Emotional speech with inline tags: <laugh>, <sigh>, <gasp>, <cough>. "
         "9 built-in voices. English only. "
@@ -48,6 +57,7 @@ class OrpheusTTSModel(TTSModelBase):
     def __init__(self) -> None:
         self._model: Any = None
         self._stream_errors: list[BaseException] = []
+        self.vram_gb_estimate = model_spec(self.model_id).vram_gb
 
     def load(self, device: str = "cuda") -> None:
         logger.info("Loading Orpheus 3B on %s", device)
@@ -55,16 +65,16 @@ class OrpheusTTSModel(TTSModelBase):
         from orpheus_tts.engine_class import OrpheusModel as _OModel
         from vllm import AsyncEngineArgs, AsyncLLMEngine
 
-        # vLLM defaults to 90% GPU memory utilization (~42GB on A6000 48GB) which is
-        # far more than needed for a 3B model (~6GB weights).  50% (~24GB) is generous
-        # for KV cache while leaving room for other workers on the same GPU.
+        # vLLM would otherwise reserve most of the card, which other workers share.
+        share = vllm_share(self.vram_gb_estimate)
+
         def _patched_setup_engine(self_inner):
             engine_args = AsyncEngineArgs(
                 model=self_inner.model_name,
                 dtype=self_inner.dtype,
                 # The model's own 131k window needs ~14 GiB of KV cache; speech uses a fraction.
                 max_model_len=MAX_MODEL_LEN,
-                gpu_memory_utilization=memory_fraction() or 0.5,
+                gpu_memory_utilization=share,
             )
             return AsyncLLMEngine.from_engine_args(engine_args)
 
@@ -80,7 +90,7 @@ class OrpheusTTSModel(TTSModelBase):
         engine.generate = ending_on_error(engine.generate, self._stream_errors)
         decoder.tokens_decoder = ending_on_error(decoder.tokens_decoder, self._stream_errors)
         self._loaded = True
-        logger.info("Orpheus 3B loaded (~24GB VRAM with 50%% gpu_memory_utilization)")
+        logger.info("%s loaded with gpu_memory_utilization %.2f", self.model_name, share)
 
     def unload(self) -> None:
         if self._model is not None:

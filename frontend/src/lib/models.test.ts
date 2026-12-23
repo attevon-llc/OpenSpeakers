@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { groupByTier, mergeStatus, normalizeModel, type RawModel } from './models';
+import {
+  groupByTier,
+  mergeStatus,
+  normalizeModel,
+  offlineNote,
+  optionLabel,
+  STATE_LABEL,
+  type RawModel,
+} from './models';
+import { modelStore } from './stores/models.svelte';
 
 const raw = (over: Partial<RawModel>): RawModel => ({
   id: 'a',
@@ -57,5 +66,38 @@ describe('groupByTier', () => {
     ]);
     expect(groups.map((g) => g.models[0].id)).toEqual(['l', 'q']);
     expect(groupByTier([normalizeModel(raw({}))])).toHaveLength(1);
+  });
+});
+
+describe('a model whose worker is not running', () => {
+  const offline = normalizeModel(raw({ status: 'offline' }));
+
+  it('is offline, also when only the status poll says so', () => {
+    expect(offline.state).toBe('offline');
+    expect(STATE_LABEL[offline.state]).toBe('Offline');
+    const merged = mergeStatus([normalizeModel(raw({}))], {
+      gpu: { index: 0, vram_used_gb: null, vram_total_gb: null },
+      idle_unload_seconds: 300,
+      models: [{ id: 'a', state: 'offline' }],
+    });
+    expect(merged[0].state).toBe('offline');
+  });
+
+  it('says why in the server’s words, and only then', () => {
+    expect(offlineNote(offline)).toBe('The A worker is not running');
+    expect(offlineNote(normalizeModel(raw({})))).toBe('');
+    expect(offlineNote(undefined)).toBe('');
+  });
+
+  it('is not counted among the models in GPU memory', () => {
+    modelStore.all = [offline, normalizeModel(raw({ id: 'b', status: 'loaded' }))];
+    expect(modelStore.active.map((m) => m.id)).toEqual(['b']);
+    modelStore.all = [];
+  });
+
+  it('is marked in a model list, as a loaded one is', () => {
+    expect(optionLabel(offline)).toBe('A (offline)');
+    expect(optionLabel(normalizeModel(raw({ status: 'loaded' })))).toBe('A (loaded)');
+    expect(optionLabel(normalizeModel(raw({})))).toBe('A');
   });
 });

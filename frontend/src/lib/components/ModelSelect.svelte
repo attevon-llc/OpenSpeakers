@@ -1,6 +1,6 @@
 <!-- A model dropdown grouped into Live and Quality. -->
 <script lang="ts">
-  import { groupByTier, type ModelInfo } from '#lib/models.js';
+  import { groupByTier, optionLabel, type ModelInfo } from '#lib/models.js';
 
   let {
     models,
@@ -23,7 +23,7 @@
   {#each groupByTier(models) as group (group.label)}
     <optgroup label={group.label}>
       {#each group.models as m (m.id)}
-        <option value={m.id}>{m.name}{m.state === 'loaded' ? ' (loaded)' : ''}</option>
+        <option value={m.id}>{optionLabel(m)}</option>
       {/each}
     </optgroup>
   {/each}
