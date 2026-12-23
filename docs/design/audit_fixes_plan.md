@@ -122,8 +122,8 @@ files. No compose, no image build, no database server, no GPU in a lane.
 
 Coordinator before the lanes start: `.venv/bin/pip install pgvector==0.5.1` in the main checkout's
 `.venv` (lane D imports it; lane P adds it to the requirements and locks), and read
-`rg --files /mnt/nvm/repos/claude-setup | rg -i postgres` to see whether OpenProcessor's
-canonical Postgres image has landed in claude-setup (it had not on 2026-12-22).
+a search of the standards kit for a Postgres image to see whether OpenProcessor's
+canonical Postgres image has landed in the standards kit (it had not on 2026-12-22).
 
 | Lane | Branch | Model | Tasks | Owns (only this lane edits these) |
 | --- | --- | --- | --- | --- |
@@ -182,8 +182,8 @@ decisions on the three open choices:
 
 - Evidence: BE3 step 2 allows only `localhost`, `*.localhost`, IP literals, service names and
   `ALLOWED_HOSTS` (default empty). nginx forwards `proxy_set_header Host $host`
-  (`frontend/nginx.conf:11`, `:48`), so a browser at `http://superserver:5200` reaches the backend
-  with `Host: superserver` and `Sec-Fetch-Site: same-origin`. That request counts as a browser request, and the host
+  (`frontend/nginx.conf:11`, `:48`), so a browser at `http://my-server:5200` reaches the backend
+  with `Host: my-server` and `Sec-Fetch-Site: same-origin`. That request counts as a browser request, and the host
   is not allowed, so it gets 400. Every GET fails too, and the whole UI goes dark. The refute's own
   table has this case (`test_se03_alt.py:51`, "UI prod nginx via hostname (no ALLOWED_HOSTS)").
   Yet the BE3 controls say "UI through nginx by LAN IP and host name … all 200", and Done-when
@@ -210,7 +210,7 @@ decisions on the three open choices:
   `.claude/worktrees/<name>/.venv`, and that folder does not exist (the venv is shared and lives
   only in the main checkout).
 - Correction: `cd backend && POSTGRES_HOST=db.invalid REDIS_HOST=redis.invalid SKIP_KOKORO_TESTS=1
-  /mnt/nvm/repos/open_speakers/.venv/bin/python -m pytest tests -m "not integration and not db" -q`.
+  ../.venv/bin/python -m pytest tests -m "not integration and not db" -q`.
   The expected baseline is 407 passed and 1 skipped.
 
 #### F-2 · DB10 · fix-before-lane — the `db` marker needs `pyproject.toml`, which no lane owns
@@ -521,7 +521,7 @@ Documented patterns read for this area (cite these in the lane's commits):
 - docker-library/postgres PR 1259: from PostgreSQL 18 the image sets `PGDATA` to
   `/var/lib/postgresql/18/docker` and the `VOLUME` to `/var/lib/postgresql`; a volume at the old
   `/var/lib/postgresql/data` makes the entrypoint refuse to start.
-- Sibling implementations to copy, not re-derive: `/mnt/nvm/repos/OpenProcessor/docker/postgres/Dockerfile`
+- Sibling implementations to copy, not re-derive: OpenProcessor's `docker/postgres/Dockerfile`
   (image), OpenProcessor `docker-compose.yml` `postgres:` service (volume at `/var/lib/postgresql`),
   OpenAudio `backend/app/db/models/speakers.py` and `backend/alembic/versions/0001_baseline.py`
   (vector column, `vchordrq` index, a migration-local `Vector` type so the revision imports no live
@@ -549,7 +549,7 @@ packages and runs `apt-get upgrade` for Debian fixes, and preloads `vchord` in
 
 1. Copy `OpenProcessor/docker/postgres/Dockerfile` to `docker/postgres/Dockerfile` unchanged except
    the `LABEL` title (`openspeakers-postgres`) and the comments that name OpenProcessor files. If the
-   canonical version has landed in claude-setup, copy that instead and say so in the commit.
+   canonical version has landed in the standards kit, copy that instead and say so in the commit.
 2. `docker-compose.yml` `postgres:`: `build: {context: ./docker/postgres}`, `image:
    open_speakers-postgres:latest`, volume **`postgres18_data:/var/lib/postgresql`** (new key; the old
    `postgres_data` key stays declared, unused, so compose never removes it and DB5 can find it),
@@ -1289,7 +1289,7 @@ wrong reason) · **Size:** S.
 
 - `config .` → `FATAL unknown flag: --no-progress` (trivy 0.76.2; `trivy config` has no such flag).
   `scripts/release/trivy_gate.sh` adds `--no-progress` in every mode; the file is byte-identical to
-  `claude-setup/templates/trivy_gate.sh`. Correct run: `trivy config --severity HIGH,CRITICAL
+  the standards kit's `templates/trivy_gate.sh`. Correct run: `trivy config --severity HIGH,CRITICAL
   --skip-dirs .claude --skip-dirs frontend/node_modules .` → 11 targets, 0 HIGH/CRITICAL
   misconfigurations.
 - `fs .` scanned `.claude/worktrees/audit-1/**` and `.claude/worktrees/ci/**` (each finding three
@@ -1318,7 +1318,7 @@ wrong reason) · **Size:** S.
    lines all saying "no fixed version", re-checked by hand each release. If the owner prefers explicit
    lines, the lane generates them from the JSON (`VulnerabilityID # <pkg> (Debian trixie): status
    affected, no fixed version; re-check each release`).
-3. Send the template fix upstream (claude-setup `templates/trivy_gate.sh`), coordinator task.
+3. Send the template fix upstream (the standards kit's `templates/trivy_gate.sh`), coordinator task.
 
 **Tests.** Red: `trivy_gate.sh config .` today → exit 1 with the usage text; after → exit 0. `fs .`
 after the fix lists the seven locks in its report. Control: a planted fixable pin in a scratch dir
@@ -1584,7 +1584,7 @@ anchor). Test: `docker compose config` shows the options on all services.
 
 **Class:** LIVE on push · **Severity:** Critical · **Size:** M. Evidence: `gh release list` →
 v0.2.0 Latest; replay of the setup copy step against `git archive v0.2.0` → build target with a
-missing context, `/mnt/nas/models` mounts, downloader ignores `asr,scoring`; Docker Hub holds only
+missing context, machine-specific model mounts, downloader ignores `asr,scoring`; Docker Hub holds only
 0.2.0 images (refute U2). Lane S does step 2 only: the setup script refuses a release without
 `docker-compose.multigpu.yml` (refute: cheapest correct guard) and README stops naming
 `OPENSPEAKERS_VERSION=0.2.0`. Steps owned by the owner: bump `VERSION`, `frontend/package.json`,
@@ -1759,7 +1759,7 @@ GPU time is negotiated over relay before steps 4, 8 and 9; never in a lane.
 13. DOC3; repo-specific image cleanup (owner approved specific cleanup on 2026-12-22): remove only
     superseded `open_speakers-*` image ids that no container uses (`docker image ls
     'open_speakers-*'`, dangling after the rebuild) and `open_speakers-frontend:dev` if the override
-    rebuilt it; nothing else. Report what was removed and the free space on `/mnt/nvm`.
+    rebuilt it; nothing else. Report what was removed and the free space on the data disk.
 
 ## Appendix A — Method
 
@@ -1774,7 +1774,7 @@ GPU time is negotiated over relay before steps 4, 8 and 9; never in a lane.
   docs-site guard coverage. Scratch outputs were in `.claude/tmp/plan/` (removed).
 - Documents read: pgvector-python README (SQLAlchemy, psycopg 3), VectorChord indexing page,
   docker-library/postgres PR 1259, OpenProcessor's postgres Dockerfile and compose service,
-  OpenAudio's vector model, migration, `UploadLimit` and limits store, claude-setup standards/08,
+  OpenAudio's vector model, migration, `UploadLimit` and limits store, the standards kit's supply-chain standard,
   `rules/docker.md`, `rules/database.md`, the `migration-safety` and `supply-chain-gate` skills.
 
 ## Appendix B — Negative results
@@ -1814,7 +1814,7 @@ GPU time is negotiated over relay before steps 4, 8 and 9; never in a lane.
 | F3 two formatters | NOT A DEFECT: different precision, unreachable inputs | tests refute |
 | T2 LIVE test defect | LATENT Low: siblings catch the regressions | tests refute |
 | T4 Medium, installer rewrite | Low-Med; a copy-list test only | tests refute |
-| X1 vendored guard duplicates | churn here; fix upstream in claude-setup | both |
+| X1 vendored guard duplicates | churn here; fix upstream in the standards kit | both |
 | SE-01 step 1 refuse >300 s | changes accepted behaviour; product decision, not in the fix | sec refute |
 | SE-02 spread content-type list | BREAKS OpenAI `video/mpeg`; delete the list | sec refute |
 | SE-02 custom byte-counting middleware | RIGHT-SIZE: Starlette's `RequestBodyLimitMiddleware` exists in the pinned version | this plan (read `starlette/middleware/body_limit.py`) |

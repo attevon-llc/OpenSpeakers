@@ -32,7 +32,7 @@ the owner says so.
 | F12 | New users: `.env.example` defaults to the development overlay (Vite dev server, source mounts, `--reload`). | Default to the built images; the overlay is for contributors (section 7). | D |
 | F13 | Clutter: `example_text.md` tracked at the root, used by nothing; `.tmp/` holds old bootstrap logs. | Remove both. | D |
 | F14 | Live data: test voices `zz-verify` and `zz-ui-clone` left by the 2026-12-21 verification. | Delete through the API. | coordinator |
-| F15 | `/mnt/nvm` at 85 %; Docker holds about 277 GB of reclaimable build cache. | Owner decision; listed in the final report. | owner |
+| F15 | The data disk at 85 %; Docker holds about 277 GB of reclaimable build cache. | Owner decision; listed in the final report. | owner |
 
 ## 2. Lanes
 

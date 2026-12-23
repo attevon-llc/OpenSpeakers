@@ -98,8 +98,8 @@ def test_a_cross_site_form_post_is_refused(api: SqliteApp, headers: dict) -> Non
         _headers("openspeakers-api:8080"),
         _headers("host.docker.internal:8080"),
         _headers(f"{LAN}:8080"),
-        _headers("superserver:8080", **{"User-Agent": "Python/3.12 aiohttp/3.12"}),
-        _headers("superserver:8080", **{"Accept-Language": "*"}),  # Node's fetch
+        _headers("my-server:8080", **{"User-Agent": "Python/3.12 aiohttp/3.12"}),
+        _headers("my-server:8080", **{"Accept-Language": "*"}),  # Node's fetch
     ],
 )
 def test_the_documented_callers_are_not_refused(api: SqliteApp, headers: dict) -> None:
@@ -136,7 +136,7 @@ def test_any_caller_on_an_unknown_host_name_is_refused(api: SqliteApp, headers: 
     "name",
     # Names no public DNS can serve: a machine name, mDNS (RFC 6762), home networks (RFC 8375),
     # the private-use TLD ICANN reserved in 2024, and common router defaults.
-    ["superserver", "superserver.local", "box.lan", "box.home", "nas.home.arpa", "studio.internal"],
+    ["my-server", "my-server.local", "box.lan", "box.home", "nas.home.arpa", "studio.internal"],
 )
 def test_a_browser_on_a_lan_name_is_accepted_without_a_list(api: SqliteApp, name: str) -> None:
     headers = _headers(name, f"http://{name}:5200", **{"User-Agent": BROWSER})
