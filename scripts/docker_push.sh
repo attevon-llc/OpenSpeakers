@@ -81,6 +81,17 @@ for entry in "${ALL_IMAGES[@]}"; do
 done
 echo
 
+# Nothing is pushed unless every selected image holds only what runs (no tests, no dev tools).
+for entry in "${ALL_IMAGES[@]}"; do
+    if ! filter "$entry"; then continue; fi
+    IFS=':' read -r local_name _ <<< "$entry"
+    if docker image inspect "${local_name}:latest" > /dev/null 2>&1 \
+        && ! scripts/release/check_image_contents.sh "${local_name}:latest"; then
+        echo "ERR: ${local_name}:latest failed the image contents check; nothing was pushed." >&2
+        exit 3
+    fi
+done
+
 start_total=$(date +%s)
 pushed=0
 skipped=0
