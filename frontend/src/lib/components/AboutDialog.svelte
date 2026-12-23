@@ -88,7 +88,7 @@
       ·
       <a
         class="text-accent-text underline"
-        href="https://github.com/davidamacey/OpenSpeakers"
+        href="https://github.com/attevon-llc/OpenSpeakers"
         target="_blank"
         rel="noopener">Source code</a
       >

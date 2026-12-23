@@ -25,26 +25,43 @@ These are from version 0.2; the current interface differs.
 
 ## Quick start on a fresh machine
 
-You need Docker with Compose v2, an NVIDIA GPU with the
+You need Linux with Docker Engine and the Compose v2 plugin, an NVIDIA GPU (8 GB is enough for
+Kokoro and F5-TTS) with the
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html),
-`git`, and the Hugging Face CLI (`pipx install huggingface_hub`) or `uv`.
+`git`, and the Hugging Face CLI (`pipx install huggingface_hub`) or `uv` for the model download.
+
+### Install from published images
 
 ```bash
-git clone https://github.com/davidamacey/OpenSpeakers.git
-cd OpenSpeakers
-cp .env.example .env                 # then set MODEL_STORE_DIR, GPU_DEVICE_ID, SECRET_KEY
-./scripts/download-models.sh --models kokoro,asr,scoring   # smallest useful set
-docker compose up -d --build
+curl -fsSL https://raw.githubusercontent.com/attevon-llc/OpenSpeakers/main/setup-openspeakers.sh | bash
+cd openspeakers
+./scripts/download-models.sh --models kokoro,asr,scoring   # smallest useful set, about 2 GB
 ```
+
+The script checks Docker and the GPU, downloads the compose files of the latest release, writes
+`.env` with a random database password and that release's image tag, pulls the images and starts
+the stack. `OPENSPEAKERS_VERSION=0.2.0` picks another release.
+
+### Build from source
+
+```bash
+git clone https://github.com/attevon-llc/OpenSpeakers.git
+cd OpenSpeakers
+cp .env.example .env              # set GPU_DEVICE_ID and MODEL_STORE_DIR if the defaults do not suit
+./scripts/download-models.sh --models kokoro,asr,scoring
+docker compose up -d --build      # the first build takes a while: the GPU images are large
+```
+
+Either way:
 
 - UI: <http://localhost:5200>
 - API: <http://localhost:8080> (Swagger at <http://localhost:8080/docs>)
+- A model whose weights are not downloaded is not listed; a model whose worker is not running is
+  shown as offline. Download more with `./scripts/download-models.sh --models <ids>`.
 
 Database migrations run when the backend starts. The containers run as uid 1000 and write to
 `AUDIO_OUTPUT_DIR`; if your user has another uid, run `sudo chown -R 1000:1000 audio_output`.
-
-`setup-openspeakers.sh` installs from published Docker Hub images instead of building. Published
-images can lag behind the source until the next release.
+`./openspeakers.sh health` checks every service.
 
 ## Compose files
 
@@ -52,9 +69,9 @@ images can lag behind the source until the next release.
 
 | Use | `COMPOSE_FILE` |
 | ----- | ---------------- |
-| Development (default: source mounts, API reload, Vite) | `docker-compose.yml:docker-compose.override.yml:docker-compose.gpu.yml` |
-| Production-like build from the checkout | `docker-compose.yml:docker-compose.gpu.yml` |
-| Docker Hub images | `docker-compose.yml:docker-compose.prod.yml:docker-compose.gpu.yml` |
+| Build from the checkout (default) | `docker-compose.yml:docker-compose.gpu.yml` |
+| Development: source mounts, API reload, Vite | `docker-compose.yml:docker-compose.override.yml:docker-compose.gpu.yml` |
+| Docker Hub images (set `VERSION`) | `docker-compose.yml:docker-compose.prod.yml:docker-compose.gpu.yml` |
 | Offline | `docker-compose.yml:docker-compose.offline.yml:docker-compose.gpu.yml` |
 | Several GPUs | append `:docker-compose.multigpu.yml` after `docker-compose.gpu.yml` |
 | Shared network with Open WebUI | append `:docker-compose.openwebui.yml` |
@@ -201,7 +218,7 @@ docker compose build
 ## Development
 
 ```bash
-docker compose up -d                                  # with the development COMPOSE_FILE
+docker compose up -d                                  # with the development COMPOSE_FILE above
 docker compose up -d --build worker-orpheus           # rebuild one worker
 docker compose logs -f worker-dia
 docker compose exec backend pytest tests/ -v
