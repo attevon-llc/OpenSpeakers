@@ -12,7 +12,6 @@ from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.celery import celery_app
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.registry import ModelSpec, get_registry
@@ -165,7 +164,7 @@ def list_jobs(
     page_size: int = Query(20, ge=1, le=100),
     model_id: str | None = Query(None),
     status: JobStatus | None = Query(None),
-    search: str | None = Query(None),
+    search: str | None = Query(None, max_length=200),
     db: Session = Depends(get_db),
 ) -> JobListResponse:
     """List recent TTS jobs, newest first."""
@@ -175,7 +174,7 @@ def list_jobs(
     if status:
         q = q.filter(TTSJob.status == status)
     if search:
-        q = q.filter(TTSJob.text.ilike(f"%{search}%"))
+        q = q.filter(TTSJob.text.icontains(search, autoescape=True))
 
     total = q.count()
     jobs = (
@@ -196,14 +195,11 @@ def cancel_job(job_id: uuid.UUID, db: Session = Depends(get_db)) -> None:
     job = db.get(TTSJob, job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
-    task_id = job.celery_task_id
     if not move_job(db, job_id, JobStatus.CANCELLED):
         raise HTTPException(
             status_code=409, detail=f"Cannot cancel job with status: {job.status.value}"
         )
-    # A queued task is dropped; a running one finishes and its audio is discarded.
-    if task_id:
-        celery_app.control.revoke(task_id)
+    # The worker skips a cancelled job; a running one finishes and its audio is discarded.
     publish_progress(str(job_id), {"type": "error", "message": "Job cancelled"})
 
 
@@ -299,7 +295,8 @@ def get_batch_zip(batch_id: uuid.UUID, db: Session = Depends(get_db)) -> Streami
     audio_root = Path(settings.AUDIO_OUTPUT_DIR).resolve()
 
     zip_buf = io.BytesIO()
-    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+    # Stored, not deflated: audio barely shrinks and deflating it holds the request up.
+    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_STORED) as zf:
         for i, job in enumerate(jobs, 1):
             if not job.output_path:
                 continue

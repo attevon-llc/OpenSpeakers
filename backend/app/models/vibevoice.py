@@ -20,6 +20,7 @@ import numpy as np
 
 from app.core.config import settings
 from app.gpu.inventory import on_this_gpu
+from app.models._pcm import pcm16
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
 logger = logging.getLogger(__name__)
@@ -310,8 +311,7 @@ class VibeVoiceModel(TTSModelBase):
                 peak = float(np.max(np.abs(chunk_np))) if chunk_np.size else 0.0
                 if peak > 1.0:
                     chunk_np = chunk_np / peak
-                pcm16 = (np.clip(chunk_np, -1.0, 1.0) * 32767.0).astype(np.int16)
-                yield pcm16.tobytes()
+                yield pcm16(chunk_np)
         finally:
             stop_event.set()
             audio_streamer.end()
@@ -326,7 +326,11 @@ class VibeVoiceModel(TTSModelBase):
         )
 
     def _resolve_voice(self, voice_id: str | None):
-        """Load and return a cached prompt dict from a .pt file, or None for default."""
+        """The cached prompt of a built-in voice, else of the default one, else None.
+
+        Only preset files of the image are loaded, never a path: loading a .pt can run code.
+        https://docs.pytorch.org/docs/stable/generated/torch.load.html
+        """
         import torch
 
         if voice_id is None:
@@ -340,16 +344,6 @@ class VibeVoiceModel(TTSModelBase):
                 logger.debug("Loading built-in voice %s from %s", voice_id, pt_path)
                 return torch.load(pt_path, map_location=self._device, weights_only=False)
             logger.warning("Built-in voice file not found: %s", pt_path)
-
-        # Custom voice profile: voice_id is the path to a .pt file
-        pt_path = Path(voice_id)
-        if pt_path.exists() and pt_path.suffix == ".pt":
-            return torch.load(pt_path, map_location=self._device, weights_only=False)
-
-        # Try to find in voices directory by name
-        candidate = VIBEVOICE_VOICES_DIR / f"{voice_id}.pt"
-        if candidate.exists():
-            return torch.load(candidate, map_location=self._device, weights_only=False)
 
         logger.warning("Voice %r not found, using default voice", voice_id)
         # Try default

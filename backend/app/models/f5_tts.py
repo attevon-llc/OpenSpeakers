@@ -13,6 +13,7 @@ import wave
 from pathlib import Path
 
 from app.core.config import settings
+from app.models._pcm import pcm16
 from app.models._ref_audio import check_length, prepare_reference_to_file
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
@@ -149,12 +150,7 @@ class F5TTSModel(TTSModelBase):
             wf.setnchannels(1)
             wf.setsampwidth(2)
             wf.setframerate(sr)
-            # Convert float32 to int16 if needed
-            if hasattr(wav, "dtype") and wav.dtype != np.int16:
-                wav_int16 = (wav * 32767).astype(np.int16)
-            else:
-                wav_int16 = wav
-            wf.writeframes(wav_int16.tobytes())
+            wf.writeframes(wav.tobytes() if wav.dtype == np.int16 else pcm16(wav))
         buf.seek(0)
 
         return GenerateResult(

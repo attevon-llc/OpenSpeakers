@@ -26,7 +26,8 @@ logger = logging.getLogger(__name__)
 _MODEL: WhisperModel | None = None
 _MODEL_LOCK = threading.Lock()
 
-# verbose_json names the language in English; the column holds a short code.
+# verbose_json may name the language in English; the column holds a short code, so a name that
+# is not listed here is stored as no language.
 _LANGUAGE_CODES = {
     "english": "en",
     "chinese": "zh",
@@ -52,7 +53,7 @@ class WhisperTranscriptionError(RuntimeError):
 @dataclass
 class Transcript:
     text: str
-    language: str
+    language: str | None  # None = the server named one we have no code for
     # [{"start", "end", "text", "words": [{"start", "end", "word"}]}]
     segments: list[dict]
     duration: float = 0.0
@@ -146,9 +147,10 @@ def _transcribe_remote(
             }
         )
     language = (body.get("language") or "und").strip().lower()
-    language = _LANGUAGE_CODES.get(language, language[:8])
+    is_code = len(language) in (2, 3) and language.isalpha()
+    code = _LANGUAGE_CODES.get(language, language if is_code else None)
     text = (body.get("text") or "").strip()
-    return Transcript(text, language, segments, float(body.get("duration") or 0))
+    return Transcript(text, code, segments, float(body.get("duration") or 0))
 
 
 def transcribe(

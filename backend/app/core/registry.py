@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 ASR_QUEUE = "tts.asr"  # transcription; no model of models.yaml uses it
+SCORING_QUEUE = "tts.kokoro"  # speaker similarity: the always-on image that has speechbrain
 
 _CONFIG_PATHS = (
     Path("/app/configs/models.yaml"),  # inside a container

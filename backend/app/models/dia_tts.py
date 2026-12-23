@@ -14,6 +14,7 @@ import re
 import wave
 from dataclasses import replace
 
+from app.models._pcm import pcm16
 from app.models.base import GenerateRequest, GenerateResult, SpeakerVoice, TTSModelBase
 
 logger = logging.getLogger(__name__)
@@ -214,8 +215,7 @@ class DiaTTSModel(TTSModelBase):
         # Upstream returns only the new speech, never the reference: nothing to cut off.
         sr = SAMPLE_RATE
 
-        if audio.dtype != np.int16:
-            audio = (audio * 32767).astype(np.int16)
+        frames = audio.tobytes() if audio.dtype == np.int16 else pcm16(audio)
 
         duration = len(audio) / sr
 
@@ -224,7 +224,7 @@ class DiaTTSModel(TTSModelBase):
             wf.setnchannels(1)
             wf.setsampwidth(2)
             wf.setframerate(sr)
-            wf.writeframes(audio.tobytes())
+            wf.writeframes(frames)
         buf.seek(0)
 
         return GenerateResult(
