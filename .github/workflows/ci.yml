@@ -36,11 +36,10 @@ jobs:
         with:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
-      - name: Install pre-commit and the project tools the hooks run from the venv
+      - name: Install pre-commit and the backend packages (ruff, mypy) the hooks run from the venv
         run: |
           python -m venv .venv
-          .venv/bin/pip install pre-commit ruff
-          if [ -f requirements-test.txt ]; then .venv/bin/pip install -r requirements-test.txt; fi
+          .venv/bin/pip install pre-commit -r backend/requirements.txt
       - name: Install the frontend tools the hooks run
         run: npm ci --prefix frontend
       - name: Commit-stage hooks on all files
