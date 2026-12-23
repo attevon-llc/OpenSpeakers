@@ -17,6 +17,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.registry import ASR_QUEUE, get_registry, queue_for
 from app.db.models import JobStatus, TTSJob, VoiceProfile
+from app.models._ref_audio import AUDIO_MEDIA_TYPES
 from app.schemas.voices import (
     MAX_REFERENCE_TEXT_LEN,
     BuiltinVoice,
@@ -444,18 +445,9 @@ def get_voice_audio(voice_id: uuid.UUID, db: Session = Depends(get_db)) -> FileR
         raise HTTPException(status_code=404, detail="Reference audio file not found on disk")
 
     ext = ref_path.suffix.lower()
-    media_types = {
-        ".wav": "audio/wav",
-        ".mp3": "audio/mpeg",
-        ".flac": "audio/flac",
-        ".ogg": "audio/ogg",
-        ".m4a": "audio/mp4",
-    }
-    media_type = media_types.get(ext, "audio/wav")
-
     return FileResponse(
         path=str(ref_path),
-        media_type=media_type,
+        media_type=AUDIO_MEDIA_TYPES.get(ext, "application/octet-stream"),
         filename=f"voice_{voice_id}{ext}",
     )
 

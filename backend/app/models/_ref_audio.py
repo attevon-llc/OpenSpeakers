@@ -39,8 +39,20 @@ class ReferenceAudioError(RuntimeError):
     """Raised when reference audio cannot be prepared (corrupt, silent, too short)."""
 
 
-# Containers an upload may use; every cloning model accepts all of them.
-AUDIO_SUFFIXES = {".wav", ".mp3", ".flac", ".m4a", ".ogg", ".opus", ".aac", ".mp4", ".webm"}
+# Containers an upload may use (every cloning model accepts all of them), and what each is
+# served as.
+AUDIO_MEDIA_TYPES = {
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".flac": "audio/flac",
+    ".m4a": "audio/mp4",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg",  # RFC 7845: Opus in an Ogg container
+    ".aac": "audio/aac",
+    ".mp4": "audio/mp4",
+    ".webm": "audio/webm",
+}
+AUDIO_SUFFIXES = set(AUDIO_MEDIA_TYPES)
 
 # Threshold (linear RMS) below which a stereo channel is considered "dead".
 # Anything weaker than this is well below ambient noise on a quiet recording.
