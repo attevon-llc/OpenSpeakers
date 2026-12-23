@@ -148,6 +148,18 @@ repos:
         pass_filenames: false
         files: \.py$|^scripts/guards/baselines/test_assertions\.txt$
 
+  - repo: local
+    hooks:
+      # mypy runs from the project interpreter so third-party types are real. The isolated mirror hook sees
+      # none of them and passes vacuously. Needs `pip install -r backend/requirements.txt` in .venv.
+      - id: mypy
+        name: mypy
+        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" -B -m mypy'
+        language: system
+        pass_filenames: false
+        files: ^backend/app/.*\.pyi?$|^(pyproject\.toml|backend/requirements[^/]*\.txt)$
+        stages: [pre-push]
+
   - repo: https://github.com/PyCQA/bandit
     rev: 1.9.4
     hooks:
