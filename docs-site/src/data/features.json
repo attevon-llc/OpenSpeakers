@@ -1,0 +1,32 @@
+[
+  {
+    "title": "Open speech models",
+    "icon": "speaker",
+    "desc": "Kokoro, VibeVoice, Fish Audio S2-Pro, Qwen3 TTS, F5-TTS, Chatterbox, CosyVoice 2, Orpheus, Parler and Dia, with optional variants. Download only the ones you want."
+  },
+  {
+    "title": "Voice cloning",
+    "icon": "user",
+    "desc": "Upload or record a short clip, check the automatic transcript and reuse the voice. Each cloned result carries a speaker-similarity score."
+  },
+  {
+    "title": "Long text and conversations",
+    "icon": "text",
+    "desc": "Script mode turns up to 4 speakers and 20,000 characters into one audio file. Batch takes up to 100 lines at once."
+  },
+  {
+    "title": "Change voice and transcribe",
+    "icon": "wave",
+    "desc": "Say a recording again in a saved voice, replace words in a recording, or turn audio into text with faster-whisper."
+  },
+  {
+    "title": "GPU hot-swap",
+    "icon": "chip",
+    "desc": "Models load on demand and unload when idle. Choose the card, idle timeout and memory cap per model."
+  },
+  {
+    "title": "OpenAI-compatible API",
+    "icon": "plug",
+    "desc": "/v1/audio/speech and /v1/audio/transcriptions, so Open WebUI and other clients work by changing a base URL."
+  }
+]
