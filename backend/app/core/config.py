@@ -10,8 +10,6 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     # Application
-    ENVIRONMENT: str = "development"
-    # Empty default so we can require it in non-dev at boot time.
     LOG_LEVEL: str = "INFO"
 
     # Database

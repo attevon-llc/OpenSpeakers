@@ -312,3 +312,33 @@ def test_setup_names_the_restart_after_the_download(box: Sandbox) -> None:
     out = box.setup().stdout
 
     assert RESTART in out[out.index("download-models.sh --models") :]
+
+
+# -- settings reach what they name ------------------------------------------------
+
+
+def workers(stack: dict[str, Any]) -> dict[str, Any]:
+    return {name: svc for name, svc in stack["services"].items() if name.startswith("worker")}
+
+
+@pytest.mark.parametrize(("env", "level"), [({}, "info"), ({"LOG_LEVEL": "DEBUG"}, "DEBUG")])
+def test_log_level_reaches_every_worker(box: Sandbox, env: dict[str, str], level: str) -> None:
+    stack = box.config(box.repo, "docker-compose.yml", **env)
+
+    assert len(workers(stack)) == 8
+    for name, service in workers(stack).items():
+        assert f"--loglevel={level}" in service["command"], name
+
+
+def test_every_service_that_runs_rotates_its_logs(box: Sandbox) -> None:
+    stack = box.config(box.repo, "docker-compose.yml")
+
+    running = {
+        name: svc
+        for name, svc in stack["services"].items()
+        if svc.get("deploy", {}).get("replicas") != 0
+    }
+    assert {"postgres", "redis", "backend", "frontend", "worker"} <= set(running)
+    for name, service in running.items():
+        assert service.get("logging", {}).get("driver") == "json-file", name
+        assert service["logging"]["options"] == {"max-size": "10m", "max-file": "3"}, name

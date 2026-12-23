@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    logger.info("Starting OpenSpeakers backend (env=%s)", settings.ENVIRONMENT)
+    logger.info("Starting OpenSpeakers backend")
 
     # Run DB migrations. A failure here means the DB is unreachable or the schema
     # is broken — continuing would just produce cryptic ORM errors on the first

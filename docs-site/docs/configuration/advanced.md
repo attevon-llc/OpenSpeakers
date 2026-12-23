@@ -24,8 +24,7 @@ description: Timeouts, limits, transcription and database settings.
 | `OPENAI_WAIT_SECONDS` | `300` | How long `/v1` waits for a model to load and generate before answering 504 |
 | `MAX_UPLOAD_MB` | `50` | Largest audio upload |
 | `CORS_ALLOW_ORIGINS` | local UI addresses | Comma-separated origins, only for browser clients served from elsewhere |
-| `LOG_LEVEL` | `INFO` | Backend log level |
-| `ENVIRONMENT` | `development` | A label written to the backend's start-up log |
+| `LOG_LEVEL` | `INFO` | Log level of the backend and the workers: `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL` |
 
 ## Transcription
 

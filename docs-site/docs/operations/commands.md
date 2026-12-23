@@ -51,4 +51,4 @@ docker compose logs -f backend worker-kokoro  # some services
 docker compose logs --since 10m worker-f5
 ```
 
-Set `LOG_LEVEL=DEBUG` for more detail from the backend.
+Set `LOG_LEVEL=DEBUG` and run `docker compose up -d` for more detail from the backend and the workers.
