@@ -185,12 +185,13 @@ detect_hardware() {
 # DIRECTORY SETUP
 #######################
 
+# Every folder the containers mount: Docker would make a missing one owned by root.
 create_required_dirs() {
-    local DIRS=(
-        "model_store"
-        "audio_output"
-        "backups"
-    )
+    local DIRS=() DIR
+    DIRS+=("$(setting MODEL_STORE_DIR ./model_store)")
+    DIRS+=("$(setting AUDIO_OUTPUT_DIR ./audio_output)")
+    DIRS+=("$(setting VIBEVOICE_REPO_PATH ./vibevoice-repo)")
+    DIRS+=(backups)
     for DIR in "${DIRS[@]}"; do
         if [ ! -d "$DIR" ]; then
             mkdir -p "$DIR"

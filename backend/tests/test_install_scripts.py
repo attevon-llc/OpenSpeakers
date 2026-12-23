@@ -544,3 +544,48 @@ def test_setup_run_again_leaves_a_current_env_alone(box: Sandbox) -> None:
 
     assert done.returncode == 0, done.stdout + done.stderr
     assert env_file.read_text() == before
+
+
+# -- folders Docker would otherwise create as root ----------------------------------
+
+
+def bind_sources(stack: dict[str, Any]) -> set[Path]:
+    return {
+        Path(volume["source"])
+        for service in stack["services"].values()
+        for volume in service.get("volumes", [])
+        if volume["type"] == "bind"
+    }
+
+
+def test_setup_creates_every_bind_mount_source(box: Sandbox) -> None:
+    assert box.setup().returncode == 0
+
+    sources = bind_sources(box.config(box.install_dir))
+    assert box.install_dir / "configs" in sources
+    assert box.install_dir / "vibevoice-repo" in sources
+    assert {path for path in sources if not path.is_dir()} == set()
+
+
+def test_setup_creates_the_folders_env_names(box: Sandbox) -> None:
+    store, audio = box.base / "big disk" / "store", box.base / "big disk" / "audio"
+    old_install(
+        box,
+        f'COMPOSE_FILE={PUBLISHED_GPU}\nMODEL_STORE_DIR="{store}"\nAUDIO_OUTPUT_DIR={audio}\n',
+    )
+
+    assert box.setup().returncode == 0
+
+    assert {
+        path for path in bind_sources(box.config(box.install_dir)) if not path.is_dir()
+    } == set()
+    assert store.is_dir() and audio.is_dir()
+
+
+def test_start_creates_every_bind_mount_source(box: Sandbox) -> None:
+    (box.repo / ".env").write_text("COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml\n")
+
+    assert box.run("openspeakers.sh", "start").returncode == 0
+
+    sources = bind_sources(box.config(box.repo))
+    assert {path for path in sources if not path.is_dir()} == set()

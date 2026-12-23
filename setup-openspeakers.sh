@@ -347,14 +347,18 @@ print_success "Images: v${IMAGE_TAG}"
 
 print_header "Creating data directories"
 
-mkdir -p audio_output model_store
+# Every folder the containers mount, made here: Docker would make a missing one owned by root.
+audio="$(setting AUDIO_OUTPUT_DIR ./audio_output)"
+mkdir -p "$audio" "$(setting MODEL_STORE_DIR ./model_store)" \
+    "$(setting VIBEVOICE_REPO_PATH ./vibevoice-repo)"
+audio="$(cd "$audio" && pwd)"
 
-# The containers run as uid 1000 and write to audio_output; model_store is mounted read-only.
+# The containers run as uid 1000 and write to the audio folder; the others are mounted read-only.
 if [[ "$(id -u)" != 1000 ]]; then
-    if docker run --rm -v "$(pwd)/audio_output:/data" busybox:1.37 chown -R 1000:1000 /data; then
-        print_success "audio_output owned by uid 1000"
+    if docker run --rm -v "$audio:/data" busybox:1.37 chown -R 1000:1000 /data; then
+        print_success "$audio owned by uid 1000"
     else
-        print_warning "Could not set ownership — run: sudo chown -R 1000:1000 audio_output"
+        print_warning "Could not set ownership — run: sudo chown -R 1000:1000 $audio"
     fi
 fi
 
