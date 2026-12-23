@@ -179,11 +179,15 @@ Four synthetic Kokoro references per model (US and GB, female and male), one tex
 | `dia-1b` (after the Dia prompt fixes) | 4/4 | 0.41 to 0.73 | 0.62 to 0.80 | 0.00 to 0.06 |
 | `chatterbox-turbo` | **not verified** | | | |
 
-`chatterbox-turbo` cloning failed in its only run (references shorter than its 5.5 s minimum, and a float type error). Both were fixed in code and the run was not repeated.
+`chatterbox-turbo` cloning failed in its only run here (references shorter than its 5.5 s minimum, and a float type error). Both were fixed in code; see 7.2a for the smoke round that passed.
+
+### 7.2a Cloning smoke round (`scripts/test_all_models.py --cloning`), 2026-12-23
+
+One Kokoro reference per model, in the model's language where Kokoro speaks it (English, French, Spanish, Italian, Japanese), English otherwise; one ECAPA score against a pass mark of 0.4. All 17 cloning models passed after the reference fixes: `chatterbox-turbo` 0.74, `f5-tts-fr` 0.64, `-es` 0.70, `-it` 0.82, `-ja` 0.72, `-de` 0.46 and `-ru` 0.69 (both from the English reference), the others between 0.40 (`dia-1b`) and 0.76. From an English reference `f5-tts-fr` scored 0.28 while it spoke clear French (Whisper heard the sentence back): across languages the score measures how well the voice carries over, not the cloning.
 
 ### 7.3 Not verified live
 
-- Cloning with `chatterbox-turbo`, and anything with the F5-TTS language checkpoints.
+- The full cloning evaluation (7.2) for `chatterbox-turbo` and the F5-TTS language checkpoints; only the smoke round (7.2a) ran.
 - The Orpheus language checkpoints (not downloaded).
 - Change voice (conversion and word editing), Fish multi-clip voices, Dia two-speaker cloning.
 - No human listening test.

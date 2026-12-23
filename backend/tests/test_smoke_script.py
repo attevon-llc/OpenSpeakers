@@ -41,20 +41,37 @@ def listed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     return TestClient(app).get("/api/models").json()
 
 
-def _run(smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, listed: list[dict], **args):
-    """Run the cloning suite with the network steps replaced; return the targets."""
-    ran: list[dict] = []
+def _run(
+    smoke: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    listed: list[dict],
+    references: dict[str, str] | None = None,
+    **args,
+):
+    """Run the cloning suite with the network steps replaced; return the targets.
 
-    def fake_run(model, _ref, _timeout, _keep):
+    ``references`` collects the language of the reference each model was cloned from.
+    """
+    ran: list[dict] = []
+    made: list[str] = []
+
+    def fake_reference(language, _timeout):
+        made.append(language)
+        return smoke.Reference(Path(f"ref-{language}.wav"), "text", language)
+
+    def fake_run(model, reference, _timeout, _keep):
         ran.append(model)
+        if references is not None:
+            references[model["id"]] = reference.language
         return smoke.CloningResult(model_id=model["id"], status="pass")
 
     monkeypatch.setattr(smoke, "fetch_models", lambda: listed)
-    monkeypatch.setattr(smoke, "generate_kokoro_reference", lambda _t: Path("ref.wav"))
+    monkeypatch.setattr(smoke, "generate_kokoro_reference", fake_reference)
     monkeypatch.setattr(smoke, "run_cloning_test", fake_run)
     monkeypatch.setattr(smoke.time, "sleep", lambda _s: None)
     options = {"models": "", "skip": "", "timeout": 1, "keep": False, **args}
     assert smoke.run_cloning_suite(argparse.Namespace(**options)) == 0
+    assert len(made) == len(set(made)), "each reference is made once"
     return ran
 
 
@@ -91,3 +108,14 @@ def test_each_target_is_asked_to_speak_a_language_it_has(
         assert payload["language"] in model["supported_languages"], model["id"]
         if "en" not in model["supported_languages"]:
             assert payload["text"] != smoke.CLONING_GEN_TEXT, model["id"]
+
+
+def test_a_language_checkpoint_clones_from_a_reference_in_its_language(
+    smoke: ModuleType, listed: list[dict], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Speaker similarity across languages measures the transfer, not the cloning: a French model fed
+    # an English reference scored 0.28 while it spoke clear French.
+    references: dict[str, str] = {}
+    _run(smoke, monkeypatch, listed, references, models="f5-tts,f5-tts-fr,f5-tts-de,f5-tts-ja")
+
+    assert references == {"f5-tts": "en", "f5-tts-fr": "fr", "f5-tts-de": "en", "f5-tts-ja": "ja"}

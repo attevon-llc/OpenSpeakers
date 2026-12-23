@@ -331,10 +331,37 @@ def print_summary(results: list[TestResult]) -> None:
 #      in-process module if importable).
 #   5) PASS iff similarity >= CLONING_SIMILARITY_THRESHOLD.
 
-CLONING_REFERENCE_PATH = Path(tempfile.gettempdir()) / "openspeakers_ref.wav"
-CLONING_REFERENCE_TEXT = (
-    "The quick brown fox jumps over the lazy dog. This is a test of the voice cloning system."
-)
+# One Kokoro reference per language Kokoro speaks, by voice and transcript; a model whose language
+# Kokoro does not speak clones from the English one. Speaker similarity across languages measures the
+# transfer, not the cloning (the French F5 checkpoint scored 0.28 from English while speaking clear
+# French). Each clip runs past the longest minimum a model sets (chatterbox-turbo: 5.5 s of speech).
+CLONING_REFERENCES: dict[str, tuple[str, str]] = {
+    "en": (
+        "af_heart",
+        "The quick brown fox jumps over the lazy dog. This is a test of the voice cloning system, "
+        "and it should sound like the same person from the first word to the last one.",
+    ),
+    "fr": (
+        "ff_siwis",
+        "Le renard brun rapide saute par-dessus le chien paresseux. Ceci est un essai du système de "
+        "clonage de voix, qui doit garder la même personne du premier au dernier mot.",
+    ),
+    "es": (
+        "ef_dora",
+        "El rápido zorro marrón salta sobre el perro perezoso. Esta es una prueba del sistema de "
+        "clonación de voz, que debe sonar como la misma persona de principio a fin.",
+    ),
+    "it": (
+        "if_sara",
+        "La rapida volpe marrone salta sopra il cane pigro. Questa è una prova del sistema di "
+        "clonazione della voce, che deve sembrare la stessa persona dall'inizio alla fine.",
+    ),
+    "ja": (
+        "jf_alpha",
+        "素早い茶色の狐がのろまな犬を飛び越えます。これは音声クローンの仕組みの試験で、最初から最後まで"
+        "同じ人の声に聞こえるはずです。",
+    ),
+}
 CLONING_GEN_TEXT = "Hello, this is a quick test of cloning."
 CLONING_SIMILARITY_THRESHOLD = 0.4
 
@@ -352,6 +379,13 @@ CLONING_TEXT_BY_LANGUAGE: dict[str, str] = {
 CLONING_TEXT_OVERRIDE: dict[str, str] = {
     "dia-1b": "[S1] Hello, this is a quick test of cloning.",
 }
+
+
+@dataclass
+class Reference:
+    path: Path
+    text: str
+    language: str
 
 
 @dataclass
@@ -431,11 +465,21 @@ def cloning_targets(models: list[dict], only: str = "", skip: str = "") -> list[
     ]
 
 
+def clone_language(model: dict) -> str:
+    """The language a model is asked to speak: English when it has it."""
+    languages = model["supported_languages"]
+    return "en" if "en" in languages else languages[0]
+
+
+def reference_language(model: dict) -> str:
+    language = clone_language(model)
+    return language if language in CLONING_REFERENCES else "en"
+
+
 def submit_clone_job(model: dict, voice_id: str) -> str:
     """Submit a TTS job using a voice profile, return the job_id."""
     model_id = model["id"]
-    languages = model["supported_languages"]
-    language = "en" if "en" in languages else languages[0]
+    language = clone_language(model)
     text = CLONING_TEXT_OVERRIDE.get(
         model_id, CLONING_TEXT_BY_LANGUAGE.get(language, CLONING_GEN_TEXT)
     )
@@ -448,14 +492,12 @@ def submit_clone_job(model: dict, voice_id: str) -> str:
     return api_post("/tts/generate", payload)["job_id"]
 
 
-def generate_kokoro_reference(timeout: int) -> Path:
-    """Use Kokoro to synthesize the known reference text, save WAV to disk."""
-    print(f"\n  Generating Kokoro reference clip → {CLONING_REFERENCE_PATH}")
-    payload = {
-        "model_id": "kokoro",
-        "text": CLONING_REFERENCE_TEXT,
-        "language": "en",
-    }
+def generate_kokoro_reference(language: str, timeout: int) -> Reference:
+    """Synthesize the reference transcript of ``language`` with Kokoro and save it as WAV."""
+    voice, text = CLONING_REFERENCES[language]
+    path = Path(tempfile.gettempdir()) / f"openspeakers_ref_{language}.wav"
+    print(f"\n  Generating the {language} Kokoro reference ({voice}) → {path}")
+    payload = {"model_id": "kokoro", "text": text, "language": language, "voice_id": voice}
     job_id = api_post("/tts/generate", payload)["job_id"]
     job = poll_job(job_id, timeout)
     if job.get("status") != "complete":
@@ -463,15 +505,12 @@ def generate_kokoro_reference(timeout: int) -> Path:
             f"Kokoro reference generation failed: status={job.get('status')} "
             f"err={job.get('error_message')}"
         )
-    download_audio(job_id, CLONING_REFERENCE_PATH)
-    size = CLONING_REFERENCE_PATH.stat().st_size
-    print(f"  Reference WAV written: {size} bytes")
-    return CLONING_REFERENCE_PATH
+    download_audio(job_id, path)
+    print(f"  Reference WAV written: {path.stat().st_size} bytes")
+    return Reference(path, text, language)
 
 
-def upload_reference_as_voice(
-    model_id: str, ref_path: Path, name: str, reference_text: str = CLONING_REFERENCE_TEXT
-) -> str:
+def upload_reference_as_voice(model_id: str, ref_path: Path, name: str, reference_text: str) -> str:
     """POST /api/voices with the reference WAV and, unless empty, its transcript.
 
     Pre-filling ``reference_text`` skips the ASR worker; an empty one makes the app transcribe.
@@ -514,7 +553,7 @@ def compute_similarity(ref: Path, gen: Path) -> float:
     return float(proc.stdout.strip().splitlines()[-1])
 
 
-def run_cloning_test(model: dict, ref_path: Path, timeout: int, keep: bool) -> CloningResult:
+def run_cloning_test(model: dict, reference: Reference, timeout: int, keep: bool) -> CloningResult:
     model_id = model["id"]
     result = CloningResult(model_id=model_id)
     print(f"\n{'=' * 60}")
@@ -524,7 +563,10 @@ def run_cloning_test(model: dict, ref_path: Path, timeout: int, keep: bool) -> C
     # 1) Upload the Kokoro reference as a voice profile under this model.
     try:
         voice_id = upload_reference_as_voice(
-            model_id, ref_path, name=f"clonetest-{model_id}-{uuid.uuid4().hex[:8]}"
+            model_id,
+            reference.path,
+            name=f"clonetest-{model_id}-{uuid.uuid4().hex[:8]}",
+            reference_text=reference.text,
         )
         result.voice_id = voice_id
         print(f"  Voice profile created: {voice_id}")
@@ -577,7 +619,7 @@ def run_cloning_test(model: dict, ref_path: Path, timeout: int, keep: bool) -> C
         print(f"  Generated audio: {gen_path} ({gen_path.stat().st_size} bytes)")
 
         try:
-            score = compute_similarity(ref_path, gen_path)
+            score = compute_similarity(reference.path, gen_path)
         except Exception as e:
             result.status = "fail"
             result.error_message = f"similarity scoring failed: {e}"
@@ -632,7 +674,7 @@ def run_cloning_suite(args) -> int:
     print(f"{'=' * 40}")
     print(f"API Base: {BASE_URL}")
     print(f"CUDA_VISIBLE_DEVICES={os.environ.get('CUDA_VISIBLE_DEVICES', '?')}")
-    print(f"Reference text: {CLONING_REFERENCE_TEXT!r}")
+    print(f"References: Kokoro in {', '.join(CLONING_REFERENCES)}; English for other languages")
     print(f"Generation text: {CLONING_GEN_TEXT!r}")
     print(f"Threshold: similarity >= {CLONING_SIMILARITY_THRESHOLD}")
 
@@ -647,17 +689,20 @@ def run_cloning_suite(args) -> int:
         return 0
     print(f"Cloning targets: {[m['id'] for m in targets]}")
 
-    # Generate the Kokoro reference once.
-    try:
-        ref_path = generate_kokoro_reference(args.timeout)
-    except Exception as e:
-        print(f"FATAL: cannot generate Kokoro reference clip: {e}")
-        return 1
+    # Each language's Kokoro reference is made once, before the first model that needs it.
+    references: dict[str, Reference] = {}
+    for language in dict.fromkeys(reference_language(m) for m in targets):
+        try:
+            references[language] = generate_kokoro_reference(language, args.timeout)
+        except Exception as e:
+            print(f"FATAL: cannot generate the {language} Kokoro reference clip: {e}")
+            return 1
 
     results: list[CloningResult] = []
     for i, model in enumerate(targets, 1):
         print(f"\n[{i}/{len(targets)}] ", end="")
-        results.append(run_cloning_test(model, ref_path, args.timeout, args.keep))
+        reference = references[reference_language(model)]
+        results.append(run_cloning_test(model, reference, args.timeout, args.keep))
         if i < len(targets):
             print("\n  Waiting 5s before next model...")
             time.sleep(5)
