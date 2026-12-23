@@ -45,8 +45,7 @@ docker compose restart                                     # the app then lists 
 The script checks Docker and the GPU, downloads the compose files of the latest release, writes
 `.env` with a random database password, a random `API_TOKEN` (which `/v1` clients must send) and
 that release's image tag, pulls the images and starts the stack. `OPENSPEAKERS_VERSION` picks
-another release. The script refuses a release older than
-these files, 0.2.0 included: until a newer one is published, build from source.
+another release; 0.3.0 is the first it can install (older releases lack the files it needs).
 
 ### Build from source
 

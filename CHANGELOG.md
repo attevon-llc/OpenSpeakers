@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
 ### Added
 
 - Every saved voice can be used with every cloning model it fits, on every page and in the API.
@@ -424,7 +426,8 @@ streaming, and a SvelteKit UI.
 - Kokoro end-to-end generation test
 - Full-matrix parametrized test for all 11 models (TEST_ALL_MODELS=1)
 
-[Unreleased]: https://github.com/attevon-llc/OpenSpeakers/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/attevon-llc/OpenSpeakers/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/attevon-llc/OpenSpeakers/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/attevon-llc/OpenSpeakers/releases/tag/v0.2.0
 [0.1.1]: https://github.com/attevon-llc/OpenSpeakers/releases/tag/v0.1.1
 [0.1.0]: https://github.com/attevon-llc/OpenSpeakers/releases/tag/v0.1.0

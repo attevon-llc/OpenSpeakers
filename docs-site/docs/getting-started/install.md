@@ -4,13 +4,8 @@ description: Install OpenSpeakers with the setup script and Docker Hub images.
 
 # Install from published images
 
-:::caution No published release matches these docs yet
-
-The latest published release is 0.2.0, whose files are older than the setup script: the script
-stops without installing it. Until a newer release is published,
+The script installs 0.3.0 or later; older releases lack the files it needs, so for them
 [build from source](build-from-source.md).
-
-:::
 
 The setup script checks Docker and the GPU, downloads the compose files of a release, writes `.env`
 with a random database password, a random `API_TOKEN` and that release's image tag, pulls the images from Docker Hub and
