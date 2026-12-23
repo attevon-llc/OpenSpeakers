@@ -287,3 +287,28 @@ def test_setup_installs_a_current_release(box: Sandbox) -> None:
     assert done.returncode == 0, done.stdout + done.stderr
     assert env_line(box.install_dir / ".env", "VERSION") == "9.9.9"
     assert "compose up -d" in box.calls()
+
+
+# -- newly downloaded models -----------------------------------------------------
+
+RESTART = "docker compose restart"
+
+
+def test_the_downloader_ends_by_naming_the_restart(box: Sandbox) -> None:
+    done = box.run("scripts/download-models.sh", "--models", "kokoro", "--dry-run")
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.rstrip().splitlines()[-1].endswith(RESTART)
+
+
+def test_the_downloader_help_does_not_run_anything(box: Sandbox) -> None:
+    done = box.run("scripts/download-models.sh", "--help")
+
+    assert done.stdout.startswith("The only downloader")
+    assert "[dry-run]" not in done.stdout
+
+
+def test_setup_names_the_restart_after_the_download(box: Sandbox) -> None:
+    out = box.setup().stdout
+
+    assert RESTART in out[out.index("download-models.sh --models") :]

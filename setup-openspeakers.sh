@@ -362,6 +362,8 @@ echo -e "${GREEN}╚════════════════════
 echo ""
 echo "Download the model weights before the first generation (about 100 GB for all of them):"
 echo "  cd $(pwd) && ./scripts/download-models.sh --models kokoro,asr,scoring"
+echo "Then restart, so the app lists them:"
+echo "  docker compose restart"
 echo ""
 echo "Useful commands:"
 echo "  Logs:    docker compose logs -f"

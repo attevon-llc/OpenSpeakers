@@ -209,6 +209,10 @@ for model in "${selected[@]}"; do
     [[ $status -eq 0 ]] || failed+=("$model")
 done
 
+# Each running process checks the store once, so new weights show only after a restart.
+if [[ ${#failed[@]} -lt ${#selected[@]} ]]; then
+    echo "To list new models in a running stack: docker compose restart"
+fi
 if [[ ${#failed[@]} -gt 0 ]]; then
     echo "Failed: ${failed[*]}" >&2
     exit 1

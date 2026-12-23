@@ -64,7 +64,8 @@ export const siteConfig = {
       './scripts/download-models.sh --models kokoro,asr,scoring\n' +
       'docker compose build worker backend frontend worker-asr\n' +
       'docker compose up -d postgres redis backend \\\n' +
-      '  frontend worker-kokoro worker-asr',
+      '  frontend worker-kokoro worker-asr\n' +
+      '# after downloading more models later: docker compose restart',
     guideLabel: 'Full installation guide',
     guidePath: '/docs/getting-started/build-from-source',
   },

@@ -38,6 +38,7 @@ Kokoro and F5-TTS) with the
 curl -fsSL https://raw.githubusercontent.com/attevon-llc/OpenSpeakers/main/setup-openspeakers.sh | bash
 cd openspeakers
 ./scripts/download-models.sh --models kokoro,asr,scoring   # smallest useful set, about 1 GB
+docker compose restart                                     # the app then lists them
 ```
 
 The script checks Docker and the GPU, downloads the compose files of the latest release, writes
@@ -57,8 +58,8 @@ docker compose up -d --build postgres redis backend frontend worker-kokoro worke
 
 The first build takes a while: the GPU worker image is about 10 GB. Build and start only the workers
 for the models you download; `docker compose up -d --build` builds all eight. To add a model later,
-download it and start its worker, for example
-`./scripts/download-models.sh --models f5-tts && docker compose up -d --build worker-f5`
+download it, start its worker and restart, for example
+`./scripts/download-models.sh --models f5-tts && docker compose up -d --build worker-f5 && docker compose restart`
 (the table under [Development](#development) maps models to workers).
 
 Either way:
@@ -66,7 +67,8 @@ Either way:
 - UI: <http://localhost:5200>
 - API: <http://localhost:8080> (Swagger at <http://localhost:8080/docs>)
 - A model whose weights are not downloaded is not listed; a model whose worker is not running is
-  shown as offline. Download more with `./scripts/download-models.sh --models <ids>`.
+  shown as offline. Download more with `./scripts/download-models.sh --models <ids>`, then run
+  `docker compose restart`: a running app does not notice new files.
 
 Database migrations run when the backend starts. The containers run as uid 1000 and write to
 `AUDIO_OUTPUT_DIR`; if your user has another uid, run `sudo chown -R 1000:1000 audio_output`.
@@ -103,7 +105,8 @@ HF_TOKEN=... ./scripts/download-models.sh --models orpheus-3b   # gated: accept 
 `--help` lists every id. `asr` is the reference transcriber and `scoring` the similarity scorer.
 Optional models (Chatterbox Turbo and Multilingual, Qwen3 0.6B and Voice Design, VibeVoice 7B,
 F5-TTS and Orpheus language checkpoints) download only when named. The app lists a model only once
-its files are present, after a restart. `HF_TOKEN` is read from your shell, not from `.env`.
+its files are present, and checks once per process: run `docker compose restart` after a download.
+`HF_TOKEN` is read from your shell, not from `.env`.
 
 ## Models
 
