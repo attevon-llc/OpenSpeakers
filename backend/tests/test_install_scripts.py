@@ -69,10 +69,11 @@ url=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         -o) dest="$2"; shift ;;
-        http*) url="$1" ;;
+        http* | file:*) url="$1" ;;
     esac
     shift
 done
+printf 'curl %s\n' "$url" >> "$FAKE_LOG"
 if [[ "$url" == *.tar.gz ]]; then
     cp "$FAKE_ARCHIVE" "$dest"
 fi
@@ -327,6 +328,24 @@ def test_setup_moves_a_postgres_17_database_before_starting(box: Sandbox) -> Non
     looked = next(i for i, c in enumerate(calls) if "volume=postgres_data" in c)
     started = calls.index("compose up -d")
     assert looked < started
+
+
+def test_setup_takes_the_files_from_the_archive_it_is_given(box: Sandbox) -> None:
+    # A release round installs the commit under test before it is published.
+    done = box.setup(OPENSPEAKERS_ARCHIVE="file:///somewhere/source.tar.gz")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    fetched = [c for c in box.calls() if c.startswith("curl ") and c.endswith(".tar.gz")]
+    assert fetched == ["curl file:///somewhere/source.tar.gz"]
+    assert env_line(box.install_dir / ".env", "VERSION") == "9.9.9"
+
+
+def test_setup_takes_the_release_archive_by_default(box: Sandbox) -> None:
+    assert box.setup().returncode == 0
+    fetched = [c for c in box.calls() if c.startswith("curl ") and c.endswith(".tar.gz")]
+    assert fetched == [
+        "curl https://github.com/attevon-llc/OpenSpeakers/archive/refs/tags/v9.9.9.tar.gz"
+    ]
 
 
 def test_setup_allows_this_machine_by_name(box: Sandbox) -> None:
@@ -947,3 +966,19 @@ def test_the_offline_package_holds_every_registered_models_folder(box: Sandbox) 
     assert copied & unused == set()
     for folder in unused:
         assert folder in done.stderr
+
+
+# -- a second install beside the first ------------------------------------------
+
+
+def test_containers_take_the_project_name_so_two_installs_do_not_collide(box: Sandbox) -> None:
+    assert box.setup().returncode == 0
+
+    default = box.config(box.install_dir)["services"]
+    beside = box.config(box.install_dir, COMPOSE_PROJECT_NAME="osfresh")["services"]
+
+    named = {n for n, s in default.items() if "container_name" in s}
+    assert "backend" in named and "worker-kokoro" in named
+    # Compose names the project after the folder unless COMPOSE_PROJECT_NAME says otherwise.
+    assert {default[n]["container_name"] for n in named} == {f"openspeakers-{n}" for n in named}
+    assert {beside[n]["container_name"] for n in named} == {f"osfresh-{n}" for n in named}

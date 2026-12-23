@@ -25,6 +25,8 @@
 #   OPENSPEAKERS_UNATTENDED When non-empty, skip all interactive prompts
 #   OPENSPEAKERS_VERSION    Release to install, for example 0.3.0 (default: the latest release)
 #   OPENSPEAKERS_BRANCH     Take the files from this branch instead of a release (for testing)
+#   OPENSPEAKERS_ARCHIVE    Take the files from this source archive URL, file:// included, with the images
+#                           of OPENSPEAKERS_VERSION (for testing a release before it is published)
 
 set -e
 
@@ -226,7 +228,7 @@ else
         print_error "Could not find the latest release. Set OPENSPEAKERS_VERSION, for example 0.3.0"
         exit 1
     fi
-    ARCHIVE="$GITHUB/archive/refs/tags/v${IMAGE_TAG}.tar.gz"
+    ARCHIVE="${OPENSPEAKERS_ARCHIVE:-$GITHUB/archive/refs/tags/v${IMAGE_TAG}.tar.gz}"
     print_info "Release v${IMAGE_TAG}"
 fi
 
