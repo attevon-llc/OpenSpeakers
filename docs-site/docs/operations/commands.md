@@ -20,7 +20,7 @@ without arguments for help. An install made with the setup script does not inclu
 | `restart [service]` | Restart all services, or one |
 | `status` | Container status |
 | `logs [service]` | Follow logs |
-| `health` | Check the backend, PostgreSQL and Redis, and list which workers run |
+| `health` | Check the backend, PostgreSQL and Redis, and list which workers run; exits 1 if a core service fails |
 | `workers status`, `workers logs [w]`, `workers restart [w]`, `workers rebuild <w>` | Work with workers |
 | `db backup`, `db restore <file>` | See [Backup and restore](backup-restore.md) |
 | `db migrate`, `db revision [msg]` | Apply or create database migrations |
@@ -28,7 +28,7 @@ without arguments for help. An install made with the setup script does not inclu
 | `shell [service]` | A shell in a container; `db` and `redis` open their command line clients |
 | `test [models\|backend\|frontend]` | Run tests; see [Testing](../developer-guide/testing.md) |
 | `gpu` | `nvidia-smi` |
-| `clean` | Remove **all** stopped containers and dangling images on the machine, not only OpenSpeakers' |
+| `clean` | Remove the stopped containers and dangling images of this Compose project only |
 | `purge` | Remove the OpenSpeakers containers, volumes (**including the database**) and images |
 
 The `db reset` subcommand is not reliable at present; do not use it.

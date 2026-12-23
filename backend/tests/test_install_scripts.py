@@ -589,3 +589,37 @@ def test_start_creates_every_bind_mount_source(box: Sandbox) -> None:
 
     sources = bind_sources(box.config(box.repo))
     assert {path for path in sources if not path.is_dir()} == set()
+
+
+# -- openspeakers.sh ----------------------------------------------------------------
+
+
+def test_clean_touches_only_this_project(box: Sandbox) -> None:
+    project = box.config(box.repo, "docker-compose.yml")["name"]
+
+    done = box.run("openspeakers.sh", "clean")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "compose rm -f" in box.calls()
+    assert [call for call in box.calls() if "prune" in call] == [
+        f"image prune -f --filter label=com.docker.compose.project={project}"
+    ]
+
+
+@pytest.mark.parametrize(("status", "code"), [("0", 0), ("1", 1)])
+def test_health_exits_with_the_state_of_the_core_services(
+    box: Sandbox, status: str, code: int
+) -> None:
+    done = box.run("openspeakers.sh", "health", FAKE_EXEC_STATUS=status)
+
+    assert done.returncode == code, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("command", [("help",), ("health",), ("workers", "status")])
+def test_every_worker_is_listed(box: Sandbox, command: tuple[str, ...]) -> None:
+    listed = workers(box.config(box.repo, "docker-compose.yml"))
+
+    out = box.run("openspeakers.sh", *command).stdout
+
+    for name in listed:
+        assert re.search(rf"^\s*{name}\b", out, re.MULTILINE), name

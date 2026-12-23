@@ -24,7 +24,7 @@
 #   ./openspeakers.sh restart backend    # Restart one service without full stop
 #
 # WORKER MANAGEMENT
-#   ./openspeakers.sh workers status              # Show all 7 worker states
+#   ./openspeakers.sh workers status              # Show every worker's state
 #   ./openspeakers.sh workers logs worker-orpheus # Tail Orpheus worker logs
 #   ./openspeakers.sh workers restart             # Restart all workers
 #   ./openspeakers.sh workers restart worker-qwen3
@@ -52,7 +52,7 @@
 #   ./openspeakers.sh test frontend       # Run npm run check in frontend
 #
 # MAINTENANCE
-#   ./openspeakers.sh clean               # Remove stopped containers + dangling images
+#   ./openspeakers.sh clean               # Remove this project's stopped containers + dangling images
 #   ./openspeakers.sh purge               # Remove all containers, volumes, images (!)
 #
 # WORKERS & QUEUES
@@ -63,6 +63,7 @@
 #   worker-f5       tts.f5-tts       F5-TTS, Chatterbox, CosyVoice 2.0, Parler TTS Mini
 #   worker-orpheus  tts.orpheus      Orpheus 3B
 #   worker-dia      tts.dia          Dia 1.6B
+#   worker-asr      tts.asr          faster-whisper (CPU by default)
 #
 # NOTES
 #   - The script reads .env from the project root if present; COMPOSE_FILE there selects the compose
@@ -114,6 +115,8 @@ log_header() {
 #######################
 # COMPOSE FILE HELPERS
 #######################
+
+WORKERS=(worker worker-kokoro worker-fish worker-qwen3 worker-f5 worker-orpheus worker-dia worker-asr)
 
 # compose_args <gpu:true|false> [dev|offline]: sets COMPOSE.
 # COMPOSE_FILE from .env picks the files; without a GPU the GPU files are left out of it. The dev and
@@ -339,7 +342,6 @@ health_check() {
 
     echo ""
     echo -e "  ${BOLD}Workers:${NC}"
-    local WORKERS=(worker worker-kokoro worker-fish worker-qwen3 worker-f5 worker-orpheus worker-dia worker-asr)
     for W in "${WORKERS[@]}"; do
         echo -n "  $W: "
         if docker compose ps "$W" 2> /dev/null | grep -q "Up"; then
@@ -354,6 +356,7 @@ health_check() {
         log_success "Core services healthy"
     else
         log_warn "One or more core services are unhealthy"
+        return 1
     fi
 }
 
@@ -368,7 +371,6 @@ workers_cmd() {
     case "$SUBCMD" in
         status)
             log_header "Worker Status"
-            local WORKERS=(worker worker-kokoro worker-fish worker-qwen3 worker-f5 worker-orpheus worker-dia worker-asr)
             for W in "${WORKERS[@]}"; do
                 echo -n "  $W: "
                 if docker compose ps "$W" 2> /dev/null | grep -q "Up"; then
@@ -392,7 +394,6 @@ workers_cmd() {
                 log_success "$WORKER restarted"
             else
                 log_step "Restarting all workers..."
-                local WORKERS=(worker worker-kokoro worker-fish worker-qwen3 worker-f5 worker-orpheus worker-dia worker-asr)
                 for W in "${WORKERS[@]}"; do
                     if docker compose ps "$W" 2> /dev/null | grep -q "Up"; then
                         docker compose restart "$W"
@@ -592,12 +593,19 @@ gpu_status() {
 # CLEAN / PURGE
 #######################
 
+# Only this project's: other projects on the machine keep their containers and images.
 clean_up() {
     log_header "Cleaning Up"
-    log_step "Removing stopped containers..."
-    docker container prune -f
-    log_step "Removing dangling images..."
-    docker image prune -f
+    local project
+    project="$(docker compose config | sed -n 's/^name: //p')"
+    if [[ -z "$project" ]]; then
+        log_error "Could not read the Compose project name; nothing was removed."
+        exit 1
+    fi
+    log_step "Removing stopped containers of $project..."
+    docker compose rm -f
+    log_step "Removing dangling images of $project..."
+    docker image prune -f --filter "label=com.docker.compose.project=$project"
     log_success "Cleanup complete"
 }
 
@@ -656,7 +664,7 @@ show_help() {
     echo "  gpu                     Show nvidia-smi GPU status"
     echo ""
     echo -e "${CYAN}Maintenance Commands:${NC}"
-    echo "  clean                   Remove stopped containers and dangling images"
+    echo "  clean                   Remove this project's stopped containers and dangling images"
     echo "  purge                   Remove all containers, volumes, and images"
     echo ""
     echo -e "${CYAN}Workers:${NC}"
@@ -667,6 +675,7 @@ show_help() {
     echo "  worker-f5       tts.f5-tts      F5-TTS, Chatterbox, CosyVoice 2.0, Parler TTS Mini"
     echo "  worker-orpheus  tts.orpheus     Orpheus 3B"
     echo "  worker-dia      tts.dia         Dia 1.6B"
+    echo "  worker-asr      tts.asr         faster-whisper (CPU by default)"
     echo ""
     echo -e "${CYAN}Examples:${NC}"
     echo "  ./openspeakers.sh start              # Start with GPU workers (default)"
