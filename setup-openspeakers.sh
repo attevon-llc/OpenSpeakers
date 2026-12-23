@@ -5,31 +5,41 @@
 #   - Network connectivity check
 #   - Pre-flight checks (Docker, GPU, NVIDIA Container Toolkit)
 #   - Enables Docker to start on boot
-#   - Downloads compose files from GitHub (with retry)
-#   - Generates .env with secure random secrets
+#   - Downloads the compose and config files of one release from GitHub (with retry)
+#   - Generates .env with a random database password and the release's image tag
 #   - Creates the model_store and audio_output directories with correct permissions
 #   - Validates Docker Compose configuration
 #   - Pulls images and starts services
 #   - Waits for backend health check
 #
 # Usage (one-liner from a new machine):
-#   curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenSpeakers/main/setup-openspeakers.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/attevon-llc/OpenSpeakers/main/setup-openspeakers.sh | bash
 #
 # Or clone and run locally:
-#   git clone https://github.com/davidamacey/OpenSpeakers.git
+#   git clone https://github.com/attevon-llc/OpenSpeakers.git
 #   cd OpenSpeakers
 #   bash setup-openspeakers.sh
 #
 # Environment variables:
 #   OPENSPEAKERS_DIR        Install directory (default: ./openspeakers)
 #   OPENSPEAKERS_UNATTENDED When non-empty, skip all interactive prompts
-#   OPENSPEAKERS_BRANCH     Git branch to download files from (default: main)
+#   OPENSPEAKERS_VERSION    Release to install, for example 0.2.0 (default: the latest release)
+#   OPENSPEAKERS_BRANCH     Take the files from this branch instead of a release (for testing)
 
 set -e
 
-REPO_BRANCH="${OPENSPEAKERS_BRANCH:-main}"
-REPO="https://raw.githubusercontent.com/davidamacey/OpenSpeakers/${REPO_BRANCH}"
+GITHUB="https://github.com/attevon-llc/OpenSpeakers"
 DIR="${OPENSPEAKERS_DIR:-openspeakers}"
+
+# The release to install, without the leading v: OPENSPEAKERS_VERSION, else the latest GitHub release.
+resolve_version() {
+    if [[ -n "${OPENSPEAKERS_VERSION:-}" ]]; then
+        echo "${OPENSPEAKERS_VERSION#v}"
+        return
+    fi
+    curl -fsSL --max-time 10 "https://api.github.com/repos/attevon-llc/OpenSpeakers/releases/latest" \
+        | sed -n 's/.*"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -1
+}
 
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -183,11 +193,41 @@ download_file() {
     return 1
 }
 
+# The compose files and the Docker Hub images must come from the same release: take the files from
+# that release's source archive, whatever files it holds.
+if [[ -n "${OPENSPEAKERS_BRANCH:-}" ]]; then
+    ARCHIVE="$GITHUB/archive/refs/heads/${OPENSPEAKERS_BRANCH}.tar.gz"
+    IMAGE_TAG=latest
+    print_warning "Files from branch ${OPENSPEAKERS_BRANCH}; images are the latest release and may not match it"
+else
+    IMAGE_TAG="$(resolve_version)"
+    if [[ -z "$IMAGE_TAG" ]]; then
+        print_error "Could not find the latest release. Set OPENSPEAKERS_VERSION, for example 0.2.0"
+        exit 1
+    fi
+    ARCHIVE="$GITHUB/archive/refs/tags/v${IMAGE_TAG}.tar.gz"
+    print_info "Release v${IMAGE_TAG}"
+fi
+
+SOURCE_DIR="$(mktemp -d)"
+trap 'rm -rf "$SOURCE_DIR"' EXIT
+download_file "$ARCHIVE" "$SOURCE_DIR/source.tar.gz"
+tar -xzf "$SOURCE_DIR/source.tar.gz" -C "$SOURCE_DIR" --strip-components=1
+
 mkdir -p scripts configs
-for file in docker-compose.yml docker-compose.prod.yml docker-compose.gpu.yml docker-compose.multigpu.yml \
-    docker-compose.openwebui.yml \
-    .env.example configs/models.yaml configs/presets.yaml scripts/download-models.sh; do
-    download_file "$REPO/$file" "$file"
+for file in docker-compose.yml docker-compose.prod.yml docker-compose.gpu.yml .env.example \
+    scripts/download-models.sh; do
+    if [[ ! -f "$SOURCE_DIR/$file" ]]; then
+        print_error "The release archive has no $file"
+        exit 1
+    fi
+    cp "$SOURCE_DIR/$file" "$file"
+done
+cp "$SOURCE_DIR"/configs/*.yaml configs/
+for file in docker-compose.multigpu.yml docker-compose.openwebui.yml docker-compose.offline.yml; do
+    if [[ -f "$SOURCE_DIR/$file" ]]; then
+        cp "$SOURCE_DIR/$file" "$file"
+    fi
 done
 chmod +x scripts/download-models.sh
 print_success "Files downloaded"
@@ -199,15 +239,13 @@ print_header "Configuring environment"
 if [[ -f .env ]]; then
     print_warning ".env already exists — skipping generation (delete it to regenerate)"
 else
-    print_info "Generating .env with secure random secrets..."
+    print_info "Generating .env..."
     sed 's|^COMPOSE_FILE=.*|COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml:docker-compose.gpu.yml|' \
         .env.example > .env
 
-    SECRET_KEY=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))" 2> /dev/null \
-        || openssl rand -base64 48 | tr -d '\n/')
-    sed -i "s|change_this_to_a_random_secret_key_in_production|${SECRET_KEY}|" .env
-
-    print_success ".env created with random SECRET_KEY"
+    DB_PASSWORD=$(openssl rand -hex 24 2> /dev/null || head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+    sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${DB_PASSWORD}|" .env
+    print_success ".env created with a random database password"
     echo ""
     echo "  Edit .env to configure:"
     echo "    GPU_DEVICE_ID   — which GPU to use (default: 0)"
@@ -216,6 +254,14 @@ else
     echo "    FRONTEND_PORT   — UI port (default: 5200)"
     echo "    BACKEND_PORT    — API port (default: 8080)"
 fi
+
+# The image tag always follows the files just downloaded, also when an existing .env is kept.
+if grep -q '^VERSION=' .env; then
+    sed -i "s|^VERSION=.*|VERSION=${IMAGE_TAG}|" .env
+else
+    printf '\n# Docker Hub image tag: the release the compose files came from.\nVERSION=%s\n' "$IMAGE_TAG" >> .env
+fi
+print_success "Images: v${IMAGE_TAG}"
 
 # ── Create data directories ────────────────────────────────────────────────────
 
@@ -315,6 +361,5 @@ echo ""
 echo "Useful commands:"
 echo "  Logs:    docker compose logs -f"
 echo "  Stop:    docker compose down"
-echo "  Update:  docker compose pull && \\"
-echo "           docker compose up -d"
+echo "  Update:  run this script again from the folder above $(basename "$(pwd)")"
 echo ""
