@@ -91,8 +91,10 @@ def test_unnamed_constraints_get_the_names_postgresql_would_give_them() -> None:
     }
     assert {index.name for table in Base.metadata.sorted_tables for index in table.indexes} == {
         "ix_tts_jobs_batch_id",
+        "ix_tts_jobs_created_at_id",
         "ix_tts_jobs_model_id",
         "ix_tts_jobs_status",
+        "ix_tts_jobs_voice_profile_id",
         "ix_voice_embeddings_embedding",
         "ix_voice_profiles_model_id",
     }

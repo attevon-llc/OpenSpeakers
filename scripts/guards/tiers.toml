@@ -30,6 +30,7 @@ paths = [
     "backend/tests/test_migrations.py",
     "backend/tests/test_postgres_image.py",
     "backend/tests/test_voiceprint_repository.py",
+    "backend/tests/test_query_plans.py",
 ]
 markers = ["db"]
 

@@ -48,8 +48,9 @@ class TTSJob(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     model_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     text: Mapped[str] = mapped_column(Text, nullable=False)
+    # Indexed for the voice list's similarity aggregate and the unlink on voice delete.
     voice_profile_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("voice_profiles.id"), nullable=True
+        UUID(as_uuid=True), ForeignKey("voice_profiles.id"), nullable=True, index=True
     )
     # Voice ID string (built-in voice slug or None)
     voice_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
@@ -87,6 +88,9 @@ class TTSJob(Base):
         "VoiceProfile", back_populates="jobs", lazy="select"
     )
 
+    # The job history, newest first (GET /api/tts/jobs).
+    __table_args__ = (Index("ix_tts_jobs_created_at_id", created_at.desc(), id.desc()),)
+
 
 class VoiceProfile(Base):
     """A saved cloned voice that can be reused across TTS jobs."""
@@ -116,6 +120,9 @@ class VoiceProfile(Base):
     reference_segments: Mapped[list | None] = mapped_column(JSON, nullable=True)
     # Further clips of the same voice: [{"id", "path", "reference_text"}].
     extra_references: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # Speech in the reference clip after the 24 kHz preparation (services.voices.speech_seconds), so a
+    # model's minimum is checked without decoding the clip; NULL until measured.
+    reference_speech_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
