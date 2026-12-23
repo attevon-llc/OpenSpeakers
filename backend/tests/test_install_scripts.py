@@ -340,6 +340,88 @@ def test_setup_keeps_the_allowed_hosts_already_set(box: Sandbox) -> None:
     assert env_line(env_file, "ALLOWED_HOSTS") == "studio.example"
 
 
+# -- the /v1 token -------------------------------------------------------------
+
+TOKEN = r"[0-9a-f]{64}"
+
+
+def test_setup_protects_v1_with_a_generated_token(box: Sandbox) -> None:
+    done = box.setup()
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    token = env_line(box.install_dir / ".env", "API_TOKEN")
+    assert re.fullmatch(TOKEN, token)
+    backend = box.config(box.install_dir)["services"]["backend"]
+    assert backend["environment"]["API_TOKEN"] == token
+    [hint] = [line for line in done.stdout.splitlines() if "Open WebUI" in line]
+    assert "API_TOKEN" in hint and "API key" in hint
+    assert token not in done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("line", ["", "API_TOKEN=\n", 'API_TOKEN="" # none yet\n'])
+def test_setup_adds_a_token_to_an_env_without_one(box: Sandbox, line: str) -> None:
+    env_file = old_install(box, f"COMPOSE_FILE={PUBLISHED_GPU}\n{line}")
+
+    done = box.setup()
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    backend = box.config(box.install_dir)["services"]["backend"]
+    assert re.fullmatch(TOKEN, backend["environment"]["API_TOKEN"]), env_file.read_text()
+
+
+@pytest.mark.parametrize("line", ["API_TOKEN=chosen-long-ago", 'API_TOKEN="chosen-long-ago"'])
+def test_setup_keeps_the_api_token_already_set(box: Sandbox, line: str) -> None:
+    env_file = old_install(box, f"COMPOSE_FILE={PUBLISHED_GPU}\n{line}\n")
+
+    done = box.setup()
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert [kept for kept in env_file.read_text().splitlines() if "API_TOKEN=" in kept] == [line]
+
+
+def offline_package(box: Sandbox) -> Path:
+    """A package as scripts/package-offline.sh writes it, without weights."""
+    (box.base / "vibevoice").mkdir()
+    package = box.base / "package"
+    done = box.run(
+        "scripts/package-offline.sh",
+        "--no-models",
+        "-o",
+        str(package),
+        VIBEVOICE_REPO_PATH=str(box.base / "vibevoice"),
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    return package
+
+
+def test_the_offline_install_generates_a_token_and_keeps_it(box: Sandbox) -> None:
+    package = offline_package(box)
+
+    done = box.run(str(package / "install.sh"), cwd=box.base)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    token = env_line(package / ".env", "API_TOKEN")
+    assert re.fullmatch(TOKEN, token)
+    backend = box.config(package)["services"]["backend"]
+    assert backend["environment"]["API_TOKEN"] == token
+    [hint] = [line for line in done.stdout.splitlines() if "Open WebUI" in line]
+    assert "API_TOKEN" in hint and "API key" in hint
+    assert token not in done.stdout + done.stderr
+
+    assert box.run(str(package / "install.sh"), cwd=box.base).returncode == 0
+    assert env_line(package / ".env", "API_TOKEN") == token
+
+
+def test_the_offline_install_keeps_a_token_already_set(box: Sandbox) -> None:
+    package = offline_package(box)
+    (package / ".env").write_text("API_TOKEN=chosen-long-ago\n")
+
+    done = box.run(str(package / "install.sh"), cwd=box.base)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (package / ".env").read_text() == "API_TOKEN=chosen-long-ago\n"
+
+
 # -- newly downloaded models -----------------------------------------------------
 
 RESTART = "docker compose restart"

@@ -14,7 +14,7 @@ In Open WebUI's audio settings, or as its environment:
 ```text
 AUDIO_TTS_ENGINE=openai
 AUDIO_TTS_OPENAI_API_BASE_URL=http://<openspeakers-host>:8080/v1
-AUDIO_TTS_OPENAI_API_KEY=<API_TOKEN, or any text if none is set>
+AUDIO_TTS_OPENAI_API_KEY=<API_TOKEN from OpenSpeakers' .env>
 AUDIO_TTS_MODEL=tts-1
 AUDIO_TTS_VOICE=alloy
 ```
@@ -24,7 +24,7 @@ For speech to text:
 ```text
 AUDIO_STT_ENGINE=openai
 AUDIO_STT_OPENAI_API_BASE_URL=http://<openspeakers-host>:8080/v1
-AUDIO_STT_OPENAI_API_KEY=<API_TOKEN, or any text if none is set>
+AUDIO_STT_OPENAI_API_KEY=<API_TOKEN from OpenSpeakers' .env>
 AUDIO_STT_MODEL=whisper-1
 ```
 
@@ -54,8 +54,20 @@ Open WebUI calls the API from its server, so it can use any address that reaches
 
 ## Token
 
-Set `API_TOKEN` in OpenSpeakers to require `Authorization: Bearer <token>` on `/v1`. It does not
+While `API_TOKEN` is set in OpenSpeakers, `/v1` requires `Authorization: Bearer <token>`, so Open
+WebUI needs it as its API key. The [setup script](../getting-started/install.md) and the
+[offline installer](../operations/offline-install.md) generate one; read it from the install folder:
+
+```bash
+grep '^API_TOKEN=' .env
+```
+
+In a build from source it is empty until you set it, and any text then works as the key. It does not
 protect the web UI or `/api`: see [Security](../operations/security.md).
+
+Open WebUI reads these [environment variables](https://docs.openwebui.com/reference/env-configuration)
+as `ConfigVar` settings: once it has stored a value of its own, change the key in its admin audio
+settings instead.
 
 The **Settings** page of OpenSpeakers has a **Connect an app** card with a base URL, the Open WebUI
 environment and a test command. It builds them from the web UI's address, which forwards `/v1` to

@@ -12,8 +12,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ffmpeg lib
     && useradd --create-home --uid 1000 --user-group appuser
 
 # Dependencies are locked: scripts/lock-worker-requirements.sh.
-COPY requirements.lock /tmp/requirements.lock
-RUN pip install --no-cache-dir --no-deps -r /tmp/requirements.lock
+RUN --mount=type=bind,source=requirements.lock,target=/tmp/requirements.lock \
+    pip install --no-cache-dir --no-deps -r /tmp/requirements.lock
 RUN mkdir -p /app/audio_output && chown appuser:appuser /app /app/audio_output
 
 EXPOSE 8080
@@ -23,8 +23,8 @@ FROM base AS dev
 # git: tests of the repository guards create scratch repositories.
 RUN apt-get update && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
-# requirements-dev.txt constrains itself to /tmp/requirements.lock, copied in base.
-COPY requirements.txt requirements-dev.txt /tmp/
+# requirements-dev.txt constrains itself to the requirements.lock beside it.
+COPY requirements.lock requirements.txt requirements-dev.txt /tmp/
 RUN pip install --no-cache-dir -r /tmp/requirements-dev.txt
 # The overlay mounts the checkout at /repo. Tests resolve this link, so the repository around backend/
 # (scripts, installer, compose files) is beside them as on the host.

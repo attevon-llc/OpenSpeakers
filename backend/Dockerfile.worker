@@ -8,8 +8,8 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends cmake espeak-ng make \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements-worker-main.lock /tmp/requirements.lock
-RUN pip install --no-cache-dir --no-deps -r /tmp/requirements.lock
+RUN --mount=type=bind,source=requirements-worker-main.lock,target=/tmp/requirements.lock \
+    pip install --no-cache-dir --no-deps -r /tmp/requirements.lock
 
 RUN pip install --no-cache-dir --no-deps \
     https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl

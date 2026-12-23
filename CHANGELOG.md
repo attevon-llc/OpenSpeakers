@@ -21,7 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and F5-TTS and Orpheus language checkpoints. They are listed once their weights are downloaded.
 - GPU and model settings in the UI, applied without a restart: card, enabled, keep loaded, idle
   timeout and memory cap. `ALLOWED_GPUS` and `docker-compose.multigpu.yml` for several cards.
-- `API_TOKEN` for `/v1`, and `docker-compose.openwebui.yml` to share a network with Open WebUI.
+- `API_TOKEN` for `/v1`, and `docker-compose.openwebui.yml` to share a network with Open WebUI. The
+  setup script and the offline installer generate the token when `.env` has none, also on an upgrade:
+  apps that use `/v1` then need it as their API key.
 - Deleting finished jobs in bulk.
 - Automated cloning evaluation (`scripts/cloning_eval/run.sh`): clones preset voices with each
   cloning model and scores them on the CPU with ECAPA and pyannote WeSpeaker against a threshold
@@ -40,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `MODEL_CACHE_DIR`.
 - Images are pinned and run as non-root, each worker's Python environment is locked, and the
   frontend runs on SvelteKit 3, Vite 8 and Tailwind 4.
+- The images hold only what runs (no lock files, source checkouts' history, examples or dev tools),
+  and the release check verifies it on each built image before anything is pushed.
 - Idle models unload after 300 seconds by default.
 - A model is listed only when its weights are in the model store, so a fresh install shows only
   what it downloaded. Orpheus 3B states the 10 GB it needs, and without a cap takes that share of
@@ -103,9 +107,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Voiceprints:** the scoring worker computes a voiceprint for each saved voice from its reference
   audio when it first starts. The `.npy` files 0.2.0 wrote next to the voices are no longer read and
   can be deleted; the next release drops the code that skips them.
-- **Settings:** `MODEL_CACHE_DIR` is now `MODEL_STORE_DIR`. Set `API_TOKEN` to protect `/v1` and give
-  Open WebUI the same value. Set `ALLOWED_HOSTS` only for a public host name, such as a domain in
-  front of a reverse proxy.
+- **Settings:** `MODEL_CACHE_DIR` is now `MODEL_STORE_DIR`. Set `ALLOWED_HOSTS` only for a public
+  host name, such as a domain in front of a reverse proxy.
+- **API key:** `setup-openspeakers.sh` writes an `API_TOKEN` when `.env` has none, so after upgrading
+  with it `/v1` answers 401 until Open WebUI and other clients send that value as their API key.
 
 ## [0.2.0] — 2026-04-29
 

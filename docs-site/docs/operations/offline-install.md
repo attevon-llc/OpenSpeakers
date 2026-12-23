@@ -39,5 +39,6 @@ cd openspeakers-offline-<date>
 ```
 
 `install.sh` loads the images, creates `.env` with the offline compose files and a random database
-password, and starts the stack. Review `.env` afterwards: `MODEL_STORE_DIR`, `GPU_DEVICE_ID`,
+password, adds a random `API_TOKEN` when `.env` has none (`/v1` clients such as Open WebUI need it
+as their API key), and starts the stack. Review `.env` afterwards: `MODEL_STORE_DIR`, `GPU_DEVICE_ID`,
 `API_BIND_ADDRESS`.

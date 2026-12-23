@@ -1,18 +1,25 @@
-# Fish Speech S2-Pro, run from source at a pinned commit.
+# Fish Speech S2-Pro, run from source at a pinned commit. The install stays editable: upstream finds its
+# root by the .project-root file (pyrootutils, in the DAC decoder we import) and its pyproject lists no
+# subpackages. After the install, in the same RUN, only what runs stays in the checkout: the package,
+# that marker, the licence and the one module under tools/ the package imports (int8/int4 weights).
 # Dependencies are locked: scripts/lock-worker-requirements.sh.
 FROM open_speakers-gpu-base:latest
 
 USER root
 WORKDIR /app
 
-COPY requirements-worker-fish.lock /tmp/requirements.lock
-RUN pip install --no-cache-dir --no-deps -r /tmp/requirements.lock
+RUN --mount=type=bind,source=requirements-worker-fish.lock,target=/tmp/requirements.lock \
+    pip install --no-cache-dir --no-deps -r /tmp/requirements.lock
 
 ARG FISH_SPEECH_COMMIT=3dd1f85c402ee6f0a17c2971d3b0dd8d881ca139
 RUN git init -q /opt/fish-speech \
     && git -C /opt/fish-speech fetch -q --depth 1 https://github.com/fishaudio/fish-speech.git "$FISH_SPEECH_COMMIT" \
     && git -C /opt/fish-speech checkout -q FETCH_HEAD \
-    && pip install --no-cache-dir --no-deps -e /opt/fish-speech
+    && pip install --no-cache-dir --no-deps -e /opt/fish-speech \
+    && find /opt/fish-speech -mindepth 1 -maxdepth 1 \
+        ! -name fish_speech ! -name tools ! -name .project-root ! -name LICENSE -exec rm -rf {} + \
+    && find /opt/fish-speech/tools -type f ! -path /opt/fish-speech/tools/llama/quantize.py -delete \
+    && find /opt/fish-speech/tools -type d -empty -delete
 
 COPY --chown=appuser:appuser app ./app
 RUN --mount=type=bind,from=configs,target=/tmp/configs cp -R /tmp/configs /app/configs

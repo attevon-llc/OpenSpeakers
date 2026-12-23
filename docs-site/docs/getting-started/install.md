@@ -13,7 +13,7 @@ stops without installing it. Until a newer release is published,
 :::
 
 The setup script checks Docker and the GPU, downloads the compose files of a release, writes `.env`
-with a random database password and that release's image tag, pulls the images from Docker Hub and
+with a random database password, a random `API_TOKEN` and that release's image tag, pulls the images from Docker Hub and
 starts the stack.
 
 ```bash
@@ -45,6 +45,8 @@ or the Compose plugin is missing.
 - API: `http://localhost:8080`, with Swagger at `http://localhost:8080/docs`
 - A model is listed only once its weights are downloaded. After downloading, restart so the app
   sees them: `docker compose restart`.
+- `/v1` requires the `API_TOKEN` in `.env`. [Open WebUI](../guides/open-webui.md) and other OpenAI
+  clients take it as their API key.
 - To change settings, edit `.env` and run `docker compose up -d`. See
   [Configuration](../configuration/basic.md).
 
@@ -53,10 +55,12 @@ An install made this way has no `openspeakers.sh`; use `docker compose` directly
 ## Upgrading from 0.2.0
 
 [Back up](../operations/backup-restore.md) first. Then run the setup script again from the folder
-above your install folder. It keeps your `.env`, including `POSTGRES_PASSWORD`, and changes two
+above your install folder. It keeps your `.env`, including `POSTGRES_PASSWORD`, and changes three
 things:
 
 - `VERSION` is set to the release it installs.
+- An empty or missing `API_TOKEN` gets a random one, so `/v1` then requires it: give it to the apps
+  that use `/v1`. A token already set stays.
 - 0.2.0 left a development value in `COMPOSE_FILE`. The script shows the new line and asks before
   writing it. Unattended, it prints the line and stops: set it yourself and run the script again.
 

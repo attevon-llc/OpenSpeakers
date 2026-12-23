@@ -47,7 +47,8 @@ run() {
 store="$(setting MODEL_STORE_DIR ./model_store)"
 vibevoice="$(setting VIBEVOICE_REPO_PATH ./vibevoice-repo)"
 
-run mkdir -p "$output/images" "$output/configs" "$output/audio_output" "$output/model_store"
+run mkdir -p "$output/images" "$output/configs" "$output/scripts/lib" "$output/audio_output" \
+    "$output/model_store"
 
 # The image list comes from the compose files, so it cannot drift from them.
 images="$(docker compose -f docker-compose.yml -f docker-compose.offline.yml config --images | sort -u)"
@@ -118,6 +119,8 @@ run cp docker-compose.yml docker-compose.gpu.yml docker-compose.offline.yml dock
     docker-compose.multigpu.yml \
     .env.example "$output/"
 run rsync -a configs/ "$output/configs/"
+# install.sh reads .env with it.
+run cp scripts/lib/env.sh "$output/scripts/lib/"
 
 if [[ "$dry_run" == false ]]; then
     cat > "$output/install.sh" << 'INSTALL'
@@ -140,6 +143,20 @@ if [[ ! -f .env ]]; then
     echo "Created .env; review it (POSTGRES_PASSWORD, MODEL_STORE_DIR, API_BIND_ADDRESS)."
 fi
 
+# /v1, the OpenAI-compatible API, is open to anyone who reaches the port while API_TOKEN is empty.
+# A value already set is never replaced.
+# shellcheck source=/dev/null
+. ./scripts/lib/env.sh
+if [[ -z "$(env_file_value API_TOKEN)" ]]; then
+    token="$(openssl rand -hex 32 2> /dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+    if grep -q '^API_TOKEN=' .env; then
+        sed -i "s|^API_TOKEN=.*|API_TOKEN=${token}|" .env
+    else
+        printf '\nAPI_TOKEN=%s\n' "$token" >> .env
+    fi
+    echo "API_TOKEN generated: /v1 now requires it."
+fi
+
 mkdir -p audio_output
 # The containers run as uid 1000 and write here.
 if [[ "$(id -u)" != 1000 ]]; then
@@ -149,6 +166,7 @@ fi
 
 docker compose up -d
 docker compose ps
+echo "Open WebUI and other /v1 clients need the API_TOKEN line of $PWD/.env as their API key."
 INSTALL
     chmod +x "$output/install.sh"
 fi
