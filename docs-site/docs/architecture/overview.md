@@ -24,7 +24,7 @@ flowchart LR
 | --- | --- |
 | `frontend` | The web UI, served by nginx, which forwards `/api`, `/v1` and `/ws` to the backend. With the development overlay, Vite |
 | `backend` | FastAPI: the REST, `/v1` and WebSocket APIs; runs database migrations at start. Loads no models and never uses CUDA; it reads GPU statistics through NVML |
-| `postgres` | Jobs, batches, saved voices and model settings |
+| `postgres` | Jobs, batches, saved voices, their voiceprints and model settings. PostgreSQL 18 with pgvector and VectorChord, built from `docker/postgres` |
 | `redis` | Celery broker and results, job progress events, GPU leases, model state and worker presence |
 | `worker*` | One container and queue per model group; only workers load models |
 
@@ -34,7 +34,7 @@ PostgreSQL and Redis are published on `127.0.0.1` only.
 
 | Container | Celery queue | Models |
 | --- | --- | --- |
-| `worker-kokoro` | `tts.kokoro` | Kokoro; also similarity scoring |
+| `worker-kokoro` | `tts.kokoro` | Kokoro; also similarity scoring and voiceprints |
 | `worker` | `tts` | VibeVoice |
 | `worker-fish` | `tts.fish-speech` | Fish Audio |
 | `worker-qwen3` | `tts.qwen3` | Qwen3 TTS |
@@ -73,6 +73,16 @@ sequenceDiagram
 
 `/v1/audio/speech` follows the same path, but the backend waits for the job and answers with the
 audio.
+
+## Voiceprints
+
+The scoring worker turns a clip into a voiceprint, 192 numbers from the SpeechBrain ECAPA speaker
+model, and keeps it in the database: one per saved voice (`voice_embeddings`), made when the voice
+is saved, and one per cloned job's output (`job_embeddings`), made when the job is scored. A job's
+similarity score is the cosine of the two. "Sounds like" in a voice's drawer
+(`GET /api/voices/{id}/similar`) asks PostgreSQL for the nearest voiceprints through a VectorChord
+index. At start the scoring worker gives every voice without a voiceprint one, importing the `.npy`
+files older releases wrote.
 
 ## The model registry
 
