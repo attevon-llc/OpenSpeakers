@@ -162,6 +162,347 @@ last and rebases first.
 After each merge the coordinator runs the hooks on the merged tree and the unit tier. Every
 migration lives in lane D only (one head).
 
+## 2b. Corrections from the pre-coding review (they supersede the cards)
+
+An independent review measured every card before coding (2026-12-22). Each correction below is part
+of the card it names; where a card and this section disagree, this section wins. Coordinator
+decisions on the three open choices:
+
+- **B-1 (BE3):** adopted as written. `ALLOWED_HOSTS` stays empty by default; localhost, `*.localhost`,
+  IP literals and service names always pass; `setup-openspeakers.sh` writes the machine's host names
+  (lane S, after U merges); the 400 names the setting; CHANGELOG "Upgrading" names it.
+- **F-7 (BE2):** first option: nginx's limit is rendered strictly above the API envelope, so the API
+  answers every over-limit upload with its JSON 413.
+- **F-14 (DB4):** the duplicate hint shows in `VoiceDrawer.svelte` for a voice created in the last
+  10 minutes; no new component.
+
+### Blocker
+
+#### B-1 · BE3 · blocker — the Host rule breaks the UI by host name, and the card's own control expects the opposite
+
+- Evidence: BE3 step 2 allows only `localhost`, `*.localhost`, IP literals, service names and
+  `ALLOWED_HOSTS` (default empty). nginx forwards `proxy_set_header Host $host`
+  (`frontend/nginx.conf:11`, `:48`), so a browser at `http://superserver:5200` reaches the backend
+  with `Host: superserver` and `Sec-Fetch-Site: same-origin`. That request counts as a browser request, and the host
+  is not allowed, so it gets 400. Every GET fails too, and the whole UI goes dark. The refute's own
+  table has this case (`test_se03_alt.py:51`, "UI prod nginx via hostname (no ALLOWED_HOSTS)").
+  Yet the BE3 controls say "UI through nginx by LAN IP and host name … all 200", and Done-when
+  says "works … by host name". You cannot tell DNS rebinding (`Host: rebind.evil.example`, same-origin)
+  apart from a real host name, so no code change satisfies both. Every existing install
+  that browses by name would break on upgrade.
+- Correction (a decision is needed before lane U starts; record it in the card):
+  1. Keep the rule. Add to BE3: "The default `ALLOWED_HOSTS` is empty. `setup-openspeakers.sh`
+     writes `ALLOWED_HOSTS=$(hostname),$(hostname -f)` into a new `.env` and offers to add it
+     to an existing one (lane S, after U merges, coordinator follow-up). The 400 body says `Host
+     <name> is not allowed; add it to ALLOWED_HOSTS`. CHANGELOG 'Upgrading from 0.2.0' names it."
+  2. Change the BE3 control to: "by host name with `ALLOWED_HOSTS=<name>` → 200; without → 400
+     naming the setting."
+  3. Change the wave step 9 and 11 text the same way.
+
+---
+
+### Fix before the lane starts
+
+#### F-1 · all lanes (section 2) · fix-before-lane — the lane test command points at a venv that does not exist in a worktree
+
+- Evidence: section 2 says `cd backend && … .venv/bin/python -m pytest …` "from the lane, with
+  `../.venv`". In `.claude/worktrees/<name>/backend`, `../.venv` means
+  `.claude/worktrees/<name>/.venv`, and that folder does not exist (the venv is shared and lives
+  only in the main checkout).
+- Correction: `cd backend && POSTGRES_HOST=db.invalid REDIS_HOST=redis.invalid SKIP_KOKORO_TESTS=1
+  /mnt/nvm/repos/open_speakers/.venv/bin/python -m pytest tests -m "not integration and not db" -q`.
+  The expected baseline is 407 passed and 1 skipped.
+
+#### F-2 · DB10 · fix-before-lane — the `db` marker needs `pyproject.toml`, which no lane owns
+
+- Evidence: `addopts = "--strict-markers"` and the marker list are in the root `pyproject.toml:68-73`.
+  `scripts/guards/check_tier_matrix.py:96-103` fails when a tier names a marker that is not
+  registered there, so the hook turns red. `test_migrations.py` mixes `@pytest.mark.integration`
+  (3 tests) and `@pytest.mark.unit` (3 static tests). Moving it to `db` means re-marking those 3
+  tests, not just changing `tiers.toml` paths. `tiers.toml` `[tier.unit].runs` still says
+  `-m 'not integration'`.
+- Correction: add `pyproject.toml` (`[tool.pytest.ini_options].markers` only) to D's owned files.
+  DB10 step 2 then reads: "register `db: needs the openspeakers Postgres image` in
+  pyproject.toml; re-mark the 3 integration tests of test_migrations.py `db`; change the unit tier's
+  `runs` to `-m 'not integration and not db'`; the static tests stay `unit`."
+
+#### F-3 · DB3 · fix-before-lane — `embed_voice` dispatch makes the SQLite tests talk to Redis, and `sqlite_app.py` is not in D's list
+
+- Evidence: `tests/sqlite_app.py:37-44` replaces `apply_async` only for `generate_tts`,
+  `clone_voice`, `transcribe_reference` and `align_reference`. DB3 step 4 adds
+  `eval.embed_voice.apply_async` to `create_voice_profile` and `/from-job`. Under the unit tier
+  (`REDIS_HOST=redis.invalid`), every existing create-voice test would publish to an unreachable
+  broker and get a 500. DB2's trap says lane D owns `sqlite_app.py` "for this purpose", but section 2
+  does not list it.
+- Correction: add `backend/tests/sqlite_app.py` to D's owned files. In DB3 step 4 add: "add
+  `eval_tasks.embed_voice` to SqliteApp's recorder tuple, and assert in the create test that
+  `api.sent` holds one `embed_voice` on `registry.SCORING_QUEUE`." Every new dispatch passes
+  `queue=SCORING_QUEUE` explicitly, because `core/celery.py` `task_routes` belongs to R.
+
+#### F-4 · DB3 / BE15 · fix-before-lane — D edits `core/celery.py`, which R owns
+
+- Evidence: DB3 step 3 says "D adds one call there after rebasing on R". Section 2 gives
+  `core/celery.py` to R only, and the shared-file table does not list it.
+- Correction: add a row to the shared-file table: "`core/celery.py` | R (SCORING_QUEUE routes,
+  preload in `announce_queues`), D (one backfill dispatch in `announce_queues`) | R merges first; D
+  appends one line after the preload call." Lane R's brief should say that the hook body ends with the
+  preload call, so D's addition is a clean append.
+
+#### F-5 · DB4 · fix-before-lane — the router include belongs in `api/router.py`, not `main.py`, and no lane owns it
+
+- Evidence: routers are included in `backend/app/api/router.py:9-13`, not in `main.py`. The
+  shared-file table gives D a "router include" hunk in `main.py`.
+- Correction: add `backend/app/api/router.py` (one `include_router(voice_matches.router)` line) to
+  D's owned files. Remove "router include" from the `main.py` row, so D's only `main.py` hunk is the
+  DB8 handler.
+
+#### F-6 · DB6 · fix-before-lane — the fix edits R's `services/speech.py` and writes from a GET through pure functions
+
+- Evidence: `check_reference` is `services/speech.py:48`, which R owns. `unfit_reason` and `model_fit`
+  (`services/voices.py:32,51`) take no session, and they are called from `_response`
+  (`api/endpoints/voices.py:41`, U), from `check_fit` (`speech.py:60`, R) and from
+  `resolve_voice`. Step 3's "NULL → compute once and store" would add a `db` parameter through
+  files owned by three lanes and put a write on `GET /api/voices`.
+- Correction for DB6:
+  1. Leave `check_reference` as it is.
+  2. A new helper `services/voices.py::speech_seconds(path) -> float` (D) returns
+     `len(audio) / sr` from `prepare_reference(path, 24000, min_seconds=0)`. Create and
+     `/from-job` store it (D's voices.py hunk, after U).
+  3. `unfit_reason` reads `profile.reference_speech_seconds` when it is set. Otherwise it falls back
+     to today's cached `short_reference`, and it never writes.
+  4. The NULL rows are filled by DB3's `eval.backfill_voiceprints` on the worker, in the same
+     pass.
+  5. The test still spies `prepare_reference` with 0 calls after the backfill. Add the exactly-3.0 s
+     boundary case.
+
+#### F-7 · BE2 · fix-before-lane — the nginx and API limits are equal, so the "API's 413 through nginx" Done-when cannot pass
+
+- Evidence: step 5 sets nginx `client_max_body_size` to `MAX_UPLOAD_MB` + 1 MB. The API middleware
+  refuses a declared `Content-Length` over `MAX_UPLOAD_MB` + 1 MB. nginx checks `Content-Length` at
+  header time and answers with its own HTML 413 before proxying, so any upload over the envelope
+  gets nginx's page, not the API's JSON. Done-when requires "through nginx … the API's 413".
+- Correction: render nginx at twice `MAX_UPLOAD_MB` (or `MAX_UPLOAD_MB` + 64), strictly above the
+  API envelope, so the API is the one that refuses. Alternatively, change Done-when to "nginx
+  answers 413 above the envelope; between `MAX_UPLOAD_MB` and the envelope the API's 413". Prefer
+  the first.
+
+#### F-8 · BE2 · fix-before-lane — step 5 needs two files lane U does not own
+
+- Evidence: `frontend/Dockerfile.prod:12` does `COPY nginx.conf /etc/nginx/conf.d/default.conf`. A
+  template must instead go to `/etc/nginx/templates/default.conf.template`, and P owns that file and
+  is editing its final stage for IM4. The `frontend` service has `env_file: []`
+  (`docker-compose.yml:298`), so `MAX_UPLOAD_MB` reaches nginx only through a new
+  `environment: MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}` entry. envsubst has no `:-default`, so compose
+  must supply the default. U does not own `docker-compose.yml`.
+- Correction: add to the shared-file table:
+  - "`frontend/Dockerfile.prod` | P (IM4 `apk upgrade` block), U (the nginx COPY line → templates
+    path, plus a `/docker-entrypoint.d/` script if it does the arithmetic) | P first."
+  - "`docker-compose.yml` `frontend.environment` | U | after S."
+
+#### F-9 · BE2 · fix-before-lane — the vitest for `AudioInput.svelte` cannot be written with the installed tools
+
+- Evidence: `vite.config.ts` sets `test.environment: 'node'`. `package.json` has no
+  `@testing-library/svelte`, `jsdom` or `happy-dom`. Every existing test is a pure `src/lib/*.test.ts`.
+- Correction: replace "vitest: AudioInput refuses a file over the served limit" with "a pure helper
+  `uploadProblem(bytes, limitMb)` in `frontend/src/lib/api/limits.ts`, used by `AudioInput.svelte`,
+  with `limits.test.ts` covering under, equal and over". Do not add new test dependencies.
+
+#### F-10 · BE3 · fix-before-lane — the WebSocket rule leaves the no-Origin case undefined, and Vite's proxy breaks LAN dev
+
+- Evidence:
+  - Step 3 accepts only "Origin in CORS list or Origin host == Host host". Non-browser clients and
+    Starlette's TestClient send no `Origin`. `tests/test_api_clients.py:104` (and TS1's new M14 test)
+    open `/ws/jobs/{id}` that way.
+  - The Vite proxy uses `changeOrigin: true` for `/ws` (`frontend/vite.config.ts:7,26`), so through
+    the dev overlay the backend sees `Host: backend:8080`. A browser on `http://<LAN-IP>:5200` sends
+    an Origin that is not in the CORS list and not equal to `backend`, so the socket closes with 1008.
+- Correction:
+  1. Add to step 3: "no `Origin` header → accept (not a browser)."
+  2. Add: "`Host` is a service name (request came through the Vite proxy) → accept when the Origin's
+     host passes the same `host_ok` rule as step 2." An attacker's origin still fails `host_ok`.
+  3. Add the control "dev overlay over LAN IP: `/ws/gpu` opens" to wave step 9.
+
+#### F-11 · BE4 · fix-before-lane — the new `async def` handlers would block the event loop
+
+- Evidence:
+  - `/api/voices/{id}/test` uses the sync `Session` from `Depends(get_db)`. Step 4 has the
+    `async def` body call `db.get(...)` and `db.rollback()` on the loop.
+  - After BE2, `save_upload` (sync file I/O, up to `MAX_UPLOAD_MB`) also runs in that body.
+  - `transcribe_file` is fine only if the whole call goes through `to_thread`.
+  - "When `borrowed_tokens >= total_tokens` answer 503" is check-then-act.
+- Correction:
+  1. The whole blocking body runs in a sync function passed to `anyio.to_thread.run_sync(fn, …,
+     limiter=WAITS)`: profile lookup, `db.rollback()`, `save_upload`, dispatch, `.get()`. The
+     `async def` only gates and awaits.
+  2. Gate with `WAITS.acquire_nowait()` → `anyio.WouldBlock` → 503 `Retry-After`. Release in
+     `finally`, and run the thread on the default limiter, because a limiter cannot be borrowed
+     twice by one task. Do not compare `borrowed_tokens`.
+  3. API checked on anyio 4.16.0 (installed): `to_thread.run_sync(func, *args, abandon_on_cancel,
+     cancellable, limiter)`; `CapacityLimiter.acquire_nowait`. Cite anyio "Working with threads".
+
+#### F-12 · DB3 · fix-before-lane — "assert the folder is empty" fails on the existing clean-WAV cache
+
+- Evidence: `_resolve_reference_path` (`eval_tasks.py:42-58`) calls `prepare_reference_to_file`,
+  which writes `${AUDIO_OUTPUT_DIR}/voices/_clean/<sha1>.wav` (`_ref_audio.py:295-300`). DB3 keeps that
+  path.
+- Correction: the red test asserts that no `*.npy` exists under `AUDIO_OUTPUT_DIR` and that
+  `voices/_embed` does not exist, not that the folder is empty.
+
+#### F-13 · DB2 / DB3 / DB4 · fix-before-lane — new queries without plan tests (rules/database.md)
+
+- Evidence: only `nearest_voices` (DB4) and the DB7 queries have plan tests. `get_voice` (lookup by
+  `(voice_profile_id, encoder)`), the upserts, and the backfill's "voices without a row" anti-join
+  are new queries with none.
+- Correction: add db-tier plan tests:
+  - `get_voice` at 20,000 rows uses `voice_embeddings_voice_profile_id_encoder_key`, which is the
+    name the naming convention gives (`uq: %(table_name)s_%(column_0_N_name)s_key`).
+  - The backfill anti-join uses that index or a hash anti-join with no Seq Scan on
+    `voice_embeddings` per voice.
+  - The FK on `job_embeddings.job_id` is served by its unique index.
+  - Repository tests need a migrated database. Move the `scratch` fixture from
+    `test_migrations.py` into a `tests/db_fixtures.py` or `conftest.py` that D owns, and name it in
+    DB2.
+
+#### F-14 · DB4 · fix-before-lane — the duplicate-hint UI has no file
+
+- Evidence: step 3 ("shown on the new voice right after creation") names no component. D owns only
+  `VoiceDrawer.svelte` and `api/voices.ts`. The create flow lives in other components (the clone
+  dialog and the voices page), which no lane owns.
+- Correction: either show the hint inside `VoiceDrawer.svelte` when the drawer opens on a voice
+  younger than N minutes, which needs no new file, or name the create-flow file and add it to D's
+  list.
+
+#### F-15 · DB5 / IN10 · fix-before-lane — a hidden dependency: D's script must use S's `scripts/lib/env.sh`
+
+- Evidence: IN10 says the shared `setting()` helper is "used by … DB5's script". DB5 says only "reads
+  it from .env the same way compose does". `scripts/lib/env.sh` is also missing from S's
+  owned-file list.
+- Correction:
+  - Add `scripts/lib/env.sh` (new) to S's list.
+  - Fix its interface in the plan now: `setting KEY [DEFAULT]` prints the value after stripping
+    one pair of quotes and an unquoted trailing comment (a space, then `#…`).
+  - DB5 then reads: "source `scripts/lib/env.sh` (after rebasing on S); never `source .env`."
+
+#### F-16 · IM1 · fix-before-lane — the dev target overwrites the runtime image tag
+
+- Evidence: `docker-compose.override.yml` sets no `image:` for `backend`, so step 6's
+  `build: {target: dev}` builds under `open_speakers-backend:latest`. On this host `.env`'s
+  `COMPOSE_FILE` includes the overlay (tests need it), so wave step 2's `docker compose build`
+  makes `:latest` the dev image. IM2 then fails on it, and `docker_push.sh` (which pushes
+  existing images, line 17) could publish it. The frontend already avoids this with
+  `image: open_speakers-frontend:dev`.
+- Correction:
+  - IM1 step 6: `backend: image: open_speakers-backend:dev, build: {target: dev}`.
+  - Wave step 2: build release images with `COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml
+    docker compose build`, then build the overlay separately.
+  - IM2 control: `check_image_contents.sh open_speakers-backend:dev` → exit 1.
+
+#### F-17 · IM2 · fix-before-lane — the check cannot run on the frontend or postgres images, and the push hook has two possible owners
+
+- Evidence: the script runs `pip list` inside the image. nginx-alpine and postgres have no
+  `pip`/Python, yet wave step 2 runs it on all ten images ("/app absence only" is not in the card).
+  For the `docker_push.sh` call, the card says "P adds the call … or D adds it".
+- Correction:
+  - Add a `--no-python` flag (or skip the `pip` check when `command -v pip` fails in the image) and
+    exit 0 when `/app` is absent.
+  - Give the `docker_push.sh` call to **D** (D owns the file and adds the postgres image there);
+    P only ships the script.
+
+#### F-18 · IM3 · fix-before-lane — `--file-patterns` misses IM1's new `backend/requirements.lock`, and `config` refuses `--ignore-unfixed`
+
+- Evidence:
+  - The pattern `pip:requirements-worker-[a-z0-9]+\.lock` does not match `requirements.lock`, so the
+    API lock that IM1 adds would go unscanned.
+  - trivy 0.76.2 `config --help` has no `--no-progress` and no `--ignore-unfixed`; `fs` and `image`
+    have both. Verified flag sets: `fs`/`image`: `--exit-code --file-patterns --ignorefile
+    --ignore-unfixed --no-progress --skip-dirs --timeout`; `config`: the same without
+    `--no-progress` and `--ignore-unfixed`.
+- Correction:
+  - Use `--file-patterns 'pip:requirements(-worker-[a-z0-9]+)?\.lock$'`.
+  - The gate drops or refuses `--ignore-unfixed` in `config` mode (refuse with exit 2 and a message).
+  - Add the red/green check "fs report lists eight locks".
+
+#### F-19 · S / T · fix-before-lane — `config.py` lines 13 and 14 are one hunk
+
+- Evidence: S deletes `ENVIRONMENT` at `config.py:13` (IN12). T rewrites the orphan comment at
+  `config.py:14` (TS6), which sits directly below it. Git cannot merge adjacent edits from two
+  branches, so the merge will conflict.
+- Correction: move the line-14 comment to S (IN12 deletes it or moves it above `LOG_LEVEL`). Remove
+  `backend/app/core/config.py line 14 comment` from T's list and from TS6.
+
+#### F-20 · S / U (and D) · fix-before-lane — `docs-site/docs/configuration/advanced.md` is owned twice
+
+- Evidence: S owns `docs-site/docs/configuration/*`, and IN14 edits `advanced.md`. U owns
+  `configuration/advanced.md` (BE2, BE3). D may touch `configuration/gpus.md`. The shared-file table
+  has no row for these files.
+- Correction: add the row "`configuration/advanced.md` | S (IN14 tiers), U (`MAX_UPLOAD_MB`,
+  `ALLOWED_HOSTS`) | S first; U appends its two entries after rebasing." Remove `configuration/*`
+  as a glob from S and list S's pages by name.
+
+#### F-21 · section 2 · fix-before-lane — "T owns new test files" collides with every lane
+
+- Evidence: T's owned list starts with "new test files". DB1 to DB9, BE1 to BE16, IN1 and IM10 each
+  create their own test files (`test_postgres_image.py`, `test_voiceprint_repository.py`, fake-docker
+  tests, README parser, …).
+- Correction: T owns only the files that TS1 to TS8 name. Each lane owns the new test files its own
+  cards name. Name them in the cards where they are unnamed: DB5/DB9 → `tests/test_db_scripts.py`;
+  IN1/IN3/IN5/IN6/IN11 → `tests/test_install_scripts.py`; BE3 → `tests/test_origin_guard.py`;
+  BE4 → `tests/test_waits.py`.
+
+---
+
+### Notes (no change needed before the lanes, but tell the lane)
+
+- **N-1 · DB2 trap is resolved by measurement.**
+  - SQLite: `pgvector.sqlalchemy.VECTOR(192)` plus `Index(..., postgresql_using="vchordrq",
+    postgresql_ops=...)` compile under `Base.metadata.create_all` on SQLite, and a vector round
+    trip works. `BigInteger().with_variant(Integer, "sqlite")` plus `Identity(always=True)` already
+    works at `models.py:128`. Even `postgresql.insert().on_conflict_do_update` executes on SQLite
+    (SQLAlchemy 2.1.10). Only `<=>` (cosine distance) fails on SQLite, and DB4 already fakes the
+    repository. No `skip_sqlite` handling is needed. Remove that branch from the trap.
+  - PG18: `alembic.autogenerate.compare_metadata` against tables made from the models reports
+    **no diffs and no warnings**, with or without `ischema_names`, because importing
+    `pgvector.sqlalchemy` registers `ischema_names["vector"]` (verified: `True`). Drop the `env.py`
+    step from the trap, since importing the models is enough.
+  - pgvector 0.5.1 has `py.typed`, so mypy needs no override.
+  - The value read back is a `list`, not ndarray; wrap it with `np.asarray(..., dtype=np.float32)`.
+- **N-2 · DB4 plan test is feasible as written (measured).** 20,000 unit vectors, single-list
+  `vchordrq` index, `ANALYZE`, query `WHERE encoder = :e AND voice_profile_id <> :me ORDER BY
+  embedding <=> :q LIMIT 5` → `Limit -> Index Scan using ix_voice_embeddings_embedding`, with
+  the filters applied as `Filter:`. There is no Seq Scan.
+- **N-3 · BE2 library check.** `starlette.middleware.body_limit.RequestBodyLimitMiddleware` exists
+  in the pinned Starlette 1.11.2. Measured under FastAPI 0.168.3: a declared `Content-Length` over
+  the limit gets a **plain-text** `413 Content Too Large` and the handler is not called. A
+  chunked body over the limit raises a Starlette `HTTPException(413)` that reaches the app's
+  handler (API shape). The custom declared-length layer is therefore justified, but only for the
+  response shape. It must use `_error()` so `/v1/*` gets OpenAI's error shape. Because it sits
+  outside `RequestIDMiddleware`, its 413 has `request_id: null`, which is acceptable; say so.
+- **N-4 · BE15.** `load_model` with `keep_alive=-1` sets `_keep_until = inf`. `_set_keep_alive(None)`
+  never clears inf (`manager.py:202-206`), so a user who later turns off `keep_loaded` keeps the
+  model loaded until the next eviction. Send `keep_alive=None` instead: the resolved `keep_loaded`
+  already blocks idle unload (`manager.py:312-326`). Verified: every worker runs `--pool=threads
+  --concurrency=1`, so there is one `ModelManager` per container and the preload serves later
+  jobs. `pinned` skips the lease at `manager.py:175` and `:237`. Only `kokoro` is `standby`.
+- **N-5 · BE1.** `chatterbox.py:97-98` decodes a conversion **source** in full and then `check_length`
+  refuses anything over 30 s. Under the 120 s cap, a 10-minute source is refused with "is 120 s long".
+  Have `check_length` read `sf.info` on the original file before preparing, or accept the message
+  and say so in the card.
+- **N-6 · IM1.** `requirements-dev.txt` as `-r requirements.txt` + tools resolves runtime ranges again
+  over the `--no-deps` lock, so the dev and runtime package sets drift. Use `-c requirements.lock`
+  plus tools in the `dev` stage. In the lane the Dockerfile split cannot be built (no image builds),
+  so the first proof is the wave. Say so in the lane brief.
+- **N-7 · IN16.** Put `logging: *default-logging` inside the existing `x-service` anchor
+  (`docker-compose.yml:48`), which every service merges. That is one hunk and cannot collide with
+  P's `build:` blocks or D's `postgres:` rewrite; `gpu-base` does not need it.
+- **N-8 · IN4.** S merges before D, so "this step after rebasing on D" can never happen in-lane.
+  Make it explicitly a coordinator follow-up commit after D, and take it out of S's brief.
+- **N-9 · shared docs.** `docs-site/docs/developer-guide/testing.md` is P's (glob) and T's ("after
+  P"), and it is not in the shared-file table. P's IM11 docs must also document
+  `-m "not integration and not db"`, which exists only after D, so add the row with order P → D → T.
+- **N-10 · DB3.** After the backfill sets `embedding_path = NULL`, voice delete
+  (`voices.py:471-474`) no longer removes that voice's `.npy`. That is expected, because removal is
+  owner-gated (appendix D), but add it to the appendix D line so the orphan files are counted.
+
 ## 3. Area: database (lane D, Opus)
 
 Documented patterns read for this area (cite these in the lane's commits):
