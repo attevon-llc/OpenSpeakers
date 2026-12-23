@@ -982,3 +982,14 @@ def test_containers_take_the_project_name_so_two_installs_do_not_collide(box: Sa
     # Compose names the project after the folder unless COMPOSE_PROJECT_NAME says otherwise.
     assert {default[n]["container_name"] for n in named} == {f"openspeakers-{n}" for n in named}
     assert {beside[n]["container_name"] for n in named} == {f"osfresh-{n}" for n in named}
+
+
+def test_a_first_start_of_postgres_is_not_called_unhealthy_while_it_initialises(
+    box: Sandbox,
+) -> None:
+    # A first start runs initdb before any server answers (27 s on a loaded machine). Only the
+    # image's temporary init server answers on the socket; the real one is the first on TCP.
+    check = box.config(box.repo, "docker-compose.yml")["services"]["postgres"]["healthcheck"]
+
+    assert check.get("start_period") in ("2m0s", "3m0s", "5m0s"), check
+    assert "-h 127.0.0.1" in " ".join(check["test"]), check
