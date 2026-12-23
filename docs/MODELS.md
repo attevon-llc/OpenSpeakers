@@ -15,7 +15,7 @@ All weights are under one store folder, set by `MODEL_STORE_DIR` (default `./mod
 | Optional and candidate models | `tts-candidates/` | Plain folders (`hf download --local-dir`) |
 | Dia's audio codec | `open_speakers/dac/` | |
 
-`scripts/download-models.sh` fills the store for every registered model and clones the VibeVoice code (community fork) into `VIBEVOICE_REPO_PATH`. Candidate models that are not registered are fetched by hand: `hf download <repo-id> --local-dir "$MODEL_STORE_DIR/tts-candidates/<name>"`. Gated repos need an `HF_TOKEN` in the environment.
+`scripts/download-models.sh` fills the store for every default model (optional variants and language checkpoints only when named with `--models`) and clones the VibeVoice code (community fork) into `VIBEVOICE_REPO_PATH`. Candidate models that are not registered are fetched by hand: `hf download <repo-id> --local-dir "$MODEL_STORE_DIR/tts-candidates/<name>"`. Gated repos need an `HF_TOKEN` in the environment.
 
 The inventory and hash check below describe the maintainer's store on 2026-12-20; your store holds what you downloaded. `<repos>` stands for a folder of local source clones outside this repository.
 

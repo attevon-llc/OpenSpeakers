@@ -10,14 +10,16 @@ import sys
 from argparse import ArgumentParser
 from pathlib import Path
 
-from generate import api, generate
+from generate import default_models, generate
 from report import build_report, load_embedders, to_markdown
 
 
 def main() -> int:
     parser = ArgumentParser(description="Clone preset voices with every model and score them")
     parser.add_argument("--work", type=Path, required=True, help="Folder for clips and reports")
-    parser.add_argument("--models", default=",".join(api.CLONING_MODELS), help="Comma-separated")
+    parser.add_argument(
+        "--models", default="", help="Comma-separated (default: every English cloner)"
+    )
     parser.add_argument("--timeout", type=int, default=600, help="Seconds per generation job")
     parser.add_argument("--asr-timeout", type=int, default=180, help="Seconds per transcription")
     parser.add_argument("--score-only", action="store_true", help="Rescore the last run's clips")
@@ -29,7 +31,8 @@ def main() -> int:
     if args.score_only:
         manifest = json.loads(manifest_path.read_text())
     else:
-        manifest = generate(args.work, args.models.split(","), args.timeout, args.asr_timeout)
+        models = args.models.split(",") if args.models else default_models()
+        manifest = generate(args.work, models, args.timeout, args.asr_timeout)
         manifest_path.write_text(json.dumps(manifest, indent=2))
 
     report = build_report(args.work, manifest, embedders)

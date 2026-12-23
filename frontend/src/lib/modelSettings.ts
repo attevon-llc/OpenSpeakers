@@ -74,6 +74,11 @@ export function patchFrom(s: ModelSettings, form: SettingsForm): SettingsPatch {
   );
 }
 
+/** Why the model cannot go on the card it is set to use, or null when it can. */
+export function placementProblem(settings: ModelSettings): string | null {
+  return settings.gpus.find((card) => card.index === settings.effective.gpu)?.problem ?? null;
+}
+
 export function gpuLabel(card: GpuFit): string {
   const parts = [`GPU ${card.index}`];
   if (card.name) parts.push(card.name);

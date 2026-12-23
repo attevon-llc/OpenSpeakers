@@ -140,6 +140,12 @@ def make_clone(
     return clone
 
 
+def default_models() -> list[str]:
+    """Every listed model that clones and speaks English, the language of the source texts."""
+    listed = api.cloning_targets(api.fetch_models())
+    return [m["id"] for m in listed if "en" in m["supported_languages"]]
+
+
 def generate(work: Path, models: list[str], timeout: int, asr_timeout: int) -> dict:
     """Return the manifest: every source clip and one clone per (model, speaker)."""
     for old in [*work.glob("source-*.wav"), *work.glob("clone-*.wav")]:

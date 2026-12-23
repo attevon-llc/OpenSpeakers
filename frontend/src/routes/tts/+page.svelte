@@ -3,6 +3,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { page } from '$app/state';
   import { errorText } from '#lib/api/client.js';
+  import { getModelSettings } from '#lib/api/settings.js';
   import {
     getAudioUrl,
     getJob,
@@ -20,6 +21,7 @@
   import { Generation } from '#lib/generation.svelte.js';
   import { buildExtra, defaultValues, type ParamValues, type VoiceKind } from '#lib/params.js';
   import { saveFormat, savedFormat, type Format } from '#lib/prefs.js';
+  import { placementProblem } from '#lib/modelSettings.js';
   import { modelStore } from '#lib/stores/models.svelte.js';
   import { parseScript, scriptText } from '#lib/script.js';
   import { savedFor } from '#lib/voices.js';
@@ -89,10 +91,23 @@
     return [...new Set(chosen.map((v): VoiceKind => (cloned(v) ? 'clone' : 'preset')))];
   });
 
-  /** The GPU size when the model cannot fit on it; other models are unloaded to make room. */
-  const shortfall = $derived.by(() => {
-    const total = modelStore.gpu?.vram_total_gb;
-    return model && total != null && model.vramGb > total ? total : null;
+  /** Why the chosen model cannot go on its card, as the backend judges it. */
+  let fitProblem = $state<string | null>(null);
+  const chosenId = $derived(model?.id); // the model list is re-read on a timer
+  $effect(() => {
+    const id = chosenId;
+    fitProblem = null;
+    if (!id) return;
+    let stale = false;
+    getModelSettings(id).then(
+      (settings) => {
+        if (!stale) fitProblem = placementProblem(settings);
+      },
+      () => {} // only a hint: a failed job still says why
+    );
+    return () => {
+      stale = true;
+    };
   });
 
   $effect(() => saveFormat(format));
@@ -370,10 +385,8 @@
         {#if model}
           <ModelState {model} />
           <p class="text-meta text-fg-2">{model.help || model.description}</p>
-          {#if shortfall != null}
-            <p class="text-meta text-danger-text">
-              Needs about {model.vramGb} GB of GPU memory; this GPU has {shortfall.toFixed(0)} GB.
-            </p>
+          {#if fitProblem}
+            <p class="text-meta text-danger-text">{fitProblem}</p>
           {/if}
         {/if}
 

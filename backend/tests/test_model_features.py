@@ -71,10 +71,15 @@ def _voices(client: TestClient, model_id: str) -> dict[str, dict]:
 
 
 def test_every_default_is_inside_its_own_range(client: TestClient) -> None:
-    for model_id, model in _models(client).items():
-        for param in model["params"]:
-            if param["type"] == "range":
-                assert param["min"] <= param["default"] <= param["max"], (model_id, param["key"])
+    ranges = [
+        (model_id, param)
+        for model_id, model in _models(client).items()
+        for param in model["params"]
+        if param["type"] == "range"
+    ]
+    assert ranges
+    for model_id, param in ranges:
+        assert param["min"] <= param["default"] <= param["max"], (model_id, param["key"])
 
 
 @pytest.mark.parametrize(

@@ -26,7 +26,7 @@ no longer fits the files or the machine, it shows the new line and asks before w
 
 ## Coming from 0.2.0
 
-- `MODEL_CACHE_DIR` is gone. Weights now come from `MODEL_STORE_DIR`, mounted read-only, and the
+- The MODEL_CACHE_DIR setting is gone. Weights now come from `MODEL_STORE_DIR`, mounted read-only, and the
   containers no longer download models on first use.
 - To avoid downloading again, move your old `huggingface` and `torch` cache folders into
   `MODEL_STORE_DIR/open_speakers/`, make them readable by uid 1000, and run

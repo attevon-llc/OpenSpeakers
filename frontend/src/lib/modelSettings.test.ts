@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { formFrom, gpuLabel, optionalNumber, patchFrom, type ModelSettings } from './modelSettings';
+import {
+  formFrom,
+  gpuLabel,
+  optionalNumber,
+  patchFrom,
+  placementProblem,
+  type ModelSettings,
+} from './modelSettings';
 
 const stored: ModelSettings = {
   model_id: 'dia-1b',
@@ -48,5 +55,34 @@ describe('gpuLabel', () => {
     expect(gpuLabel(card)).toBe('GPU 2 · RTX · 3.2 of 48 GB free');
     expect(gpuLabel({ ...card, problem: 'Needs 10 GB' })).toContain('Needs 10 GB');
     expect(gpuLabel({ ...card, name: '', vram_total_gb: null, vram_free_gb: null })).toBe('GPU 2');
+  });
+});
+
+describe('placementProblem', () => {
+  const card = (index: number, problem: string | null) => ({
+    index,
+    name: '',
+    vram_total_gb: 12,
+    vram_free_gb: 12,
+    problem,
+  });
+  const on = (gpu: number, problems: (string | null)[]): ModelSettings => ({
+    ...stored,
+    effective: { ...stored.effective, gpu },
+    gpus: problems.map((problem, index) => card(index, problem)),
+  });
+
+  it('is the problem of the card the model is set to use, not of the first', () => {
+    expect(placementProblem(on(1, [null, 'Needs 10 GB; this card has 8 GB']))).toBe(
+      'Needs 10 GB; this card has 8 GB'
+    );
+  });
+
+  it('is null when that card has none, whatever the others say', () => {
+    expect(placementProblem(on(0, [null, 'Needs 10 GB; this card has 8 GB']))).toBeNull();
+  });
+
+  it('is null when the card is not listed', () => {
+    expect(placementProblem(on(3, ['too small']))).toBeNull();
   });
 });
