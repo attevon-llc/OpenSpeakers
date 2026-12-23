@@ -198,7 +198,9 @@ download() {
 }
 
 echo "Model store: $store"
-run mkdir -p "$store"/open_speakers/{huggingface,torch,dac} "$store"/{fish-speech,vibevoice} "$audio"
+# Every folder compose mounts, created as this user: Docker would make a missing one root-owned.
+run mkdir -p "$store"/open_speakers/{huggingface,torch,dac} "$store"/{fish-speech,vibevoice} "$audio" \
+    "$vibevoice_code"
 
 failed=()
 IFS=',' read -ra selected <<< "$models"
