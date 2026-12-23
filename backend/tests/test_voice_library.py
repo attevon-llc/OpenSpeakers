@@ -90,10 +90,10 @@ def test_deleting_a_used_voice_keeps_the_jobs(api: SqliteApp) -> None:
 
 def test_every_upload_gets_timestamps(api: SqliteApp) -> None:
     _clone(api, name="auto")
-    assert [s[0] for s in api.sent] == ["clone_voice", "transcribe_reference"]
+    assert [s[0] for s in api.sent] == ["clone_voice", "embed_voice", "transcribe_reference"]
     api.sent.clear()
     _clone(api, name="typed", reference_text="Typed by hand.")
-    assert [s[0] for s in api.sent] == ["clone_voice", "align_reference"]
+    assert [s[0] for s in api.sent] == ["clone_voice", "embed_voice", "align_reference"]
 
 
 SEGMENTS = [

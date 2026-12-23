@@ -35,6 +35,14 @@ def speech_seconds(path: str) -> float:
     return len(audio) / sample_rate
 
 
+def measure_speech(profile: VoiceProfile) -> None:
+    """Store the clip's speech length on a new voice; an undecodable clip leaves it unmeasured."""
+    try:
+        profile.reference_speech_seconds = speech_seconds(profile.reference_audio_path)
+    except _ref_audio.ReferenceAudioError:
+        profile.reference_speech_seconds = None
+
+
 def _too_little_speech(profile: VoiceProfile, minimum: float) -> bool:
     """The stored length when it was measured; else the clip is decoded once (cached), never stored."""
     if profile.reference_speech_seconds is not None:
