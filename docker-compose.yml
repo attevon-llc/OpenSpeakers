@@ -45,8 +45,16 @@ x-env: &env
   FISH_SPEECH_MODEL_PATH: /models/fish-speech/s2-pro
   TORCHINDUCTOR_CACHE_DIR: /tmp/torchinductor_cache
 
+# Docker's json-file driver keeps a log without limit unless told otherwise.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 x-service: &service
   restart: always
+  logging: *default-logging
   env_file:
     - path: .env
       required: false
