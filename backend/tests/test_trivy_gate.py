@@ -27,6 +27,11 @@ if "--ignorefile" in args:
 with open(os.environ["FAKE_LOG"], "a") as log:
     log.write(json.dumps({"args": args, "ignored": ignored.split()}) + "\\n")
 report = "--format" in args
+with open(os.environ["FAKE_LOG"]) as log:
+    calls = sum(1 for _ in log)
+if calls <= int(os.environ.get("FAKE_LOCKED_CALLS", "0")):
+    print("FATAL cache may be in use by another process: timeout", file=sys.stderr)
+    sys.exit(1)
 sys.exit(int(os.environ.get("FAKE_REPORT_EXIT" if report else "FAKE_EXIT", "0")))
 """
 
@@ -38,6 +43,8 @@ def _gate(
     fake.parent.mkdir(exist_ok=True)
     fake.write_text(FAKE_TRIVY)
     fake.chmod(0o755)
+    (fake.parent / "sleep").write_text("#!/bin/sh\nexit 0\n")
+    (fake.parent / "sleep").chmod(0o755)
     listed = tmp_path / "allowlist.txt"
     listed.write_text(allowlist)
     log = tmp_path / "calls"
@@ -146,4 +153,32 @@ def test_every_line_of_the_repository_allowlist_has_a_reason(tmp_path: Path) -> 
     listed = in_checkout(SCRIPT.parent / "trivy-allowlist.txt")
     result, calls = _gate(tmp_path, "fs", ".", allowlist=listed.read_text())
     assert result.returncode == 0, result.stderr
+    assert len(calls) == 1
+
+
+def test_a_scan_waits_for_a_cache_another_project_holds(tmp_path: Path) -> None:
+    # Trivy's cache takes one scan at a time, and the gates of every project on the machine share it.
+    result, calls = _gate(tmp_path, "fs", ".", env={"FAKE_LOCKED_CALLS": "2"})
+
+    assert result.returncode == 0, result.stderr
+    assert len(calls) == 3
+    assert "in use by another scan" in result.stderr
+
+
+def test_the_report_scan_waits_for_the_cache_too(tmp_path: Path) -> None:
+    report = tmp_path / "report.json"
+    result, calls = _gate(
+        tmp_path, "--report", str(report), "fs", ".", env={"FAKE_LOCKED_CALLS": "1"}
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert ["--format" in c["args"] for c in calls] == [True, True, False]
+
+
+def test_the_wait_for_the_cache_ends_at_its_deadline(tmp_path: Path) -> None:
+    result, calls = _gate(
+        tmp_path, "fs", ".", env={"FAKE_LOCKED_CALLS": "99", "TRIVY_LOCK_WAIT": "0"}
+    )
+
+    assert result.returncode == 2
     assert len(calls) == 1

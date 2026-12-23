@@ -79,15 +79,34 @@ case "$mode" in
     config) args+=("${skip[@]}") ;;
 esac
 
+# Trivy's cache takes one scan at a time, and every project's gate on this machine shares it. A scan that
+# finds it locked waits for it (TRIVY_LOCK_WAIT seconds, default 45 min) instead of failing the gate.
+errlog="$(mktemp)"
+trap 'rm -f "$ignorefile" "$errlog"' EXIT
+deadline=$((SECONDS + ${TRIVY_LOCK_WAIT:-2700}))
+scan() {
+    local status
+    while :; do
+        status=0
+        trivy "$@" 2> "$errlog" || status=$?
+        cat "$errlog" >&2
+        if [[ "$status" -ne 1 ]] || ! grep -q 'cache may be in use' "$errlog" || ((SECONDS >= deadline)); then
+            return "$status"
+        fi
+        echo "trivy_gate: the trivy cache is in use by another scan; trying again in 30 s" >&2
+        sleep 30
+    done
+}
+
 if [[ -n "$report" ]]; then
-    trivy "$mode" "${args[@]}" --ignorefile "" --format json --output "$report" "$target" || {
+    scan "$mode" "${args[@]}" --ignorefile "" --format json --output "$report" "$target" || {
         echo "trivy_gate: could not write the report $report" >&2; exit 2
     }
 fi
 
 # Trivy exits 1 for its own errors too, so findings get a code of their own.
 status=0
-trivy "$mode" "${args[@]}" --ignorefile "$ignorefile" --exit-code 10 "${extra[@]}" "$target" || status=$?
+scan "$mode" "${args[@]}" --ignorefile "$ignorefile" --exit-code 10 "${extra[@]}" "$target" || status=$?
 case "$status" in
     0) exit 0 ;;
     10) exit 1 ;;
