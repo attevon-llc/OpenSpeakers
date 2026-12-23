@@ -21,7 +21,8 @@ the models you use; it fetches only what is missing. The
 ## Published images
 
 Run the setup script again from the folder above your install folder. It keeps your `.env`, fetches
-the release's compose files, sets `VERSION` to that release and pulls the images.
+the release's compose files, sets `VERSION` to that release and pulls the images. If `COMPOSE_FILE`
+no longer fits the files or the machine, it shows the new line and asks before writing it.
 
 ## Coming from 0.2.0
 
@@ -31,3 +32,5 @@ the release's compose files, sets `VERSION` to that release and pulls the images
   `MODEL_STORE_DIR/open_speakers/`, make them readable by uid 1000, and run
   `download-models.sh` for the ids you use.
 - See [Model store](../configuration/model-store.md) for the layout.
+- [Upgrading from 0.2.0](../getting-started/install.md#upgrading-from-020) lists the changed
+  settings and the commands.
