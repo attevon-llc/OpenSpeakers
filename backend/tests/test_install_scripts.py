@@ -18,6 +18,8 @@ from typing import Any
 
 import pytest
 
+from app.core.registry import gpu_env_name, queue_names
+
 ROOT = Path(__file__).resolve().parents[2]
 COPIED = (
     "setup-openspeakers.sh",
@@ -623,3 +625,58 @@ def test_every_worker_is_listed(box: Sandbox, command: tuple[str, ...]) -> None:
 
     for name in listed:
         assert re.search(rf"^\s*{name}\b", out, re.MULTILINE), name
+
+
+# -- .env.example ------------------------------------------------------------------
+
+
+def example_keys() -> list[str]:
+    """Every setting .env.example offers, commented out or not."""
+    text = (ROOT / ".env.example").read_text()
+    return re.findall(r"^(?:# )?([A-Z][A-Z0-9_]*)=", text, re.MULTILINE)
+
+
+def code(*patterns: str) -> str:
+    """The text of these files without comment lines."""
+    return "\n".join(
+        line
+        for pattern in patterns
+        for path in sorted(ROOT.glob(pattern))
+        for line in path.read_text().splitlines()
+        if not line.lstrip().startswith("#")
+    )
+
+
+def has_a_reader(key: str) -> bool:
+    compose = rf"\$\{{{key}\b"
+    app = rf'(settings|self)\.{key}\b|(getattr\(settings, |environ\.get\()"{key}"'
+    script = rf"(setting|env_file_value) {key}\b|\$\{{?{key}\b"
+    return bool(
+        re.search(compose, code("docker-compose*.yml"))
+        or re.search(app, code("backend/app/**/*.py"))
+        or re.search(script, code("*.sh", "scripts/**/*.sh"))
+        or key in {gpu_env_name(queue) for queue in queue_names()}
+    )
+
+
+def test_the_reader_search_finds_a_known_reader() -> None:
+    assert has_a_reader("POSTGRES_PASSWORD")
+    assert not has_a_reader("NOTHING_READS_THIS")
+
+
+@pytest.mark.parametrize("key", example_keys())
+def test_every_example_setting_has_a_reader(key: str) -> None:
+    assert has_a_reader(key), f"{key} is in .env.example and nothing reads it"
+
+
+def test_the_example_names_the_settings_that_have_no_value() -> None:
+    offered = set(example_keys())
+
+    assert {gpu_env_name(queue) for queue in queue_names()} <= offered
+    assert {"MAX_GENERATION_SECONDS", "F5_TTS_AUTO_TRANSCRIBE"} <= offered
+
+
+def test_setup_says_how_to_pass_the_hugging_face_token(box: Sandbox) -> None:
+    out = box.setup().stdout
+
+    assert "HF_TOKEN=... ./scripts/download-models.sh --models orpheus-3b" in out

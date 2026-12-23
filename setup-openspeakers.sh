@@ -271,7 +271,8 @@ else
     echo "  Edit .env to configure:"
     echo "    GPU_DEVICE_ID   — which GPU to use (default: 0)"
     echo "    MODEL_STORE_DIR — where the model weights go (default: ./model_store)"
-    echo "    HF_TOKEN        — required for Orpheus 3B (gated model)"
+    echo "  Orpheus 3B is gated; its token goes on the download command, not in .env:"
+    echo "    HF_TOKEN=... ./scripts/download-models.sh --models orpheus-3b"
     echo "    FRONTEND_PORT   — UI port (default: 5200)"
     echo "    BACKEND_PORT    — API port (default: 8080)"
 fi

@@ -4,7 +4,8 @@ description: Timeouts, limits, transcription and database settings.
 
 # Advanced settings
 
-[Basic settings](basic.md) covers what most installs change.
+[Basic settings](basic.md) covers what most installs change. These are the **advanced** block of
+`.env.example`; leave a setting out to keep its default.
 
 ## Models and GPU memory
 

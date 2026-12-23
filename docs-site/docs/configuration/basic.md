@@ -4,8 +4,9 @@ description: The settings most installs change.
 
 # Basic settings
 
-Settings live in `.env` in the install folder. Start from `.env.example`. After a change, run
-`docker compose up -d` to recreate the containers that use it.
+Settings live in `.env` in the install folder. Start from `.env.example`: nothing in it is required,
+the settings below are its **common** block, and [Advanced settings](advanced.md) covers the rest.
+After a change, run `docker compose up -d` to recreate the containers that use it.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -20,7 +21,6 @@ Settings live in `.env` in the install folder. Start from `.env.example`. After 
 | `FRONTEND_PORT` | `5200` | Web UI port |
 | `API_TOKEN` | empty | When set, `/v1` requires `Authorization: Bearer <token>` |
 | `POSTGRES_PASSWORD` | `openspeakers` | Database password. Set it before the first start |
-| `HF_TOKEN` | empty | Hugging Face token for gated models. `download-models.sh` reads it from the shell, not from `.env` |
 
 :::warning
 
@@ -28,6 +28,9 @@ Settings live in `.env` in the install folder. Start from `.env.example`. After 
 interfaces. Read [Security](../operations/security.md) before changing where the ports are reachable.
 
 :::
+
+A Hugging Face token for gated models does not go in `.env`: give it to
+[the downloader](../getting-started/download-models.md#gated-models) on its command line.
 
 The database password is stored in the database volume when it is first created. Changing
 `POSTGRES_PASSWORD` later does not change it there.
