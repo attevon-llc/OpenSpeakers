@@ -592,6 +592,10 @@ def test_setup_creates_every_bind_mount_source(box: Sandbox) -> None:
     assert box.install_dir / "configs" in sources
     assert box.install_dir / "vibevoice-repo" in sources
     assert {path for path in sources if not path.is_dir()} == set()
+    # The registry the API and workers read, not only the folder it is mounted from.
+    shipped = sorted(p.name for p in (ROOT / "configs").glob("*.yaml"))
+    assert shipped
+    assert sorted(p.name for p in (box.install_dir / "configs").glob("*.yaml")) == shipped
 
 
 def test_setup_creates_the_folders_env_names(box: Sandbox) -> None:

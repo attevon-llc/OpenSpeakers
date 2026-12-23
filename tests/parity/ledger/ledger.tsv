@@ -8,3 +8,5 @@ tests/db/test_migrations.py::test_models_match_migrations	backend/tests/test_mig
 tests/db/test_migrations.py::test_there_is_exactly_one_head	backend/tests/test_migrations.py::test_there_is_exactly_one_head
 tests/db/test_migrations.py::test_revisions_import_no_application_code	backend/tests/test_migrations.py::test_revisions_import_no_application_code
 tests/db/test_migrations.py::test_explicit_names_use_op_f	backend/tests/test_migrations.py::test_explicit_names_use_op_f
+backend/tests/test_installer_files.py::test_the_generated_compose_file_names_only_downloaded_files	backend/tests/test_install_scripts.py::test_setup_with_a_gpu_installs_every_service and ::test_setup_without_a_gpu_installs_the_core_services (they run the installer and render its compose files; the text parser broke when the script was reworded)
+backend/tests/test_installer_files.py::test_every_path_the_compose_files_mount_is_there_after_install	backend/tests/test_install_scripts.py::test_setup_creates_every_bind_mount_source (now also checks every configs/*.yaml arrives; killed the drop-configs mutation)
