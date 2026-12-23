@@ -114,8 +114,8 @@ class Settings(BaseSettings):
         "http://localhost:5173,http://localhost:5200,http://localhost:3000,http://frontend:5173"
     )
 
-    # Host names a browser may use, comma-separated, beyond localhost, IP addresses and the
-    # compose service names (middleware/origin_guard.py).
+    # Public host names the API answers to, comma-separated, beyond IP addresses and the names
+    # public DNS cannot serve (middleware/origin_guard.py).
     ALLOWED_HOSTS: str = ""
 
     @property

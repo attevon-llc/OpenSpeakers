@@ -4,7 +4,8 @@ import adapter from '@sveltejs/adapter-static';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vitest/config';
 
-const api = { target: 'http://backend:8080', changeOrigin: true };
+// The page's own Host goes through, so the API compares it with Origin (origin_guard.py).
+const api = { target: 'http://backend:8080', changeOrigin: false };
 
 // The same names the API's browser guard accepts (backend/app/middleware/origin_guard.py). Vite
 // matches exact names and, with a leading dot, a domain and its subdomains

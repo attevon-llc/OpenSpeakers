@@ -91,7 +91,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   starts only the workers for the downloaded models, and `download-models.sh` creates the folders.
 - Another website open in the same browser could drive the API: cross-site writes are refused
   (403), a host name only public DNS serves needs `ALLOWED_HOSTS` (400), and WebSockets check
-  their origin. Scripts and server-side apps such as Open WebUI are not affected.
+  their origin. LAN names and IP addresses work without a setting, also for scripts and Open WebUI.
 - Reference audio is decoded within a size and length bound, and one `MAX_UPLOAD_MB` limit applies
   to the API, nginx and the UI, which says so before uploading.
 - Requests that would wait for a worker get 503 with `Retry-After` when every slot is busy, instead

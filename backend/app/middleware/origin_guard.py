@@ -2,11 +2,10 @@
 
 Three checks, for HTTP and WebSocket alike:
 
-* Host: a browser must use a name no outside DNS can point here (an IP address, a name without a
-  dot such as this machine's, a local-only suffix such as ``.local`` or ``.lan``) or one listed in
-  ALLOWED_HOSTS. Starlette's ``TrustedHostMiddleware``
-  matches names and ``*.domain`` only (https://starlette.dev/middleware/): it cannot say "any IP
-  address" and would refuse server-side callers too.
+* Host: every request must name a host no outside DNS can point here (an IP address, a name
+  without a dot such as this machine's or a compose service, a local-only suffix such as ``.local``
+  or ``.lan``) or one listed in ALLOWED_HOSTS. Starlette's ``TrustedHostMiddleware`` matches names
+  and ``*.domain`` only (https://starlette.dev/middleware/): it cannot say "any IP address".
 * Writes: ``Sec-Fetch-Site`` decides; browsers send it only over HTTPS and to localhost, so
   without it ``Origin`` is compared with ``Host``. The fallback is what the OWASP CSRF cheat sheet
   ("Fetch Metadata headers") requires and Go's ``net/http.CrossOriginProtection`` does.
@@ -29,9 +28,6 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-# How the containers name the API: the compose service and its Open WebUI network alias. The Vite
-# dev server also rewrites Host to the first (frontend/vite.config.ts, changeOrigin).
-_SERVICE_HOSTS = {"backend", "openspeakers-api"}
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 # localhost (RFC 6761), mDNS (RFC 6762), home networks (RFC 8375), the private-use TLD ICANN
 # reserved in 2024, and the defaults of common home routers.
@@ -63,28 +59,18 @@ def _is_known_host(name: str) -> bool:
     return True
 
 
-def _is_browser(headers: Headers) -> bool:
-    """A page reading its own origin over plain HTTP sends neither Origin nor Sec-Fetch-Site,
-    so the headers every browser adds count too. A script cannot remove Accept-Language."""
-    if "origin" in headers or "sec-fetch-site" in headers:
-        return True
-    # "*" is what Node's fetch sends.
-    language = headers.get("accept-language", "*")
-    return language != "*" or headers.get("user-agent", "").startswith("Mozilla/")
-
-
 def _is_own_origin(origin: str, host: str) -> bool:
     """Whether a page at ``origin`` is the UI or a listed one, given the Host it asked for.
 
-    The port is not compared: nginx forwards ``$host``, which drops it. Behind a service name the
-    request came through the dev server's proxy, so the page's own host has to be a known one.
+    The port is not compared: nginx forwards ``$host``, which drops it. The Vite dev server forwards
+    the page's Host too (frontend/vite.config.ts, changeOrigin off).
     """
     if origin in settings.cors_origin_list:
         return True
     page, asked = _hostname(urlsplit(origin).netloc), _hostname(host)
     if not page:
         return False
-    return page == asked or (asked in _SERVICE_HOSTS and _is_known_host(page))
+    return page == asked
 
 
 def _is_cross_site(headers: Headers) -> bool:
@@ -123,7 +109,9 @@ class OriginGuardMiddleware:
     def _refusal(scope: Scope) -> tuple[int, str] | None:
         headers = Headers(scope=scope)
         name = _hostname(headers.get("host", ""))
-        if _is_browser(headers) and not _is_known_host(name):
+        # Every caller: no header tells a browser from a script (Firefox lets a page set User-Agent),
+        # and the names scripts and Open WebUI use (IPs, service names, LAN names) pass anyway.
+        if not _is_known_host(name):
             return 400, f"Host {name!r} is not allowed; add it to ALLOWED_HOSTS"
         if scope["type"] == "websocket":
             origin = headers.get("origin")  # none: not a browser

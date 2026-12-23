@@ -358,7 +358,7 @@ if ! grep -q '^ALLOWED_HOSTS=' .env; then
     full="$(hostname -f 2> /dev/null || true)"
     [[ -n "$full" && "$full" != "$names" && "$full" != localhost* ]] && names="${names},${full}"
     names="${names,,}"
-    printf '\n# Names a browser may use for this machine (see .env.example).\nALLOWED_HOSTS=%s\n' "$names" >> .env
+    printf '\n# Names of this machine, for browsers and other callers (see .env.example).\nALLOWED_HOSTS=%s\n' "$names" >> .env
     print_success "Browsers may open the UI as: localhost, an IP address, ${names//,/, }"
 fi
 

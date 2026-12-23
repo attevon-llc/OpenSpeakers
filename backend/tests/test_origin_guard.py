@@ -67,7 +67,8 @@ def _voices(api: SqliteApp) -> int:
         _headers(f"{LAN}", EVIL),  # the same through nginx, which drops the port
         _headers(f"{LAN}:8080", "null"),  # a sandboxed frame
         _headers("localhost:8080", "http://localhost:9999", "same-site"),  # another local app
-        _headers("backend:8080", EVIL),  # through the Vite dev proxy
+        _headers("backend:8080", EVIL),  # an old dev proxy that rewrote Host
+        _headers("backend:8080", "http://203.0.113.5"),  # a site served from a bare address
     ],
 )
 def test_a_cross_site_form_post_is_refused(api: SqliteApp, headers: dict) -> None:
@@ -88,9 +89,9 @@ def test_a_cross_site_form_post_is_refused(api: SqliteApp, headers: dict) -> Non
         _headers("openspeakers.localhost", "http://openspeakers.localhost:5200", "same-origin"),
         # Swagger on the API's own port.
         _headers(f"{LAN}:8080", f"http://{LAN}:8080"),
-        # The UI in development: Vite rewrites Host to the service name.
-        _headers("backend:8080", "http://localhost:5200", "same-origin"),
-        _headers("backend:8080", f"http://{LAN}:5200"),
+        # The UI in development: Vite forwards the page's own Host (changeOrigin off).
+        _headers("localhost:5200", "http://localhost:5200", "same-origin"),
+        _headers(f"{LAN}:5200", f"http://{LAN}:5200"),
         # A browser app named in CORS_ALLOW_ORIGINS.
         _headers("localhost:8080", "http://localhost:3000", "same-site"),
         # Not browsers: curl, the SDKs, Open WebUI by every address the docs name.
@@ -115,13 +116,16 @@ def test_the_documented_callers_are_not_refused(api: SqliteApp, headers: dict) -
         # A rebound page's own GET over plain HTTP has no Origin and no Sec-Fetch-Site.
         _headers(REBIND, **{"User-Agent": BROWSER}),
         _headers(REBIND, **{"Accept-Language": "en-US,en;q=0.5"}),
+        # Firefox lets a page set both: no header can tell a browser from a script.
+        _headers(REBIND, **{"User-Agent": "x", "Accept-Language": "*"}),
+        _headers(REBIND),
         # A public domain that is not listed, also one that only looks local.
         _headers("speakers.example.com", "http://speakers.example.com:5200"),
         _headers("evil.local.example", "http://evil.local.example:5200"),
         _headers("lan.evil.example", "http://lan.evil.example:5200"),
     ],
 )
-def test_a_browser_on_an_unknown_host_name_is_refused(api: SqliteApp, headers: dict) -> None:
+def test_any_caller_on_an_unknown_host_name_is_refused(api: SqliteApp, headers: dict) -> None:
     response = api.client.get("/api/voices", headers=headers)
 
     assert response.status_code == 400
@@ -191,7 +195,7 @@ def test_a_foreign_websocket_is_closed(api: SqliteApp, headers: dict) -> None:
     [
         _headers("localhost:8080"),  # not a browser
         _headers(LAN, f"http://{LAN}:5200"),  # through nginx
-        _headers("backend:8080", f"http://{LAN}:5200"),  # through Vite, from another machine
+        _headers(f"{LAN}:5200", f"http://{LAN}:5200"),  # through Vite, from another machine
         _headers("localhost:8080", "http://localhost:5173", "cross-site"),  # in the CORS list
     ],
 )

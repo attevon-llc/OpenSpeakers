@@ -37,8 +37,8 @@ Public user docs are the Docusaurus site in `docs-site/`; change them with the b
 - PostgreSQL 18 from `docker/postgres` (pgvector + VectorChord, runs as uid 999). Voiceprints and job
   scores are rows (`voice_embeddings`, `job_embeddings`, `app/db/embeddings.py`), never files;
   `/api/voices/{id}/similar` is a vector query. `scripts/db/upgrade-postgres-18.sh` moves a 17 volume.
-- `middleware/origin_guard.py` refuses browser requests from other sites and public host names not in
-  `ALLOWED_HOSTS`; LAN names (no dot, `.local`, `.lan`...) and IPs pass. Non-browser callers pass.
+- `middleware/origin_guard.py` refuses cross-site writes and WebSockets, and any request naming a
+  public host not in `ALLOWED_HOSTS`; LAN names (no dot, `.local`, `.lan`...) and IPs always pass.
 - Runtime images hold only what runs; tests and lint tools are in `backend/Dockerfile`'s `dev` stage
   (the overlay builds it). `scripts/release/check_image_contents.sh` checks built images.
 

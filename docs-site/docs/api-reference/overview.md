@@ -20,11 +20,11 @@ also refuses:
 
 | Request | Answer |
 | --- | --- |
-| A browser using a host name that is not allowed (DNS rebinding) | `400` |
+| Any request naming a host that is not allowed (DNS rebinding) | `400` |
 | A `POST`, `PATCH` or `DELETE` from another website | `403` |
 | A WebSocket opened by another website | close code `1008` |
 
-A browser may always use `localhost`, any IP address, a name without a dot (this machine's name,
+Every caller may use `localhost`, any IP address, a name without a dot (this machine's name,
 such as `http://my-server:5200`) and names under a local-only suffix: `.local`, `.lan`, `.home`,
 `.home.arpa` and `.internal`. Public DNS cannot serve those names, so a page on another site cannot
 reach the API through them. Any other name, such as a public domain in front of a reverse proxy, has
@@ -37,8 +37,9 @@ ALLOWED_HOSTS=speakers.example.com
 Then run `docker compose up -d`. `setup-openspeakers.sh` writes this machine's own names there when
 the line is missing, and never changes a value you set.
 
-Scripts, SDKs, `curl` and server-side clients such as Open WebUI send none of the headers a browser
-does and need no setting. A browser application served from another origin needs that origin in
+The same rule covers scripts, SDKs, `curl` and Open WebUI: a browser page may set the headers that
+would tell them apart. The names they use (an IP address, `openspeakers-api`, `host.docker.internal`,
+this machine's name) need no setting; a public domain does. A browser application served from another origin needs that origin in
 `CORS_ALLOW_ORIGINS`; `*` there does not allow its writes.
 
 Over plain HTTP on a LAN address browsers do not say whether a request is cross-site, so the API

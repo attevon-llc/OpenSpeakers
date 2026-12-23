@@ -24,7 +24,7 @@ description: Timeouts, limits, transcription and database settings.
 | --- | --- | --- |
 | `OPENAI_WAIT_SECONDS` | `300` | How long `/v1` waits for a model to load and generate before answering 504 |
 | `MAX_UPLOAD_MB` | `50` | Largest uploaded file, on every route. The web UI and its nginx read the same number |
-| `ALLOWED_HOSTS` | empty (the installer writes this machine's names) | Public host names a browser may use, comma-separated, without ports. `localhost`, IP addresses, names without a dot and `.local`, `.lan`, `.home`, `.home.arpa`, `.internal` names always work. See [Browser access](../api-reference/overview.md#browser-access) |
+| `ALLOWED_HOSTS` | empty (the installer writes this machine's names) | Public host names the API answers to, comma-separated, without ports. `localhost`, IP addresses, names without a dot and `.local`, `.lan`, `.home`, `.home.arpa`, `.internal` names always work. See [Browser access](../api-reference/overview.md#browser-access) |
 | `CORS_ALLOW_ORIGINS` | local UI addresses | Comma-separated origins, only for browser clients served from elsewhere. `*` does not allow their writes |
 | `LOG_LEVEL` | `INFO` | Log level of the backend and the workers: `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL` |
 
