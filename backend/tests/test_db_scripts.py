@@ -107,11 +107,16 @@ def test_restore_of_a_dump_stops_at_the_first_error(stack: Stack, tmp_path: Path
     assert _index(calls, "compose stop") < _index(calls, "pg_restore")
 
 
-def test_an_old_sql_backup_restores_with_on_error_stop(stack: Stack, tmp_path: Path) -> None:
+def test_an_old_sql_backup_restores_into_an_empty_database(stack: Stack, tmp_path: Path) -> None:
+    # 0.2.0 wrote plain dumps without DROP statements; the running backend has created every table.
     sql = tmp_path / "old.sql"
     sql.write_text("SELECT 1;")
     assert stack.run("restore", str(sql), answer="yes\n").returncode == 0
-    assert any("psql -v ON_ERROR_STOP=1" in c for c in stack.calls())
+    calls = stack.calls()
+    stop = _index(calls, "compose stop")
+    drop = _index(calls, "dropdb --force")
+    load = _index(calls, "psql -v ON_ERROR_STOP=1")
+    assert stop < drop < load < _index(calls, "compose up -d --wait backend")
 
 
 def test_a_failed_restore_exits_non_zero_and_leaves_the_writers_stopped(

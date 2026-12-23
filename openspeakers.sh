@@ -447,6 +447,12 @@ db_stop_writers() {
     docker compose up -d --wait postgres
 }
 
+# An empty database in the running server, under the container's own POSTGRES_USER and POSTGRES_DB.
+db_recreate() {
+    docker compose exec -T postgres sh -c \
+        'dropdb --force -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
+}
+
 db_start_writers() {
     local service others=()
     docker compose up -d --wait backend
@@ -485,9 +491,7 @@ db_cmd() {
                 exit 0
             fi
             db_stop_writers
-            # The container's own POSTGRES_USER and POSTGRES_DB, as compose set them.
-            docker compose exec -T postgres sh -c \
-                'dropdb --force -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
+            db_recreate
             # The backend applies the migrations when it starts.
             db_start_writers
             log_success "Database reset complete"
@@ -526,9 +530,11 @@ db_cmd() {
             db_stop_writers
             local status=0
             case "$FILE" in
-                # Older backups were plain SQL; stop at the first error instead of half-applying.
+                # 0.2.0 backups are plain SQL with no DROP statements, so they load into an empty
+                # database; the first error stops the load instead of half-applying it.
                 *.sql)
-                    docker compose exec -T postgres sh -c \
+                    db_recreate || status=$?
+                    [ "$status" -ne 0 ] || docker compose exec -T postgres sh -c \
                         'psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" "$POSTGRES_DB"' < "$FILE" || status=$?
                     ;;
                 *)

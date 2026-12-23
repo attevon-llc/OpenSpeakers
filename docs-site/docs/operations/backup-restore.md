@@ -44,7 +44,8 @@ tar -xzf backups/audio_output.tar.gz
 It asks before it replaces the database, stops the backend and the workers, restores with
 `pg_restore --clean --if-exists --exit-on-error --no-owner`, and starts them again. On an error it
 stops at once, exits non-zero, and leaves the backend and the workers stopped. An older `.sql`
-backup restores with `psql -v ON_ERROR_STOP=1`.
+backup (0.2.0 wrote those) goes into an emptied database with `psql -v ON_ERROR_STOP=1`; the backend
+then applies the migrations since that version.
 
 By hand:
 
