@@ -14,7 +14,7 @@ RUN git init -q /opt/fish-speech \
     && git -C /opt/fish-speech checkout -q FETCH_HEAD \
     && pip install --no-cache-dir --no-deps -e /opt/fish-speech
 
-COPY --chown=appuser:appuser . .
+COPY --chown=appuser:appuser app ./app
 RUN --mount=type=bind,from=configs,target=/tmp/configs cp -R /tmp/configs /app/configs
 
 USER 1000

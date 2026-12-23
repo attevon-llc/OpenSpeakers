@@ -16,7 +16,7 @@ RUN git init -q /opt/cosyvoice \
     && git -C /opt/cosyvoice checkout -q FETCH_HEAD \
     && git -C /opt/cosyvoice submodule update -q --init --recursive --depth 1
 
-COPY --chown=appuser:appuser . .
+COPY --chown=appuser:appuser app ./app
 RUN --mount=type=bind,from=configs,target=/tmp/configs cp -R /tmp/configs /app/configs
 
 USER 1000

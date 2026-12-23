@@ -121,6 +121,7 @@ orpheus-speech==0.1.0
 outlines-core==0.2.11
 packaging==26.3
 partial-json-parser==0.2.1.1.post7
+pgvector==0.5.1
 pillow==12.2.0
 prometheus-client==0.25.0
 prometheus-fastapi-instrumentator==7.1.0

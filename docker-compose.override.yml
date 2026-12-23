@@ -5,6 +5,11 @@ x-source: &source
 
 services:
   backend:
+    # The dev stage has the dev tools and no code: everything it runs is mounted below. It has its own
+    # tag, so a development build never replaces the release image.
+    image: open_speakers-backend:dev
+    build:
+      target: dev
     command: uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
     volumes:
       - ./backend/app:/app/app
@@ -12,9 +17,10 @@ services:
       # test_version.py compares the app version with the project files
       - ./pyproject.toml:/pyproject.toml:ro
       - ./VERSION:/VERSION:ro
-      # test_downloaded_models.py runs the downloader's dry run
-      - ./scripts/download-models.sh:/scripts/download-models.sh:ro
+      # tests run scripts: the downloader's dry run and the release checks
+      - ./scripts:/scripts:ro
       - ./backend/alembic:/app/alembic
+      - ./backend/alembic.ini:/app/alembic.ini:ro
 
   worker:
     volumes: *source

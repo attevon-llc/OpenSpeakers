@@ -10,3 +10,7 @@ audio_output
 model_cache
 model_store
 Dockerfile*
+# Never part of an image. requirements-dev.txt stays in the context for the API image's dev stage.
+tests/
+docs/
+*.md

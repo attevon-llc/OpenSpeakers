@@ -1,5 +1,8 @@
 # API image: no ML stack, the API never loads a model.
-FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
+# Stages: base (OS packages, user, the locked runtime packages), dev (adds requirements-dev.txt; the
+# development overlay selects it and mounts the code, tests and configs) and runtime (the default: base
+# plus the code, and nothing else from the build context).
+FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS base
 
 ENV PYTHONUNBUFFERED=1
 WORKDIR /app
@@ -8,17 +11,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ffmpeg lib
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 1000 --user-group appuser
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-COPY --chown=appuser:appuser . .
-# The project's version files, beside /app as in the repository; a test compares the app with them.
-RUN --mount=type=bind,from=project,source=pyproject.toml,target=/tmp/pyproject.toml \
-    --mount=type=bind,from=project,source=VERSION,target=/tmp/VERSION \
-    cp /tmp/pyproject.toml /tmp/VERSION /
-RUN --mount=type=bind,from=configs,target=/tmp/configs cp -R /tmp/configs /app/configs
+# Dependencies are locked: scripts/lock-worker-requirements.sh.
+COPY requirements.lock /tmp/requirements.lock
+RUN pip install --no-cache-dir --no-deps -r /tmp/requirements.lock
 RUN mkdir -p /app/audio_output && chown appuser:appuser /app /app/audio_output
 
-USER 1000
 EXPOSE 8080
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
+
+FROM base AS dev
+# requirements-dev.txt constrains itself to /tmp/requirements.lock, copied in base.
+COPY requirements.txt requirements-dev.txt /tmp/
+RUN pip install --no-cache-dir -r /tmp/requirements-dev.txt
+USER 1000
+
+FROM base AS runtime
+COPY --chown=appuser:appuser alembic.ini ./
+COPY --chown=appuser:appuser alembic ./alembic
+COPY --chown=appuser:appuser app ./app
+RUN --mount=type=bind,from=configs,target=/tmp/configs cp -R /tmp/configs /app/configs
+USER 1000
