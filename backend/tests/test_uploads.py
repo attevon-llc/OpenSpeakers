@@ -90,7 +90,11 @@ def test_voice_creation_follows_max_upload_mb(
 
 def test_a_recording_within_the_limit_becomes_a_voice(api: SqliteApp) -> None:
     assert _create(api, "ref.wav", _wav()).status_code == 201
-    assert [name for name, _, _ in api.sent] == ["clone_voice", "transcribe_reference"]
+    assert [name for name, _, _ in api.sent] == [
+        "clone_voice",
+        "embed_voice",
+        "transcribe_reference",
+    ]
 
 
 def test_a_file_of_exactly_the_limit_fits_in_the_envelope(
