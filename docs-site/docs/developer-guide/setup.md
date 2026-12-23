@@ -31,8 +31,12 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.gpu.y
 docker compose up -d
 ```
 
-The overlay mounts the backend source and tests, reloads the API on changes and serves the UI with
-Vite. Workers mount the source too, but do not reload: restart the one you changed, for example
+The overlay builds the backend image's `dev` stage (tagged `open_speakers-backend:dev`), which adds
+the test and lint tools of `backend/requirements-dev.txt`. It mounts the backend source and the
+checkout for the tests, reloads the API on changes and serves the UI with Vite. After adding or
+removing the overlay, run `docker compose up -d --build`.
+
+Workers mount the source too, but do not reload: restart the one you changed, for example
 `docker compose restart worker-kokoro`.
 
 ```bash
@@ -49,12 +53,20 @@ The hooks run from a virtual environment in `.venv` and the frontend's own `node
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install pre-commit -r backend/requirements.txt
+.venv/bin/pip install pre-commit -r backend/requirements-dev.txt
 npm ci --prefix frontend
 .venv/bin/pre-commit install --hook-type pre-commit --hook-type pre-merge-commit --hook-type commit-msg --hook-type pre-push
 ```
 
-The `hadolint` hook also needs [hadolint](https://github.com/hadolint/hadolint) on your `PATH`.
+The `hadolint` hook also needs [hadolint](https://github.com/hadolint/hadolint/releases/tag/v2.17.0)
+2.17.0 on your `PATH`, the version CI uses.
+
+## Python dependencies
+
+`backend/requirements*.txt` name what each image needs; the images install the matching `.lock` files.
+After changing a `.txt` file, run `scripts/lock-worker-requirements.sh` (needs
+[uv](https://docs.astral.sh/uv/); it installs nothing). Dev tools go in `backend/requirements-dev.txt`
+only, so that no released image holds them.
 
 ## This documentation site
 

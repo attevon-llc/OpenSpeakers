@@ -40,12 +40,12 @@ submitting.
 1. Fork the repository and create a branch from `main`.
 2. Follow the code style (Python: ruff; Frontend: Prettier/svelte-check; hooks are never skipped).
 3. Add or update tests for any new backend logic.
-4. Run the hooks and the full test suite before opening your PR:
+4. With the [development setup](#development-setup) in place, run the hooks and the tests before
+   opening your PR:
 
    ```bash
-   npm ci --prefix frontend          # the push-stage type check runs from here
-   pre-commit run --all-files
-   pre-commit run --all-files --hook-stage pre-push
+   .venv/bin/pre-commit run --all-files
+   .venv/bin/pre-commit run --all-files --hook-stage pre-push
    docker compose exec backend pytest tests/ -v
    docker compose exec frontend npm run check
    ```
@@ -67,15 +67,37 @@ docs: update model VRAM table in README
 
 ## Development Setup
 
-See the [README](README.md) for full setup instructions. The short version:
+See the [README](README.md) for the prerequisites. The stack:
 
 ```bash
 git clone https://github.com/attevon-llc/OpenSpeakers.git
 cd OpenSpeakers
 cp .env.example .env
+```
+
+In `.env`, select the development overlay. Without it the backend container has no tests or dev
+tools, so `docker compose exec backend pytest` does not work:
+
+```bash
+COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.gpu.yml
+```
+
+```bash
 ./scripts/download-models.sh --models kokoro,asr,scoring
 docker compose up -d --build
 ```
+
+The host tools the hooks run:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install pre-commit -r backend/requirements-dev.txt
+npm ci --prefix frontend
+.venv/bin/pre-commit install --hook-type pre-commit --hook-type pre-merge-commit --hook-type commit-msg --hook-type pre-push
+```
+
+Put [hadolint](https://github.com/hadolint/hadolint/releases/tag/v2.17.0) 2.17.0 on your `PATH`; the
+Dockerfile hook runs it, and CI uses that version.
 
 ---
 
