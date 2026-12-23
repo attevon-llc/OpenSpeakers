@@ -28,10 +28,19 @@ description: Which compose files to combine for each kind of install.
 
 ## Without a GPU
 
-The GPU overlay needs the NVIDIA runtime. To start only the database, queue, API and UI:
+The GPU overlay and `docker-compose.multigpu.yml` need Docker's NVIDIA runtime. Leave both out of
+`COMPOSE_FILE` in `.env`. For a build from source that is:
 
 ```bash
-docker compose -f docker-compose.yml up -d postgres redis backend frontend
+COMPOSE_FILE=docker-compose.yml
 ```
 
-Nothing can be generated that way.
+With published images it is `docker-compose.yml:docker-compose.prod.yml`. Then start the database,
+queue, API and UI:
+
+```bash
+docker compose up -d postgres redis backend frontend
+```
+
+Nothing can be generated that way. The setup script does this itself when it finds no runtime, and
+`./openspeakers.sh start` leaves the GPU files out for that run.

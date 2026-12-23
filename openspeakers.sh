@@ -115,16 +115,30 @@ log_header() {
 # COMPOSE FILE HELPERS
 #######################
 
-# compose_args <gpu:true|false> [offline]: sets COMPOSE. COMPOSE_FILE from .env wins when set.
+# compose_args <gpu:true|false> [dev|offline]: sets COMPOSE.
+# COMPOSE_FILE from .env picks the files; without a GPU the GPU files are left out of it. The dev and
+# offline modes choose their own files.
 compose_args() {
     COMPOSE=(docker compose)
-    if [[ -z "${COMPOSE_FILE:-}" || "$1" != true || "${2:-}" == offline ]]; then
-        local overlay=docker-compose.override.yml
-        [[ "${2:-}" == offline ]] && overlay=docker-compose.offline.yml
-        COMPOSE+=(-f docker-compose.yml -f "$overlay")
-        [[ "$1" != true ]] || COMPOSE+=(-f docker-compose.gpu.yml)
-        [[ "$1" != true || "${ALLOWED_GPUS:-}" != *,* ]] || COMPOSE+=(-f docker-compose.multigpu.yml)
+    local overlay="" file files=()
+    case "${2:-}" in
+        dev) overlay=docker-compose.override.yml ;;
+        offline) overlay=docker-compose.offline.yml ;;
+    esac
+    if [[ -z "$overlay" && -n "${COMPOSE_FILE:-}" ]]; then
+        [[ "$1" != true ]] || return 0
+        IFS=':' read -ra files <<< "$COMPOSE_FILE"
+        for file in "${files[@]}"; do
+            case "${file##*/}" in
+                docker-compose.gpu.yml | docker-compose.multigpu.yml) ;;
+                *) COMPOSE+=(-f "$file") ;;
+            esac
+        done
+        return 0
     fi
+    COMPOSE+=(-f docker-compose.yml -f "${overlay:-docker-compose.override.yml}")
+    [[ "$1" != true ]] || COMPOSE+=(-f docker-compose.gpu.yml)
+    [[ "$1" != true || "${ALLOWED_GPUS:-}" != *,* ]] || COMPOSE+=(-f docker-compose.multigpu.yml)
 }
 
 #######################
@@ -143,7 +157,7 @@ check_gpu() {
 }
 
 check_nvidia_docker() {
-    docker info 2> /dev/null | grep -q nvidia
+    docker info --format '{{json .Runtimes}}' 2> /dev/null | grep -q '"nvidia"'
 }
 
 detect_hardware() {
@@ -217,7 +231,9 @@ start_services() {
             compose_args "$GPU_ENABLED"
             if [[ "$GPU_ENABLED" != "true" ]]; then
                 log_warn "GPU not available — starting core services only"
-                "${COMPOSE[@]}" up -d postgres redis backend frontend
+                local build_flag=()
+                [[ "$MODE" != build ]] || build_flag=(--build)
+                "${COMPOSE[@]}" up -d "${build_flag[@]}" postgres redis backend frontend
             elif [[ "$MODE" == build ]]; then
                 log_step "Building and starting all services..."
                 "${COMPOSE[@]}" up -d --build
@@ -228,7 +244,7 @@ start_services() {
             ;;
         dev | development)
             log_step "Starting core services (no GPU workers)..."
-            compose_args false
+            compose_args false dev
             "${COMPOSE[@]}" up -d postgres redis backend frontend
             ;;
         offline)

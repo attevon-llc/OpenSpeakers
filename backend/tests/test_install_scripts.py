@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tarfile
@@ -342,3 +343,92 @@ def test_every_service_that_runs_rotates_its_logs(box: Sandbox) -> None:
     for name, service in running.items():
         assert service.get("logging", {}).get("driver") == "json-file", name
         assert service["logging"]["options"] == {"max-size": "10m", "max-file": "3"}, name
+
+
+# -- machines without a GPU ---------------------------------------------------------
+
+CORE = "postgres redis backend frontend"
+
+
+def runtimes(stack: dict[str, Any]) -> set[str]:
+    return {name for name, svc in stack["services"].items() if "runtime" in svc}
+
+
+@pytest.mark.parametrize(
+    "machine",
+    [{"FAKE_RUNTIMES": WITHOUT_NVIDIA}, {"FAKE_NVIDIA_SMI": "1"}],
+    ids=["no-rt", "no-gpu"],
+)
+def test_setup_without_a_gpu_installs_the_core_services(
+    box: Sandbox, machine: dict[str, str]
+) -> None:
+    done = box.setup(**machine)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert env_line(box.install_dir / ".env", "COMPOSE_FILE") == (
+        "docker-compose.yml:docker-compose.prod.yml"
+    )
+    assert f"compose pull {CORE}" in box.calls()
+    assert f"compose up -d {CORE}" in box.calls()
+    assert runtimes(box.config(box.install_dir)) == set()
+
+
+def test_setup_with_a_gpu_installs_every_service(box: Sandbox) -> None:
+    assert box.setup().returncode == 0
+
+    assert env_line(box.install_dir / ".env", "COMPOSE_FILE").endswith(":docker-compose.gpu.yml")
+    assert "compose up -d" in box.calls()
+    assert "worker" in runtimes(box.config(box.install_dir))
+
+
+PROD_GPU = (
+    "COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml:docker-compose.gpu.yml:"
+    "docker-compose.multigpu.yml\nALLOWED_GPUS=0,2\n"
+)
+
+
+@pytest.mark.parametrize(("mode", "build"), [("gpu", ""), ("build", " --build")])
+def test_start_without_a_gpu_drops_only_the_gpu_files(box: Sandbox, mode: str, build: str) -> None:
+    (box.repo / ".env").write_text(PROD_GPU)
+
+    done = box.run("openspeakers.sh", "start", mode, FAKE_NVIDIA_SMI="1")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    files = "-f docker-compose.yml -f docker-compose.prod.yml"
+    assert f"compose {files} up -d{build} {CORE}" in box.calls()
+
+
+def test_start_with_a_gpu_uses_the_configured_files(box: Sandbox) -> None:
+    (box.repo / ".env").write_text(PROD_GPU)
+
+    assert box.run("openspeakers.sh", "start").returncode == 0
+
+    assert "compose up -d" in box.calls()
+
+
+def test_start_dev_keeps_the_development_overlay(box: Sandbox) -> None:
+    (box.repo / ".env").write_text(PROD_GPU)
+
+    assert box.run("openspeakers.sh", "start", "dev").returncode == 0
+
+    files = "-f docker-compose.yml -f docker-compose.override.yml"
+    assert f"compose {files} up -d {CORE}" in box.calls()
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "README.md",
+        ".env.example",
+        "docs-site/docs/getting-started/requirements.md",
+        "docs-site/docs/getting-started/build-from-source.md",
+        "docs-site/docs/configuration/compose-files.md",
+    ],
+)
+def test_the_documented_no_gpu_setting_asks_for_no_gpu(box: Sandbox, page: str) -> None:
+    documented = re.search(
+        r"COMPOSE_FILE=(docker-compose\.yml)(?![\w:])", (ROOT / page).read_text()
+    )
+
+    assert documented, f"{page} does not give the COMPOSE_FILE for a machine without a GPU"
+    assert runtimes(box.config(box.repo, documented.group(1))) == set()

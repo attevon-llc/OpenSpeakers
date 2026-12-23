@@ -24,6 +24,9 @@ cd openspeakers
 
 To read the script before running it, download it with `curl -fsSLO` and run it with `bash`.
 
+Without an NVIDIA GPU and Docker's NVIDIA runtime, it leaves `docker-compose.gpu.yml` out and
+starts only the database, queue, API and UI.
+
 The script may use `sudo` to start the Docker service and to enable it at boot. It stops if Docker
 or the Compose plugin is missing.
 

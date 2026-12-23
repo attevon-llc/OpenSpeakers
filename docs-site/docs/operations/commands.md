@@ -12,7 +12,7 @@ without arguments for help. An install made with the setup script does not inclu
 
 | Command | What it does |
 | --- | --- |
-| `start` | Start the stack with GPU workers; without an NVIDIA GPU, the core services only |
+| `start` | Start the stack with GPU workers; without a GPU or the NVIDIA runtime, the GPU files are left out of `COMPOSE_FILE` and only the core services start |
 | `start build` | Build images, then start |
 | `start dev` | Start PostgreSQL, Redis, the backend and the UI with the development overlay, no GPU workers |
 | `start offline` | Start with the offline overlay |

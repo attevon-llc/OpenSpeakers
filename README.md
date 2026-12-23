@@ -31,6 +31,7 @@ You need Linux with Docker Engine and the Compose v2 plugin, an NVIDIA GPU (8 GB
 Kokoro and F5-TTS) with the
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html),
 `git`, and the Hugging Face CLI (`pipx install huggingface_hub`) or `uv` for the model download.
+Without a GPU only the API and the web UI run; see [Without a GPU](#without-a-gpu).
 
 ### Install from published images
 
@@ -87,7 +88,17 @@ Database migrations run when the backend starts. The containers run as uid 1000 
 | Several GPUs | append `:docker-compose.multigpu.yml` after `docker-compose.gpu.yml` |
 | Shared network with Open WebUI | append `:docker-compose.openwebui.yml` |
 
-Without a GPU, `docker compose up postgres redis backend frontend` starts the API and UI only.
+### Without a GPU
+
+The GPU files need Docker's NVIDIA runtime, so leave them out in `.env`:
+
+```bash
+COMPOSE_FILE=docker-compose.yml
+```
+
+`docker compose up -d postgres redis backend frontend` then starts the API and UI; no model can run.
+With published images the value is `docker-compose.yml:docker-compose.prod.yml`. The setup script
+and `./openspeakers.sh start` detect a missing runtime and do this themselves.
 
 ## Downloading models
 

@@ -3,7 +3,7 @@
 #
 # Handles everything needed for a fresh installation:
 #   - Network connectivity check
-#   - Pre-flight checks (Docker, GPU, NVIDIA Container Toolkit)
+#   - Pre-flight checks (Docker, GPU, NVIDIA Container Toolkit); without a GPU, the API and UI only
 #   - Enables Docker to start on boot
 #   - Downloads the compose and config files of one release from GitHub (with retry)
 #   - Generates .env with a random database password and the release's image tag
@@ -144,15 +144,30 @@ fi
 
 print_header "Checking hardware"
 
+# docker-compose.gpu.yml asks Docker for `runtime: nvidia`: a driver is not enough, the runtime
+# must be registered with Docker too.
+HAS_GPU=false
 GPU_NAME=""
 if command -v nvidia-smi &> /dev/null && nvidia-smi &> /dev/null 2>&1; then
     GPU_NAME=$(nvidia-smi --query-gpu=name --format=csv,noheader 2> /dev/null | head -1)
     GPU_VRAM=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2> /dev/null | head -1)
     print_success "GPU detected: $GPU_NAME (${GPU_VRAM}MB VRAM)"
+    if docker info --format '{{json .Runtimes}}' 2> /dev/null | grep -q '"nvidia"'; then
+        HAS_GPU=true
+        print_success "Docker has the NVIDIA runtime"
+    else
+        print_warning "Docker has no NVIDIA runtime."
+        echo "  Install the NVIDIA Container Toolkit, then run this script again:"
+        echo "  https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html"
+    fi
 else
-    print_warning "NVIDIA GPU not detected — GPU-based models will not work."
-    echo "  Install NVIDIA Container Toolkit:"
-    echo "  https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html"
+    print_warning "NVIDIA GPU not detected."
+fi
+# The services to pull and start; none named means all of them.
+SERVICES=()
+if [[ "$HAS_GPU" == false ]]; then
+    SERVICES=(postgres redis backend frontend)
+    print_warning "Installing the API and web UI only: no model can run without a GPU."
 fi
 
 # ── Create install directory ───────────────────────────────────────────────────
@@ -245,8 +260,9 @@ if [[ -f .env ]]; then
     print_warning ".env already exists — skipping generation (delete it to regenerate)"
 else
     print_info "Generating .env..."
-    sed 's|^COMPOSE_FILE=.*|COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml:docker-compose.gpu.yml|' \
-        .env.example > .env
+    compose_files=docker-compose.yml:docker-compose.prod.yml
+    [[ "$HAS_GPU" == false ]] || compose_files+=:docker-compose.gpu.yml
+    sed "s|^COMPOSE_FILE=.*|COMPOSE_FILE=${compose_files}|" .env.example > .env
 
     DB_PASSWORD=$(openssl rand -hex 24 2> /dev/null || head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
     sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${DB_PASSWORD}|" .env
@@ -304,7 +320,7 @@ fi
 print_header "Pulling Docker images"
 
 print_info "Pulling images from Docker Hub (this may take a while on first run)..."
-if docker compose pull; then
+if docker compose pull "${SERVICES[@]}"; then
     print_success "Images pulled"
 else
     print_warning "Failed to pull some images — will use cached versions if available"
@@ -314,7 +330,7 @@ fi
 
 print_header "Starting OpenSpeakers"
 
-docker compose up -d
+docker compose up -d "${SERVICES[@]}"
 
 # ── Wait for backend health ────────────────────────────────────────────────────
 
@@ -346,10 +362,10 @@ echo -e "${GREEN}║    🎉  OpenSpeakers is running!                  ║${NC}
 echo -e "${GREEN}╠══════════════════════════════════════════════════╣${NC}"
 echo -e "${GREEN}║                                                  ║${NC}"
 echo -e "${GREEN}║  📋 Hardware                                     ║${NC}"
-if [[ -n "$GPU_NAME" ]]; then
+if [[ "$HAS_GPU" == true ]]; then
     echo -e "${GREEN}║    GPU: ${GPU_NAME:0:40}  ║${NC}"
 else
-    echo -e "${GREEN}║    GPU: Not detected (CPU-only mode)             ║${NC}"
+    echo -e "${GREEN}║    GPU: none, API and web UI only                ║${NC}"
 fi
 echo -e "${GREEN}║                                                  ║${NC}"
 echo -e "${GREEN}║  🌐 Service URLs                                 ║${NC}"
