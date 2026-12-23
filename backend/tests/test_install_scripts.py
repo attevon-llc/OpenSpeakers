@@ -680,3 +680,30 @@ def test_setup_says_how_to_pass_the_hugging_face_token(box: Sandbox) -> None:
     out = box.setup().stdout
 
     assert "HF_TOKEN=... ./scripts/download-models.sh --models orpheus-3b" in out
+
+
+# -- the installer's ports and Docker access -----------------------------------------
+
+
+def test_setup_run_again_reports_the_ports_in_env(box: Sandbox) -> None:
+    assert box.setup().returncode == 0
+    env_file = box.install_dir / ".env"
+    env_file.write_text(
+        env_file.read_text()
+        .replace("FRONTEND_PORT=5200", "FRONTEND_PORT=5300")
+        .replace("BACKEND_PORT=8080", 'BACKEND_PORT="8300" # moved')
+    )
+
+    out = box.setup().stdout
+
+    assert "http://localhost:5300" in out
+    assert "http://localhost:8300/docs" in out
+
+
+def test_setup_names_the_docker_group_when_docker_is_out_of_reach(box: Sandbox) -> None:
+    done = box.setup(FAKE_INFO_STATUS="1", FAKE_GROUPS="someone")
+
+    assert done.returncode != 0
+    error = done.stdout[done.stdout.index("✗") :]
+    assert "'docker' group" in error
+    assert "usermod -aG docker" in error

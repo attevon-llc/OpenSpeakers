@@ -109,14 +109,26 @@ if ! docker compose version &> /dev/null; then
     exit 1
 fi
 
+# Without the group (and not root) `docker info` fails however well the daemon runs.
+in_docker_group=true
+if [[ "$(id -u)" != 0 ]] && ! groups | grep -qw docker; then
+    in_docker_group=false
+    print_warning "Your user ($USER) is not in the 'docker' group."
+fi
+
 if ! docker info &> /dev/null 2>&1; then
-    print_warning "Docker daemon is not running — attempting to start..."
+    print_warning "Docker daemon is not reachable — attempting to start it..."
     if command -v systemctl &> /dev/null; then
         sudo systemctl start docker
         sleep 3
     fi
     if ! docker info &> /dev/null 2>&1; then
-        print_error "Could not start Docker. Run: sudo systemctl start docker"
+        if [[ "$in_docker_group" == false ]]; then
+            print_error "Cannot reach Docker: your user ($USER) is not in the 'docker' group."
+            echo "  Run: sudo usermod -aG docker $USER, log out and in, then run this script again."
+        else
+            print_error "Could not start Docker. Run: sudo systemctl start docker"
+        fi
         exit 1
     fi
 fi
@@ -132,12 +144,6 @@ if command -v systemctl &> /dev/null; then
     else
         print_success "Docker already enabled on boot"
     fi
-fi
-
-# Add current user to docker group if not already a member
-if ! groups | grep -qw docker; then
-    print_warning "Your user ($USER) is not in the 'docker' group."
-    echo "  Run: sudo usermod -aG docker \$USER   (then log out and back in)"
 fi
 
 # ── Pre-flight: NVIDIA ─────────────────────────────────────────────────────────
@@ -398,8 +404,8 @@ docker compose up -d "${SERVICES[@]}"
 
 # ── Wait for backend health ────────────────────────────────────────────────────
 
-BACKEND_PORT="${BACKEND_PORT:-8080}"
-FRONTEND_PORT="${FRONTEND_PORT:-5200}"
+BACKEND_PORT="$(setting BACKEND_PORT 8080)"
+FRONTEND_PORT="$(setting FRONTEND_PORT 5200)"
 
 print_info "Waiting for backend to become ready..."
 max_wait=120

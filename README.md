@@ -57,6 +57,8 @@ cp .env.example .env              # set GPU_DEVICE_ID and MODEL_STORE_DIR if the
 docker compose up -d --build postgres redis backend frontend worker-kokoro worker-asr
 ```
 
+In a checkout, `./openspeakers.sh health` checks every service.
+
 The first build takes a while: the GPU worker image is about 10 GB. Build and start only the workers
 for the models you download; `docker compose up -d --build` builds all eight. To add a model later,
 download it, start its worker and restart, for example
@@ -73,7 +75,6 @@ Either way:
 
 Database migrations run when the backend starts. The containers run as uid 1000 and write to
 `AUDIO_OUTPUT_DIR`; if your user has another uid, run `sudo chown -R 1000:1000 audio_output`.
-`./openspeakers.sh health` checks every service.
 
 ## Compose files
 
