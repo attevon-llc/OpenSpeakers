@@ -52,6 +52,9 @@ for input in requirements.txt requirements-worker-*.txt; do
         # below 1.26, the first line with Python 3.12 wheels.
         f5)
             printf 'transformers==4.46.3\nnumpy>=2,<2.5\n' >> "$tmp/overrides"
+            # Parler pulls descript-audiotools, whose protobuf cap (<5) would hold wandb (imported by
+            # f5-tts) at 0.28, whose bundled Go service carries fixed CVEs. Overridden as for fish.
+            printf 'protobuf>=6.33.6,<7\n' >> "$tmp/overrides"
             # CosyVoice's text frontend predates the wetext 0.2 line.
             printf 'wetext<0.2\n' >> "$tmp/constraints"
             ;;
