@@ -62,6 +62,21 @@ def check_fit(spec: ModelSpec, profile: VoiceProfile, ref_text: str | None = Non
         raise SpeechError(400, f"Voice {profile.name!r} does not fit model {spec.id}: {reason}")
 
 
+def find_voice(db: Session, spec: ModelSpec, voice: str) -> tuple[str | None, VoiceProfile | None]:
+    """The voice lookup of /api and /v1: a built-in voice of this model, or any saved voice.
+
+    Returns (voice id for the job, profile); the id is None when ``voice`` names neither.
+    """
+    if is_builtin_voice(spec, voice):
+        return voice, None
+    if profile := find_profile(db, voice):
+        return str(profile.id), profile
+    if as_uuid(voice):
+        raise SpeechError(404, "Voice profile not found")
+    # Models compare names exactly, so a name in another case gets the registry's spelling.
+    return next((known for known in spec.voices if known.lower() == voice.lower()), None), None
+
+
 def resolve_voice(
     db: Session, spec: ModelSpec, voice: str | None, ref_text: str | None = None
 ) -> tuple[str | None, VoiceProfile | None]:
@@ -70,16 +85,13 @@ def resolve_voice(
         if spec.requires_voice:
             raise SpeechError(400, f"Model {spec.id} needs a cloned voice")
         return None, None
-    if is_builtin_voice(spec, voice):
-        return voice, None
-    profile = find_profile(db, voice)
+    voice_id, profile = find_voice(db, spec, voice)
     if profile:
         check_fit(spec, profile, ref_text)
-        return str(profile.id), profile
-    if as_uuid(voice):
-        raise SpeechError(404, "Voice profile not found")
+    if voice_id is not None:
+        return voice_id, profile
     # A model would speak an unknown name in its default voice instead.
-    if spec.free_voice or voice.lower() in (known.lower() for known in spec.voices):
+    if spec.free_voice:
         return voice, None
     raise SpeechError(400, f"Unknown voice {voice!r} for model {spec.id}")
 

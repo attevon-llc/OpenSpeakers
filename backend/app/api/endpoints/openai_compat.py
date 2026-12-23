@@ -46,13 +46,13 @@ from app.services.model_settings import choose_gpu, resolve
 from app.services.script import MAX_TEXT_CHARS
 from app.services.speech import (
     check_fit,
-    is_builtin_voice,
+    find_voice,
     new_job,
     offline_message,
     submit,
 )
 from app.services.transcription import model_names, transcribe_file, words
-from app.services.voices import find_profile, unfit_reason
+from app.services.voices import unfit_reason
 
 logger = logging.getLogger(__name__)
 
@@ -132,15 +132,14 @@ def _model_for(spec: ModelSpec, profile: VoiceProfile, ref_text: str | None) -> 
 def _voice_for(
     db: Session, spec: ModelSpec, model_name: str, voice: str, ref_text: str | None
 ) -> tuple[ModelSpec, str | None, VoiceProfile | None]:
-    """Resolve the voice: built-in, then saved profile, then an OpenAI voice name."""
-    if is_builtin_voice(spec, voice):
-        return spec, voice, None
-    profile = find_profile(db, voice)
+    """Resolve the voice: built-in or saved as /api does, then an OpenAI voice name."""
+    voice_id, profile = find_voice(db, spec, voice)
     if profile:
         if model_name in spec.aliases:
             spec = _model_for(spec, profile, ref_text)
         check_fit(spec, profile, ref_text)
-        return spec, str(profile.id), profile
+    if voice_id is not None:
+        return spec, voice_id, profile
     if voice in _openai_voice_names():
         return spec, spec.openai_voices.get(voice, spec.default_voice), None
     if spec.free_voice:

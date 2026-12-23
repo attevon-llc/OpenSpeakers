@@ -31,7 +31,7 @@ The request is answered when the audio is ready.
 | --- | --- | --- |
 | `model` | `tts-1` | A model id or alias from `/v1/models`: `tts-1` is Kokoro, `tts-1-hd` Orpheus, `tts-1-nano` F5-TTS |
 | `input` | required | Up to 20,000 characters; long text is split at sentence ends and joined |
-| `voice` | `alloy` | OpenAI voice name, built-in voice, or a saved voice's id or name |
+| `voice` | `alloy` | OpenAI voice name, built-in voice (in any case), or a saved voice's id or name. The id of a voice that does not exist answers 404 |
 | `response_format` | `mp3` | `mp3`, `wav`, `opus`, `aac`, `flac`, `pcm` |
 | `speed` | `1.0` | Models apply 0.5 to 2.0 |
 | `language` | the voice's | BCP-47 code |
