@@ -132,7 +132,15 @@ run_mode() {
         [[ -z "$(docker compose ps -q worker-kokoro)" ]] || fail "a GPU worker started without a GPU"
     else
         step "$mode: a Kokoro clip"
-        local job
+        # Kokoro loads when its worker starts; until then a request gets 503, as it would for a user.
+        local job state=""
+        for _ in $(seq 1 150); do
+            state="$(curl -sf "$API/api/models" \
+                | json '[m["status"] for m in (d if isinstance(d, list) else d["models"]) if m["id"] == "kokoro"][0]')"
+            [[ "$state" == "loaded" ]] && break
+            sleep 2
+        done
+        [[ "$state" == "loaded" ]] || fail "Kokoro did not load within 300 s (status: $state)"
         job="$(curl -sf -H 'Content-Type: application/json' \
             -d '{"model_id": "kokoro", "text": "A fresh install speaks.", "language": "en", "voice_id": "af_heart"}' \
             "$API/api/tts/generate" | json 'd["job_id"]')"
