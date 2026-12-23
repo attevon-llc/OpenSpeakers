@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `MODEL_CACHE_DIR`.
 - Images are pinned and run as non-root, each worker's Python environment is locked, and the
   frontend runs on SvelteKit 3, Vite 8 and Tailwind 4.
+- The images hold only what runs (no lock files, source checkouts' history, examples or dev tools),
+  and the release check verifies it on each built image before anything is pushed.
 - Idle models unload after 300 seconds by default.
 - A model is listed only when its weights are in the model store, so a fresh install shows only
   what it downloaded. Orpheus 3B states the 10 GB it needs, and without a cap takes that share of

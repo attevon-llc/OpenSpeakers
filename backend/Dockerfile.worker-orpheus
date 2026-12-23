@@ -5,8 +5,8 @@ FROM open_speakers-gpu-base:latest
 USER root
 WORKDIR /app
 
-COPY requirements-worker-orpheus.lock /tmp/requirements.lock
-RUN pip install --no-cache-dir --no-deps -r /tmp/requirements.lock
+RUN --mount=type=bind,source=requirements-worker-orpheus.lock,target=/tmp/requirements.lock \
+    pip install --no-cache-dir --no-deps -r /tmp/requirements.lock
 
 COPY --chown=appuser:appuser app ./app
 RUN --mount=type=bind,from=configs,target=/tmp/configs cp -R /tmp/configs /app/configs

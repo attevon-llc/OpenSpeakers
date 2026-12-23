@@ -5,16 +5,24 @@ FROM open_speakers-gpu-base:latest
 USER root
 WORKDIR /app
 
-COPY requirements-worker-f5.lock /tmp/requirements.lock
-RUN pip install --no-cache-dir --no-deps -r /tmp/requirements.lock
+RUN --mount=type=bind,source=requirements-worker-f5.lock,target=/tmp/requirements.lock \
+    pip install --no-cache-dir --no-deps -r /tmp/requirements.lock
 
-# CosyVoice has no package; it and its Matcha-TTS submodule go on PYTHONPATH.
+# CosyVoice has no package; it and its Matcha-TTS submodule go on PYTHONPATH. Only what the worker reads
+# is copied out of the checkout: the two Python packages, the default reference clip (cosyvoice.py) and
+# the licences, which redistribution requires. The checkout goes in the same RUN, so no layer keeps it.
 ARG COSYVOICE_COMMIT=06becc8476ae40d1cb9afe8143e7311e650a301c
-RUN git init -q /opt/cosyvoice \
-    && git -C /opt/cosyvoice remote add origin https://github.com/FunAudioLLM/CosyVoice.git \
-    && git -C /opt/cosyvoice fetch -q --depth 1 origin "$COSYVOICE_COMMIT" \
-    && git -C /opt/cosyvoice checkout -q FETCH_HEAD \
-    && git -C /opt/cosyvoice submodule update -q --init --recursive --depth 1
+RUN git init -q /tmp/cosyvoice \
+    && git -C /tmp/cosyvoice remote add origin https://github.com/FunAudioLLM/CosyVoice.git \
+    && git -C /tmp/cosyvoice fetch -q --depth 1 origin "$COSYVOICE_COMMIT" \
+    && git -C /tmp/cosyvoice checkout -q FETCH_HEAD \
+    && git -C /tmp/cosyvoice submodule update -q --init --recursive --depth 1 \
+    && mkdir -p /opt/cosyvoice/asset /opt/cosyvoice/third_party/Matcha-TTS \
+    && cp -R /tmp/cosyvoice/cosyvoice /tmp/cosyvoice/LICENSE /opt/cosyvoice/ \
+    && cp /tmp/cosyvoice/asset/zero_shot_prompt.wav /opt/cosyvoice/asset/ \
+    && cp -R /tmp/cosyvoice/third_party/Matcha-TTS/matcha /tmp/cosyvoice/third_party/Matcha-TTS/LICENSE \
+        /opt/cosyvoice/third_party/Matcha-TTS/ \
+    && rm -rf /tmp/cosyvoice
 
 COPY --chown=appuser:appuser app ./app
 RUN --mount=type=bind,from=configs,target=/tmp/configs cp -R /tmp/configs /app/configs
