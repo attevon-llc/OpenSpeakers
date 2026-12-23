@@ -1,0 +1,7 @@
+[
+  {"name": "tts.png", "alt": "The speech page: model picker, voice picker, text box and audio player", "caption": "Speech"},
+  {"name": "clone.png", "alt": "The voice cloning page: reference upload form and the list of saved voices", "caption": "Voice cloning"},
+  {"name": "compare.png", "alt": "The model comparison page: one text box and a choice of up to four models", "caption": "Compare"},
+  {"name": "batch.png", "alt": "The batch page: a box for one line of text per audio file, with model, language and format", "caption": "Batch"},
+  {"name": "history.png", "alt": "The history page listing past generation jobs", "caption": "History"}
+]

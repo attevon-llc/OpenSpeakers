@@ -3,6 +3,8 @@
 Self-hosted text to speech and voice cloning with open models, on your own NVIDIA GPU: a web UI, an
 async job queue, and an OpenAI-compatible API for other apps.
 
+**Documentation:** <https://attevon-llc.github.io/OpenSpeakers/> (source in [docs-site/](docs-site/)).
+
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 
 > Copyright © 2026 [Attevon LLC](https://attevon.com). All rights reserved.

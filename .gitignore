@@ -24,6 +24,7 @@ node_modules/
 frontend/build/
 frontend/.svelte-kit/
 frontend/dist/
+docs-site/.docusaurus/
 
 # Docker volumes (don't commit model weights or generated audio)
 /models/

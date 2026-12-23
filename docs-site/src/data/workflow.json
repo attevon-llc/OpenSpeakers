@@ -1,0 +1,6 @@
+[
+  {"step": "Download models", "route": "scripts/download-models.sh", "desc": "Weights go into one folder, mounted read-only into the containers. Only models whose files are present are listed."},
+  {"step": "Submit a job", "route": "POST /api/tts/generate", "desc": "The API stores the job and puts it on the Celery queue of the worker that serves the model."},
+  {"step": "Generate", "route": "worker-*", "desc": "The worker takes the GPU lease for its card, loads the model if needed and synthesises the audio."},
+  {"step": "Listen", "route": "/ws/jobs/{id}", "desc": "Progress and streamed audio arrive over a WebSocket; the finished file stays in History."}
+]

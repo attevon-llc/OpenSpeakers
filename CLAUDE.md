@@ -4,6 +4,7 @@ Unified TTS and voice cloning app: 11 open-source models with GPU hot-swap, asyn
 streaming, SvelteKit UI. Plan: `docs/PLAN.md`; competitor analysis: `docs/MARKET_RESEARCH.md`; model inventory, licences, VibeVoice history and where weights live: `docs/MODELS.md`.
 Stack: SvelteKit 2 + Svelte 5 + Tailwind (5200), FastAPI + SQLAlchemy 2 + Alembic (8080), Celery + Redis,
 PostgreSQL. Swagger at <http://localhost:8080/docs>. Postgres and Redis publish on 127.0.0.1 only.
+Public user docs are the Docusaurus site in `docs-site/`; change them with the behaviour they describe.
 
 ## Design decisions
 
