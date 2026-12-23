@@ -10,6 +10,14 @@ Each worker process has one `ModelManager` (`backend/app/models/manager.py`) tha
 Before every load it reads the model's stored settings (GPU, enabled, keep loaded, idle timeout,
 memory cap), so changes made in the UI apply without a restart.
 
+## Loading at worker start
+
+A standby model that is kept loaded (Kokoro) is loaded as soon as its worker is ready, so the first
+request does not wait for it. The worker queues the same load task as **Load** in the UI, so the
+model's stored settings apply: turn **Keep loaded** off, or disable the model, and it loads on
+demand. No other model is loaded at start. If the database cannot be read then, the worker logs a
+warning and the model loads on its first request.
+
 ## The GPU lease
 
 Workers that share a card coordinate through a Redis lock per card

@@ -8,7 +8,7 @@ from kombu import Queue
 
 from app.core.config import settings
 from app.core.registry import ASR_QUEUE, SCORING_QUEUE, queue_names
-from app.gpu import presence
+from app.gpu import preload, presence
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +76,10 @@ def fail_orphaned_jobs_of(instance, **_kwargs) -> None:
 
 @worker_ready.connect
 def announce_queues(sender, **_kwargs) -> None:
-    """Tell the API these queues have a worker. ``sender`` is the worker's consumer.
+    """Tell the API these queues have a worker, then load the models it keeps.
+    ``sender`` is the worker's consumer. Only workers send this signal, never the API.
     https://docs.celeryq.dev/en/stable/userguide/signals.html#worker-ready
     """
-    presence.start_heartbeat(sender.app.amqp.queues.consume_from)
+    queues = sender.app.amqp.queues.consume_from
+    presence.start_heartbeat(queues)
+    preload.preload_kept(sender.app, queues)
