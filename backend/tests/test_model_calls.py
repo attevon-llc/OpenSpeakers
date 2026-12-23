@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import io
 import sys
 import types
+import wave
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from app.models import cosyvoice, f5_tts, qwen3_tts
+from app.models import cosyvoice, dia_tts, f5_tts, qwen3_tts
+from app.models._pcm import pcm16
 from app.models.base import GenerateRequest
 
 
@@ -308,3 +311,43 @@ def test_dia_clone_ends_with_the_other_speakers_tag(
     given, _ = _dia_clone(monkeypatch, tmp_path, text, np.zeros(441, dtype=np.float32))
 
     assert given == sent
+
+
+def _samples(wav: bytes) -> list[int]:
+    with wave.open(io.BytesIO(wav)) as clip:
+        return np.frombuffer(clip.readframes(clip.getnframes()), dtype="<i2").tolist()
+
+
+OVER_RANGE = np.array([1.3, -1.2, 0.5, -0.5], dtype=np.float32)
+CLIPPED = [32767, -32767, 16383, -16383]
+
+
+def test_pcm16_clips_instead_of_wrapping() -> None:
+    assert np.frombuffer(pcm16(OVER_RANGE), dtype="<i2").tolist() == CLIPPED
+
+
+def test_dia_output_over_full_scale_does_not_flip_sign() -> None:
+    model = dia_tts.DiaTTSModel()
+    model._model = types.SimpleNamespace(generate=lambda *_a, **_k: OVER_RANGE)
+    model._loaded = True
+
+    result = model.generate(GenerateRequest(text="hi"))
+
+    assert _samples(result.audio_bytes) == CLIPPED
+
+
+def test_f5_output_over_full_scale_does_not_flip_sign(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    reference = tmp_path / "ref.wav"
+    reference.write_bytes(b"x")
+    monkeypatch.setattr(f5_tts, "prepare_reference_to_file", lambda path, *_a, **_k: path)
+    model = f5_tts.F5TTSModel()
+    model._model = types.SimpleNamespace(infer=lambda **_k: (OVER_RANGE, 24000, None))
+    model._loaded = True
+
+    result = model.generate(
+        GenerateRequest(text="hi", voice_id=str(reference), extra={"ref_text": "words"})
+    )
+
+    assert _samples(result.audio_bytes) == CLIPPED

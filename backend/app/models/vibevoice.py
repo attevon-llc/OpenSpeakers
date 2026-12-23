@@ -20,6 +20,7 @@ import numpy as np
 
 from app.core.config import settings
 from app.gpu.inventory import on_this_gpu
+from app.models._pcm import pcm16
 from app.models.base import GenerateRequest, GenerateResult, TTSModelBase
 
 logger = logging.getLogger(__name__)
@@ -310,8 +311,7 @@ class VibeVoiceModel(TTSModelBase):
                 peak = float(np.max(np.abs(chunk_np))) if chunk_np.size else 0.0
                 if peak > 1.0:
                     chunk_np = chunk_np / peak
-                pcm16 = (np.clip(chunk_np, -1.0, 1.0) * 32767.0).astype(np.int16)
-                yield pcm16.tobytes()
+                yield pcm16(chunk_np)
         finally:
             stop_event.set()
             audio_streamer.end()
