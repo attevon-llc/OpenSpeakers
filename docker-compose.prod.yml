@@ -2,6 +2,10 @@
 
 services:
   gpu-base: !reset null
+  postgres:
+    image: davidamacey/openspeakers-postgres:${VERSION:-latest}
+    build: !reset null
+    pull_policy: missing
   backend:
     image: davidamacey/openspeakers-backend:${VERSION:-latest}
     build: !reset null

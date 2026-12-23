@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Tag and push every OpenSpeakers worker + service image to Docker Hub.
+# Tag and push every OpenSpeakers worker + service image to Docker Hub, the PostgreSQL image
+# (docker/postgres: pgvector + VectorChord) included.
 #
 # Usage:
 #   scripts/docker_push.sh                 # push current VERSION + :latest
@@ -34,6 +35,7 @@ fi
 # Mapping: <local-image-name>:<hub-image-name>
 # Order is smallest -> largest so progress is visible quickly.
 ALL_IMAGES=(
+    "open_speakers-postgres:openspeakers-postgres"
     "open_speakers-frontend:openspeakers-frontend"
     "open_speakers-backend:openspeakers-backend"
     "open_speakers-worker-asr:openspeakers-worker-asr"

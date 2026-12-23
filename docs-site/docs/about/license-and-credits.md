@@ -37,6 +37,9 @@ permission to use.
 | [Descript Audio Codec](https://github.com/descriptinc/descript-audio-codec) | Dia's audio codec |
 | [SNAC](https://huggingface.co/hubertsiuzdak/snac_24khz) | Orpheus' audio codec |
 | [Vocos](https://huggingface.co/charactr/vocos-mel-24khz) | F5-TTS' vocoder |
+| [PostgreSQL](https://www.postgresql.org/) 18 (PostgreSQL License) | The database |
+| [pgvector](https://github.com/pgvector/pgvector) (PostgreSQL License) | Stores the voiceprints |
+| [VectorChord](https://github.com/pgsty/vchord) (AGPL-3.0, the same as this project) | Indexes the voiceprints for "Sounds like" |
 
 ## Related projects
 
