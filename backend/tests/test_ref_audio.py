@@ -263,8 +263,11 @@ def test_a_short_clip_is_decoded_whole(tmp_path: Path) -> None:
     assert len(audio) / sr == pytest.approx(4.0, abs=0.05)
 
 
-def test_a_cut_recording_is_not_reported_as_its_full_length(tmp_path: Path) -> None:
+def test_a_cut_recording_is_not_reported_as_its_full_length(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Only the first 120 s are decoded, so a longer source is "at least" that long."""
+    monkeypatch.setattr(settings, "AUDIO_OUTPUT_DIR", str(tmp_path))
     source = _write(tmp_path / "long.wav", _tone(150.0, 16_000), 16_000)
     prepared = prepare_reference_to_file(source, 16_000, trim_silence=False)
 
