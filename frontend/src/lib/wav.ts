@@ -1,7 +1,4 @@
-/**
- * PCM16 mono WAV from float samples. MediaRecorder yields WebM/Ogg, which the voice upload
- * rejects, so recordings are decoded by Web Audio and written as WAV.
- */
+/** PCM16 mono WAV from float samples: the form a browser recording is uploaded in. */
 export function encodeWav(samples: Float32Array, sampleRate: number): ArrayBuffer {
   const buffer = new ArrayBuffer(44 + samples.length * 2);
   const view = new DataView(buffer);

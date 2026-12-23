@@ -13,12 +13,10 @@ Two execution paths are tried, in order:
    ``cd /app`` or with ``PYTHONPATH=/app/backend``), the score is computed
    directly. This is the fastest path.
 
-2. **Container fallback** — if the in-process import fails, the script
-   shells out to ``docker compose exec -T worker-kokoro python -m
-   app.eval.cli REF GEN`` (when present) or runs the equivalent inline
-   Python via ``docker compose exec``. The audio paths are copied into
-   the audio folder inside the container via ``docker cp`` first so the worker can
-   read them without sharing a volume.
+2. **Container fallback** — if the in-process import fails, the script copies
+   both files into the audio folder of the ``worker-kokoro`` container with
+   ``docker cp``, scores them there with ``docker compose exec -T worker-kokoro
+   python -c ...`` and removes the copies.
 
 Exit codes:
     0   — similarity printed (whatever the value)
