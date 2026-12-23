@@ -19,6 +19,8 @@
 # so the frontend and postgres images re-run their OS security upgrade past a warm build cache:
 #   OS_PACKAGES_REFRESH=$(date +%F) docker compose -f docker-compose.yml build
 # Not with the development overlay, which builds a dev-server frontend under the :dev tag.
+# Every image must pass scripts/release/check_image_contents.sh and the Trivy gate (trivy on PATH)
+# before anything is pushed.
 
 set -uo pipefail
 
@@ -91,6 +93,18 @@ for entry in "${ALL_IMAGES[@]}"; do
         && ! scripts/release/check_image_contents.sh "${local_name}:latest"; then
         echo "ERR: ${local_name}:latest failed the image contents check; nothing was pushed." >&2
         exit 3
+    fi
+done
+
+# Nor unless each passes the vulnerability gate: no HIGH or CRITICAL finding that a rebuild or a pin
+# can fix, apart from the reasoned allowlist (scripts/release/trivy-allowlist.txt).
+for entry in "${ALL_IMAGES[@]}"; do
+    if ! filter "$entry"; then continue; fi
+    IFS=':' read -r local_name _ <<< "$entry"
+    if docker image inspect "${local_name}:latest" > /dev/null 2>&1 \
+        && ! scripts/release/trivy_gate.sh --ignore-unfixed image "${local_name}:latest"; then
+        echo "ERR: ${local_name}:latest failed the vulnerability gate; nothing was pushed." >&2
+        exit 4
     fi
 done
 
