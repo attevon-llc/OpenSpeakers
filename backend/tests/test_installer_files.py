@@ -11,8 +11,8 @@ import yaml
 REPO = Path(__file__).resolve().parents[2]
 SETUP = REPO / "setup-openspeakers.sh"
 
-# Not in the release archive: written by the installer or by download-models.sh.
-MADE_ON_THE_MACHINE = {".env", "vibevoice-repo"}
+# Not in the release archive: settings and data that the installer or download-models.sh write.
+MADE_ON_THE_MACHINE = {".env", "audio_output", "model_store", "vibevoice-repo"}
 
 _VARIABLE = re.compile(r"\$\{[^{}:]+(?::-([^{}]*))?\}")
 
@@ -77,7 +77,6 @@ def test_every_path_the_compose_files_mount_is_there_after_install(script: str) 
     compose = {f for f in copied if re.fullmatch(r"docker-compose[\w.]*\.yml", f)}
     named = set().union(*(_paths_named(REPO / f) for f in compose))
     assert "configs" in named
-    made = {d for line in re.findall(r"^mkdir -p (.+)$", script, re.M) for d in line.split()}
     folders = {str(parent) for f in copied for parent in Path(f).parents}
-    missing = named - copied - folders - (made - folders) - MADE_ON_THE_MACHINE
+    missing = named - copied - folders - MADE_ON_THE_MACHINE
     assert not missing
