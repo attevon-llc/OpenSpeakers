@@ -83,3 +83,5 @@ def announce_queues(sender, **_kwargs) -> None:
     queues = sender.app.amqp.queues.consume_from
     presence.start_heartbeat(queues)
     preload.preload_kept(sender.app, queues)
+    if SCORING_QUEUE in queues:  # voiceprints for voices that have none (eval_tasks, by name)
+        sender.app.send_task("eval.backfill_voiceprints", queue=SCORING_QUEUE)

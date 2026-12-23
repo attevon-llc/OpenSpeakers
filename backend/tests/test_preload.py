@@ -76,7 +76,8 @@ def test_worker_ready_announces_the_queues_then_preloads(monkeypatch: pytest.Mon
     monkeypatch.setattr(presence, "start_heartbeat", lambda q: calls.append(("beat", list(q))))
     monkeypatch.setattr(preload, "preload_kept", lambda _app, q: calls.append(("load", list(q))))
     app = types.SimpleNamespace(
-        amqp=types.SimpleNamespace(queues=types.SimpleNamespace(consume_from={"tts.kokoro": None}))
+        amqp=types.SimpleNamespace(queues=types.SimpleNamespace(consume_from={"tts.kokoro": None})),
+        send_task=lambda *_args, **_kwargs: None,
     )
 
     announce_queues(sender=types.SimpleNamespace(app=app))
