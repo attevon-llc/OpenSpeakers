@@ -2,10 +2,11 @@
 
 services:
   gpu-base: !reset null
-  # A loaded tarball has no registry digest; package-offline.sh saves these two under their tags.
   postgres:
-    image: postgres:17.12-alpine
+    image: open_speakers-postgres:latest
+    build: !reset null
     pull_policy: never
+  # A loaded tarball has no registry digest; package-offline.sh saves it under its tag.
   redis:
     image: redis:8.12.2-alpine
     pull_policy: never

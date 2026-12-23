@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.registry import ASR_QUEUE, get_registry, queue_for
+from app.core.registry import ASR_QUEUE, SCORING_QUEUE, get_registry, queue_for
 from app.core.waits import run_waiting
 from app.db.models import JobStatus, TTSJob, VoiceProfile
 from app.models._ref_audio import AUDIO_MEDIA_TYPES
@@ -30,7 +30,8 @@ from app.services import transcription, voice_library
 from app.services.scoring import score_upload
 from app.services.speech import SpeechError, check_reference, require_worker
 from app.services.uploads import save_upload
-from app.services.voices import model_fit
+from app.services.voices import measure_speech, model_fit
+from app.tasks.eval_tasks import embed_voice
 from app.tasks.tts_tasks import clone_voice
 
 
@@ -157,6 +158,7 @@ def create_voice_profile(
         reference_text=ref_text_value,
         reference_text_status=ref_text_status,
     )
+    measure_speech(profile)
     asr = settings.AUTO_TRANSCRIBE_REFERENCES and transcription.worker_online()
     if settings.AUTO_TRANSCRIBE_REFERENCES and not asr and ref_text_status == "pending":
         transcription.mark_skipped(profile)
@@ -166,6 +168,8 @@ def create_voice_profile(
 
     # Dispatch embedding generation task (model-specific queue routing).
     clone_voice.apply_async(args=[str(profile.id)], queue=queue_for(model_id))
+    # Its voiceprint, so "Sounds like" can answer before the first clone.
+    embed_voice.apply_async(args=[str(profile.id)], queue=SCORING_QUEUE)
 
     # Dispatch auto-transcription unless the user pre-filled the transcript.
     # Sending args by name to keep the call site readable; the task lives in
@@ -193,8 +197,11 @@ def create_voice_from_job(
 ) -> VoiceProfileResponse:
     """Save a finished result, such as a designed voice, to the voice library."""
     profile = voice_library.profile_from_job(db, request.job_id, request.name, request.model_id)
+    measure_speech(profile)
+    db.commit()
     db.refresh(profile)
     clone_voice.apply_async(args=[str(profile.id)], queue=queue_for(request.model_id))
+    embed_voice.apply_async(args=[str(profile.id)], queue=SCORING_QUEUE)
     if settings.AUTO_TRANSCRIBE_REFERENCES and transcription.worker_online():
         from app.tasks.asr_tasks import align_reference
 
@@ -379,7 +386,7 @@ def delete_voice_profile(voice_id: uuid.UUID, db: Session = Depends(get_db)) -> 
     if not profile:
         raise HTTPException(status_code=404, detail="Voice profile not found")
 
-    # Delete files
+    # Delete files; the voiceprint rows go with the profile (ON DELETE CASCADE).
     for path_attr in ("reference_audio_path", "embedding_path"):
         path_str = getattr(profile, path_attr, None)
         if path_str:

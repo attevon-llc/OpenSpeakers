@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
+from pgvector.sqlalchemy import VECTOR
 from sqlalchemy import (
     JSON,
     BigInteger,
@@ -15,15 +16,20 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Identity,
+    Index,
     Integer,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+
+# ECAPA-TDNN voiceprints (app.eval.similarity). Another encoder with another size needs its own column.
+VOICEPRINT_DIM = 192
 
 
 class JobStatus(StrEnum):
@@ -42,8 +48,9 @@ class TTSJob(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     model_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     text: Mapped[str] = mapped_column(Text, nullable=False)
+    # Indexed for the voice list's similarity aggregate and the unlink on voice delete.
     voice_profile_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("voice_profiles.id"), nullable=True
+        UUID(as_uuid=True), ForeignKey("voice_profiles.id"), nullable=True, index=True
     )
     # Voice ID string (built-in voice slug or None)
     voice_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
@@ -81,6 +88,9 @@ class TTSJob(Base):
         "VoiceProfile", back_populates="jobs", lazy="select"
     )
 
+    # The job history, newest first (GET /api/tts/jobs).
+    __table_args__ = (Index("ix_tts_jobs_created_at_id", created_at.desc(), id.desc()),)
+
 
 class VoiceProfile(Base):
     """A saved cloned voice that can be reused across TTS jobs."""
@@ -110,6 +120,9 @@ class VoiceProfile(Base):
     reference_segments: Mapped[list | None] = mapped_column(JSON, nullable=True)
     # Further clips of the same voice: [{"id", "path", "reference_text"}].
     extra_references: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # Speech in the reference clip after the 24 kHz preparation (services.voices.speech_seconds), so a
+    # model's minimum is checked without decoding the clip; NULL until measured.
+    reference_speech_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -136,3 +149,56 @@ class ModelSetting(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
+
+
+class VoiceEmbedding(Base):
+    """A saved voice's voiceprint, one per encoder; the library is searched by it ("Sounds like")."""
+
+    __tablename__ = "voice_embeddings"
+
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), Identity(always=True), primary_key=True
+    )
+    voice_profile_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("voice_profiles.id", ondelete="CASCADE"), nullable=False
+    )
+    # Which model made the vector (app.eval.similarity.ENCODER).
+    encoder: Mapped[str] = mapped_column(String(64), nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(VECTOR(VOICEPRINT_DIM), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        # embeddings.get_voice and the upsert; also serves the foreign key.
+        UniqueConstraint("voice_profile_id", "encoder"),
+        # embeddings.nearest_voices: ORDER BY embedding <=> :q LIMIT :k. Default vchordrq options
+        # (one list), the documented choice under 100,000 rows.
+        Index(
+            "ix_voice_embeddings_embedding",
+            "embedding",
+            postgresql_using="vchordrq",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+    )
+
+
+class JobEmbedding(Base):
+    """The voiceprint of a cloned job's output, kept with its score."""
+
+    __tablename__ = "job_embeddings"
+
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), Identity(always=True), primary_key=True
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tts_jobs.id", ondelete="CASCADE"), nullable=False
+    )
+    encoder: Mapped[str] = mapped_column(String(64), nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(VECTOR(VOICEPRINT_DIM), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    # embeddings.put_job's upsert; also serves the foreign key. No vector index: no query needs one.
+    __table_args__ = (UniqueConstraint("job_id", "encoder"),)

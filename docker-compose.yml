@@ -98,14 +98,22 @@ services:
   postgres:
     <<: *service
     container_name: open_speakers-postgres
-    # Stays on 17: a new major needs a dump and restore of the existing volume.
-    image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    # PostgreSQL 18 with pgvector and VectorChord (voiceprints, migration 008); vchord is preloaded by
+    # the image's sample configuration, so no command is needed here.
+    build:
+      context: ./docker/postgres
+    image: open_speakers-postgres:latest
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-openspeakers}
       POSTGRES_USER: ${POSTGRES_USER:-openspeakers}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-openspeakers}
+    # From 18 the image keeps PGDATA in /var/lib/postgresql/18/docker and refuses a volume at the old
+    # /var/lib/postgresql/data (docker-library/postgres PR 1259). A 17 install upgrades its data with
+    # scripts/db/upgrade-postgres-18.sh, which reads the old postgres_data volume.
     volumes:
-      - postgres_data:/var/lib/postgresql/data/
+      - postgres18_data:/var/lib/postgresql
+    shm_size: 256m
+    stop_grace_period: 60s
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     healthcheck:
@@ -323,7 +331,10 @@ services:
         condition: service_healthy
 
 volumes:
+  # The PostgreSQL 17 data of 0.2.0 and earlier: no service mounts it, and it stays declared so compose
+  # never removes it before scripts/db/upgrade-postgres-18.sh has copied it.
   postgres_data:
+  postgres18_data:
   redis_data:
 
 networks:

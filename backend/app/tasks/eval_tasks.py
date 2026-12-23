@@ -1,16 +1,18 @@
 """Celery tasks for objective evaluation metrics (Phase 5).
 
-Currently provides ``compute_similarity`` — runs ECAPA-TDNN on the reference and
-generated audio for a completed cloned-voice TTS job and writes the cosine
-similarity (a float in [-1, 1]) to ``TTSJob.speaker_similarity``.
+``compute_similarity`` runs ECAPA-TDNN on the reference and generated audio of a completed
+cloned-voice TTS job and writes the cosine similarity (a float in [-1, 1]) to
+``TTSJob.speaker_similarity``. Both voiceprints are kept in the database (app.db.embeddings): the
+voice's is computed once and read back for every later job, the output's is stored with its score.
+``embed_voice`` and ``backfill_voiceprints`` give every saved voice its voiceprint, so the library
+can be searched by sound ("Sounds like").
 
-The task is best-effort: any failure (model download, decode error, missing
-files) is logged and the column is left ``None``. It must NEVER block or fail
-the originating TTS job.
+The tasks are best-effort: any failure (model download, decode error, missing files) is logged
+and the column is left ``None``. They must NEVER block or fail the originating TTS job.
 
-Runs on the ``tts.kokoro`` queue — the always-on worker-kokoro container is the
-designated home for the speechbrain dependency, so we piggyback there to avoid a
-separate eval worker.
+They run on the scoring queue (``tts.kokoro``): the always-on worker-kokoro container is the
+designated home for the speechbrain dependency, so we piggyback there to avoid a separate eval
+worker.
 """
 
 from __future__ import annotations
@@ -23,13 +25,17 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from app.core.celery import celery_app
-from app.core.config import settings
-from app.db.models import TTSJob, VoiceProfile
+from app.db import embeddings
+from app.db.models import VOICEPRINT_DIM, TTSJob, VoiceProfile
+from app.eval import similarity
 
 if TYPE_CHECKING:  # pragma: no cover — typing only
     from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
+
+# How far from unit length a voiceprint read from an old .npy file may be and still be imported.
+_NORM_TOLERANCE = 1e-3
 
 
 def _get_db() -> Session:
@@ -39,15 +45,12 @@ def _get_db() -> Session:
     return SessionLocal()
 
 
-def _resolve_reference_path(profile: VoiceProfile) -> str:
+def _resolve_reference_path(raw_path: str) -> str:
     """Return the path to the cleaned reference audio when available, else raw.
 
-    Phase 2 introduces a ``prepare_reference_to_file`` helper that returns a
-    cached, cleaned WAV. We try to use it so the embedding is computed on the
-    same audio the model heard. If the helper isn't available yet (parallel
-    Phase 2 work) we fall back to the raw upload path.
+    ``prepare_reference_to_file`` returns a cached, cleaned WAV, so the embedding is computed on
+    the same audio the model heard; if it fails we fall back to the raw upload path.
     """
-    raw_path = profile.reference_audio_path
     try:
         from app.models._ref_audio import prepare_reference_to_file
 
@@ -60,49 +63,107 @@ def _resolve_reference_path(profile: VoiceProfile) -> str:
     return raw_path
 
 
-def _embedding_cache_path(profile_id: uuid.UUID) -> Path:
-    return Path(settings.AUDIO_OUTPUT_DIR) / "voices" / "_embed" / f"{profile_id}.npy"
-
-
-def _load_or_compute_reference_embedding(
-    db: Session, profile: VoiceProfile, ref_audio_path: str
-) -> np.ndarray:
-    """Return the reference embedding, caching it on ``VoiceProfile.embedding_path``."""
-    from app.eval.similarity import speaker_embedding
-
-    cached_path = profile.embedding_path
-    if cached_path:
-        try:
-            cached = Path(cached_path)
-            if cached.exists() and cached.suffix == ".npy":
-                arr = np.load(cached).astype(np.float32, copy=False)
-                if arr.ndim == 1 and arr.size > 0:
-                    return arr
-        except Exception:
-            logger.warning("failed to load cached reference embedding %s; recomputing", cached_path)
-
-    emb = speaker_embedding(ref_audio_path)
-
-    target = _embedding_cache_path(profile.id)
+def _npy_voiceprint(path: str) -> np.ndarray | None:
+    """The voiceprint an older release cached in a .npy file, if it is a usable one."""
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        np.save(target, emb)
-        # Only overwrite embedding_path if the existing one isn't already a model-specific
-        # voice clone artefact (e.g. .pt / .pth from clone_voice). We treat .npy as ours.
-        existing = profile.embedding_path or ""
-        if not existing or existing.endswith(".npy"):
-            profile.embedding_path = str(target)
-            db.commit()
+        vector = np.load(path).astype(np.float32, copy=False)
     except Exception:
-        logger.warning("failed to persist reference embedding cache at %s", target, exc_info=True)
-    return emb
+        logger.info("voiceprint file %s is unreadable; recomputing", path)
+        return None
+    if (
+        vector.shape != (VOICEPRINT_DIM,)
+        or abs(float(np.linalg.norm(vector)) - 1.0) > _NORM_TOLERANCE
+    ):
+        logger.info(
+            "voiceprint file %s has shape %s or is not unit length; recomputing", path, vector.shape
+        )
+        return None
+    return vector
+
+
+def _fill_voice(voice_id: uuid.UUID) -> bool:
+    """Store the voice's voiceprint (and its speech length when unmeasured) if it has none.
+
+    A voiceprint cached in a ``.npy`` file by an older release is imported instead of recomputed,
+    and the file is then no longer named by ``embedding_path`` (the file itself stays). Returns
+    whether the voice has a voiceprint afterwards.
+    """
+    from app.services.voices import speech_seconds
+
+    db = _get_db()
+    try:
+        profile = db.get(VoiceProfile, voice_id)
+        if profile is None:
+            return False
+        has_voiceprint = embeddings.get_voice(db, voice_id, similarity.ENCODER) is not None
+        npy = profile.embedding_path if (profile.embedding_path or "").endswith(".npy") else None
+        raw_path = profile.reference_audio_path
+        measure = profile.reference_speech_seconds is None
+        # No transaction stays open across the decoding and the speaker model.
+        db.rollback()
+
+        vector = None
+        if not has_voiceprint:
+            vector = _npy_voiceprint(npy) if npy else None
+            if vector is None:
+                vector = similarity.speaker_embedding(_resolve_reference_path(raw_path))
+        seconds = None
+        if measure:
+            try:
+                seconds = speech_seconds(raw_path)
+            except Exception:
+                # The voiceprint is still worth keeping; the fit check falls back to decoding.
+                logger.info("voice %s: speech length not measured", voice_id, exc_info=True)
+
+        profile = db.get(VoiceProfile, voice_id)
+        if profile is None:
+            return False
+        if vector is not None:
+            embeddings.put_voice(db, voice_id, similarity.ENCODER, vector)
+        if npy and profile.embedding_path == npy:
+            profile.embedding_path = None
+        if seconds is not None:
+            profile.reference_speech_seconds = seconds
+        db.commit()
+        return True
+    finally:
+        db.close()
+
+
+@celery_app.task(name="eval.embed_voice")
+def embed_voice(voice_id: str) -> None:
+    """Give a new voice its voiceprint, so "Sounds like" can answer before its first clone."""
+    try:
+        _fill_voice(uuid.UUID(voice_id))
+    except Exception:
+        logger.warning("embed_voice: voice %s has no voiceprint", voice_id, exc_info=True)
+
+
+@celery_app.task(name="eval.backfill_voiceprints")
+def backfill_voiceprints() -> int:
+    """Give every voice without a voiceprint one; idempotent, sent once at worker start.
+
+    Voices saved before the voiceprint tables (migration 008) have none and no stored speech
+    length (migration 009); both are filled here. Returns how many voices were filled.
+    """
+    db = _get_db()
+    try:
+        voice_ids = [v.id for v in embeddings.voices_without_voiceprint(db, similarity.ENCODER)]
+    finally:
+        db.close()
+    filled = 0
+    for voice_id in voice_ids:
+        try:
+            filled += _fill_voice(voice_id)
+        except Exception:
+            logger.warning("backfill_voiceprints: voice %s skipped", voice_id, exc_info=True)
+    logger.info("backfill_voiceprints: %d of %d voices filled", filled, len(voice_ids))
+    return filled
 
 
 @celery_app.task(name="eval.reference_similarity")
 def reference_similarity(reference_path: str, sample_path: str) -> float:
     """Score an uploaded clip for the API, which has no speaker model of its own."""
-    from app.eval import similarity
-
     return float(similarity.reference_similarity(reference_path, sample_path))
 
 
@@ -156,35 +217,43 @@ def compute_similarity(job_id: str) -> None:
             )
             return
 
-        ref_path = _resolve_reference_path(profile)
+        voice_id, raw_path = profile.id, profile.reference_audio_path
+        stored = embeddings.get_voice(db, voice_id, similarity.ENCODER)
+        # No transaction stays open across the decoding and the speaker model.
+        db.rollback()
 
         try:
-            ref_emb = _load_or_compute_reference_embedding(db, profile, ref_path)
+            ref_emb = (
+                stored
+                if stored is not None
+                else similarity.speaker_embedding(_resolve_reference_path(raw_path))
+            )
         except Exception:
             logger.warning(
                 "compute_similarity: reference embedding failed for profile %s",
-                profile.id,
+                voice_id,
                 exc_info=True,
             )
-            job.speaker_similarity = None
-            db.commit()
             return
 
         try:
-            from app.eval.similarity import cosine_similarity, speaker_embedding
-
-            gen_emb = speaker_embedding(gen_path)
-            score = cosine_similarity(ref_emb, gen_emb)
+            gen_emb = similarity.speaker_embedding(gen_path)
+            score = similarity.cosine_similarity(ref_emb, gen_emb)
         except Exception:
             logger.warning(
                 "compute_similarity: generated-audio embedding failed for job %s",
                 job_id,
                 exc_info=True,
             )
-            job.speaker_similarity = None
-            db.commit()
             return
 
+        if stored is None:
+            embeddings.put_voice(db, voice_id, similarity.ENCODER, ref_emb)
+        embeddings.put_job(db, job_uuid, similarity.ENCODER, gen_emb)
+        job = db.get(TTSJob, job_uuid)
+        if job is None:
+            db.rollback()
+            return
         job.speaker_similarity = float(score)
         db.commit()
         logger.info("compute_similarity: job %s score=%.3f", job_id, score)

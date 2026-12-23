@@ -70,6 +70,7 @@ markers = [
     "slow: marks tests as slow (deselect with '-m \"not slow\"')",
     "integration: marks tests as integration tests",
     "unit: marks tests as unit tests",
+    "db: needs the openspeakers Postgres image (docker/postgres) and nothing else",
 ]
 
 [tool.mypy]

@@ -5,7 +5,7 @@
 
 [tier.unit]
 description = "Backend tests that need no server, weights or GPU (SQLite app, fakes), and their helpers."
-runs = "cd backend && pytest -m 'not integration'"
+runs = "cd backend && pytest -m 'not integration and not db'"
 needs = []
 paths = ["backend/tests/**"]
 markers = ["unit"]
@@ -16,12 +16,23 @@ runs = "docker compose exec backend pytest tests/ -m integration"
 needs = ["postgres", "redis", "backend", "worker-kokoro"]
 paths = [
     "backend/tests/test_generation.py",
-    "backend/tests/test_migrations.py",
     "backend/tests/test_smoke.py",
     "backend/tests/test_voices_api.py",
 ]
 # slow: the every-model matrix of test_generation.py (opt in with TEST_ALL_MODELS=1).
 markers = ["integration", "slow"]
+
+[tier.db]
+description = "Migrations, repositories and query plans on an empty database of their own, on the openspeakers Postgres image."
+runs = "cd backend && POSTGRES_HOST=<server> pytest tests -m db"
+needs = ["postgres"]
+paths = [
+    "backend/tests/test_migrations.py",
+    "backend/tests/test_postgres_image.py",
+    "backend/tests/test_voiceprint_repository.py",
+    "backend/tests/test_query_plans.py",
+]
+markers = ["db"]
 
 [tier.frontend]
 description = "Frontend library tests (vitest)."

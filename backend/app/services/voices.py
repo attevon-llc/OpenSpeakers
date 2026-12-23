@@ -29,6 +29,27 @@ def short_reference(path: str, minimum: float) -> str | None:
     return _too_short(path, file.stat().st_mtime if file.is_file() else 0.0, minimum)
 
 
+def speech_seconds(path: str) -> float:
+    """Seconds of speech in the clip after the preparation the models get (24 kHz, silence trimmed)."""
+    audio, sample_rate = _ref_audio.prepare_reference(path, 24000, min_seconds=0)
+    return len(audio) / sample_rate
+
+
+def measure_speech(profile: VoiceProfile) -> None:
+    """Store the clip's speech length on a new voice; an undecodable clip leaves it unmeasured."""
+    try:
+        profile.reference_speech_seconds = speech_seconds(profile.reference_audio_path)
+    except _ref_audio.ReferenceAudioError:
+        profile.reference_speech_seconds = None
+
+
+def _too_little_speech(profile: VoiceProfile, minimum: float) -> bool:
+    """The stored length when it was measured; else the clip is decoded once (cached), never stored."""
+    if profile.reference_speech_seconds is not None:
+        return profile.reference_speech_seconds < minimum
+    return short_reference(profile.reference_audio_path, minimum) is not None
+
+
 def unfit_reason(spec: ModelSpec, profile: VoiceProfile, ref_text: str | None = None) -> str | None:
     """Why the model cannot speak in this saved voice; None when it can.
 
@@ -43,7 +64,7 @@ def unfit_reason(spec: ModelSpec, profile: VoiceProfile, ref_text: str | None = 
     ):
         return "needs a transcript of the reference clip"
     minimum = spec.reference_min_seconds
-    if minimum is not None and short_reference(profile.reference_audio_path, minimum):
+    if minimum is not None and _too_little_speech(profile, minimum):
         return f"needs at least {minimum:g} s of speech in the reference clip"
     return None
 

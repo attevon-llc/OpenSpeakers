@@ -22,6 +22,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import __version__
@@ -30,6 +31,7 @@ from app.api.endpoints.system import router as system_router
 from app.api.router import api_router
 from app.api.websockets import ws_router
 from app.core.config import settings
+from app.core.database import POOL_TIMEOUT_SECONDS
 from app.core.registry import get_registry
 from app.middleware.origin_guard import OriginGuardMiddleware
 from app.middleware.request_id import RequestIDMiddleware
@@ -136,6 +138,14 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException) 
 @app.exception_handler(SettingsError)
 async def service_error_handler(request: Request, exc: SpeechError | SettingsError) -> JSONResponse:
     return _error(request, exc.status_code, exc.detail)
+
+
+@app.exception_handler(PoolTimeoutError)
+async def pool_timeout_handler(request: Request, _exc: PoolTimeoutError) -> JSONResponse:
+    """Every database connection is busy: a short wait, then a retry, not a 500."""
+    logger.warning("Database pool exhausted: %s %s", request.method, request.url.path)
+    headers = {"Retry-After": str(POOL_TIMEOUT_SECONDS)}
+    return _error(request, 503, "The server is busy; try again shortly", headers)
 
 
 @app.exception_handler(RequestValidationError)

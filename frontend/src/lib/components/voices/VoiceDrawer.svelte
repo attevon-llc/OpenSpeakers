@@ -4,14 +4,18 @@
   import { errorText } from '#lib/api/client.js';
   import { getAudioUrl } from '#lib/api/tts.js';
   import {
+    duplicateOf,
     getVoice,
     getVoiceAudioUrl,
+    NEW_VOICE_MS,
+    similarVoices,
     transcribeVoice,
     updateVoice,
+    type VoiceMatch,
     type VoiceProfile,
     type VoiceProfileUpdate,
   } from '#lib/api/voices.js';
-  import { formatTime } from '#lib/format.js';
+  import { formatTime, matchTier } from '#lib/format.js';
   import { Generation } from '#lib/generation.svelte.js';
   import { modelStore } from '#lib/stores/models.svelte.js';
   import { modelToUse } from '#lib/voices.js';
@@ -69,6 +73,36 @@
     };
   });
 
+  // "Sounds like": the closest saved voices by voiceprint. A new voice gets its voiceprint from the
+  // scoring worker shortly after it is saved, so the drawer asks again until it arrives.
+  let matches = $state<VoiceMatch[] | null>(null);
+  let matchError = $state(false);
+  const voiceId = $derived(voice.id);
+  const savedAt = $derived(Date.parse(voice.created_at));
+  const duplicate = $derived(duplicateOf(voice, matches, Date.now()));
+  const rated = $derived(
+    (matches ?? []).map((match) => ({ match, tier: matchTier(match.similarity) }))
+  );
+  $effect(() => {
+    const id = voiceId;
+    const young = Date.now() - savedAt < NEW_VOICE_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let tries = 0;
+    matches = null;
+    matchError = false;
+    const ask = async () => {
+      try {
+        const found = await similarVoices(id);
+        if (found !== null || !young || ++tries > 40) matches = found ?? [];
+        else timer = setTimeout(ask, 3000);
+      } catch {
+        matchError = true;
+      }
+    };
+    void ask();
+    return () => clearTimeout(timer);
+  });
+
   async function save(update: VoiceProfileUpdate) {
     try {
       onchange(await updateVoice(voice.id, update));
@@ -99,6 +133,37 @@
     <button type="button" class="btn btn-primary w-full" onclick={onuse}>Use this voice</button>
 
     <CardPlayer src={getVoiceAudioUrl(voice.id)} label="reference audio" />
+
+    {#if duplicate}
+      <p class="text-meta text-warn-text" role="status">
+        This voice sounds like {duplicate.name}, already in your library.
+      </p>
+    {/if}
+
+    <section class="space-y-1">
+      <h3 class="label">Sounds like</h3>
+      {#if matchError}
+        <p class="text-meta text-fg-2">Comparing voices is not available right now.</p>
+      {:else if matches === null}
+        <p class="text-meta text-fg-2">Comparing with your library...</p>
+      {:else}
+        <ul class="space-y-1">
+          {#each rated as { match, tier } (match.voice_id)}
+            <li class="flex items-center justify-between gap-2 text-meta">
+              <span class="min-w-0 truncate">{match.name}</span>
+              <span
+                class="chip {tier.chip} shrink-0"
+                title="Speaker similarity {match.similarity.toFixed(2)}"
+              >
+                {tier.label}
+              </span>
+            </li>
+          {:else}
+            <li class="text-meta text-fg-2">No other saved voice to compare yet.</li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
 
     <section class="space-y-1">
       <h3 class="label">Works with</h3>

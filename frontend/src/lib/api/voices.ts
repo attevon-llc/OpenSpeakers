@@ -1,3 +1,4 @@
+import { matchTier } from '../format';
 import { http } from './client';
 
 export type ReferenceTextStatus = 'pending' | 'ready' | 'failed' | 'manual';
@@ -125,4 +126,34 @@ export async function listBuiltinVoices(modelId: string): Promise<BuiltinVoice[]
 
 export function getVoiceAudioUrl(voiceId: string): string {
   return `/api/voices/${voiceId}/audio`;
+}
+
+/** A saved voice that sounds like another; ``similarity`` is the cosine of their voiceprints. */
+export interface VoiceMatch {
+  voice_id: string;
+  name: string;
+  similarity: number;
+}
+
+/** The closest other saved voices, most similar first; null while the voice has no voiceprint yet. */
+export async function similarVoices(voiceId: string, limit = 5): Promise<VoiceMatch[] | null> {
+  const res = await http.get<VoiceMatch[]>(`/voices/${voiceId}/similar`, {
+    params: { limit },
+    validateStatus: (status) => status === 200 || status === 409,
+  });
+  return res.status === 409 ? null : res.data;
+}
+
+/** How long after it was saved a voice is "new", for the duplicate hint. */
+export const NEW_VOICE_MS = 10 * 60_000;
+
+/** The library voice a newly saved voice duplicates: its closest match, when that is the same speaker. */
+export function duplicateOf(
+  voice: Pick<VoiceProfile, 'created_at'>,
+  matches: VoiceMatch[] | null,
+  now: number
+): VoiceMatch | null {
+  const first = matches?.[0];
+  const isNew = now - Date.parse(voice.created_at) < NEW_VOICE_MS;
+  return isNew && first && matchTier(first.similarity).label === 'Same speaker' ? first : null;
 }

@@ -1,5 +1,5 @@
 # Minimal CI that runs the same hooks as a developer's machine, on all files, both stages.
-# Actions are pinned by full commit SHA with the tag in a comment (resolved with `gh api` on 2026-12-17).
+# Actions are pinned by full commit SHA with the tag in a comment (resolved with `gh api` on 2026-12-17; the two docker/ build actions on 2026-12-22).
 # Add a test job (offline suite, coverage floor) and a changelog job beside this one as the repo needs them.
 name: ci
 
@@ -80,17 +80,9 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # PostgreSQL is the stack's own image (docker/postgres: pgvector and VectorChord), built below; the
+    # published one exists only after a release.
     services:
-      postgres:
-        image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
-        env:
-          POSTGRES_DB: openspeakers
-          POSTGRES_USER: openspeakers
-          POSTGRES_PASSWORD: openspeakers
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U openspeakers" --health-interval 5s --health-timeout 5s
-          --health-retries 12
       redis:
         image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
         ports: ["6379:6379"]
@@ -113,10 +105,29 @@ jobs:
             backend/requirements.txt
             backend/requirements.lock
             backend/requirements-dev.txt
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the PostgreSQL image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: docker/postgres
+          load: true
+          tags: openspeakers-postgres:ci
+          cache-from: type=gha,scope=postgres
+          cache-to: type=gha,scope=postgres,mode=max
+      - name: Start PostgreSQL
+        run: |
+          docker run -d --name postgres -p 5432:5432 --shm-size 256m \
+            -e POSTGRES_DB=openspeakers -e POSTGRES_USER=openspeakers -e POSTGRES_PASSWORD=openspeakers \
+            openspeakers-postgres:ci
+          timeout 60 bash -c 'until docker exec postgres pg_isready -q -h 127.0.0.1 -U openspeakers -d openspeakers; do sleep 1; done'
       - name: System libraries the backend image has (audio decoding)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libsndfile1
       - run: pip install -r requirements-dev.txt
       - name: Migrations
         run: alembic upgrade head
       - name: Unit tier
-        run: python -m pytest tests -m "not integration"
+        run: python -m pytest tests -m "not integration and not db"
+      # Migrations (fresh, round trip, alembic check), the image's extensions and every query plan, on
+      # the real server: nothing else in CI runs them.
+      - name: Database tier
+        run: python -m pytest tests -m db
