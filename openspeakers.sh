@@ -33,8 +33,8 @@
 # DATABASE
 #   ./openspeakers.sh db migrate          # Apply pending Alembic migrations
 #   ./openspeakers.sh db revision "msg"   # Generate a new migration file
-#   ./openspeakers.sh db backup           # Dump DB to backups/
-#   ./openspeakers.sh db restore backups/openspeakers_20260101_120000.sql
+#   ./openspeakers.sh db backup           # Dump DB to backups/ (custom format, voiceprints included)
+#   ./openspeakers.sh db restore backups/openspeakers_20260101_120000.dump
 #   ./openspeakers.sh db reset            # Drop + recreate DB (destructive!)
 #
 # DEVELOPMENT
@@ -433,6 +433,31 @@ workers_cmd() {
 # DATABASE COMMANDS
 #######################
 
+# The services that write to the database, and which of them run now (db_start_writers restarts them).
+DB_WRITERS_RUNNING=()
+db_stop_writers() {
+    local service
+    DB_WRITERS_RUNNING=()
+    for service in $(docker compose ps --services --status running); do
+        [[ "$service" == backend || "$service" == worker* ]] && DB_WRITERS_RUNNING+=("$service")
+    done
+    if [ ${#DB_WRITERS_RUNNING[@]} -gt 0 ]; then
+        docker compose stop "${DB_WRITERS_RUNNING[@]}"
+    fi
+    docker compose up -d --wait postgres
+}
+
+db_start_writers() {
+    local service others=()
+    docker compose up -d --wait backend
+    for service in "${DB_WRITERS_RUNNING[@]}"; do
+        [[ "$service" == backend ]] || others+=("$service")
+    done
+    if [ ${#others[@]} -gt 0 ]; then
+        docker compose up -d "${others[@]}"
+    fi
+}
+
 db_cmd() {
     local SUBCMD="${1:-}"
     shift || true
@@ -451,37 +476,39 @@ db_cmd() {
             ;;
         reset)
             log_header "Resetting Database"
-            log_warn "This will delete ALL job history, voice profiles, and audio output!"
+            log_warn "This deletes ALL job history and voice profiles (voiceprints included)."
+            log_info "Audio files in the audio output folder are kept."
             echo -n "Type 'yes' to confirm: "
             read -r confirm
             if [ "$confirm" != "yes" ]; then
                 log_info "Cancelled"
                 exit 0
             fi
-            docker compose stop backend worker worker-kokoro worker-fish worker-qwen3 worker-f5 worker-orpheus worker-dia 2> /dev/null || true
-            docker compose rm -f postgres 2> /dev/null || true
-            docker volume rm open_speakers_postgres_data 2> /dev/null || true
-            docker compose up -d postgres
-            sleep 5
-            docker compose exec -T backend alembic upgrade head
-            docker compose up -d backend
+            db_stop_writers
+            # The container's own POSTGRES_USER and POSTGRES_DB, as compose set them.
+            docker compose exec -T postgres sh -c \
+                'dropdb --force -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
+            # The backend applies the migrations when it starts.
+            db_start_writers
             log_success "Database reset complete"
             ;;
         backup)
             log_header "Backing Up Database"
             local TIMESTAMP
             TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-            local FILE="backups/openspeakers_${TIMESTAMP}.sql"
+            local FILE="backups/openspeakers_${TIMESTAMP}.dump"
             mkdir -p backups
-            docker compose exec -T postgres pg_dump \
-                -U "${POSTGRES_USER:-openspeakers}" \
-                "${POSTGRES_DB:-openspeakers}" > "$FILE"
+            if ! docker compose exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$FILE"; then
+                rm -f "$FILE"
+                log_error "Backup failed"
+                exit 1
+            fi
             log_success "Backup saved: $FILE"
             ;;
         restore)
-            local FILE="$1"
+            local FILE="${1:-}"
             if [ -z "$FILE" ]; then
-                log_error "Usage: db restore <backup-file.sql>"
+                log_error "Usage: db restore <backup-file.dump | backup-file.sql>"
                 exit 1
             fi
             if [ ! -f "$FILE" ]; then
@@ -489,9 +516,32 @@ db_cmd() {
                 exit 1
             fi
             log_header "Restoring Database"
-            docker compose exec -T postgres psql \
-                -U "${POSTGRES_USER:-openspeakers}" \
-                "${POSTGRES_DB:-openspeakers}" < "$FILE"
+            log_warn "This replaces the database with $FILE."
+            echo -n "Type 'yes' to confirm: "
+            read -r confirm
+            if [ "$confirm" != "yes" ]; then
+                log_info "Cancelled"
+                exit 0
+            fi
+            db_stop_writers
+            local status=0
+            case "$FILE" in
+                # Older backups were plain SQL; stop at the first error instead of half-applying.
+                *.sql)
+                    docker compose exec -T postgres sh -c \
+                        'psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" "$POSTGRES_DB"' < "$FILE" || status=$?
+                    ;;
+                *)
+                    docker compose exec -T postgres sh -c \
+                        'pg_restore --clean --if-exists --exit-on-error --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+                        < "$FILE" || status=$?
+                    ;;
+            esac
+            if [ "$status" -ne 0 ]; then
+                log_error "Restore of $FILE failed (exit $status); the backend and workers stay stopped."
+                exit 1
+            fi
+            db_start_writers
             log_success "Restored from $FILE"
             ;;
         *)
