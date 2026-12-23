@@ -25,8 +25,9 @@ SECURITY_PACKAGES=(aiohttp anyio certifi cryptography dnspython fastapi filelock
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-# Gradio is a demo-UI dependency of several model packages; inference does not import it.
-printf 'gradio\ngradio-client\n' > "$tmp/excludes"
+# Gradio is a demo-UI dependency of several model packages, and pre-commit a dev tool that s3tokenizer
+# (chatterbox-tts) declares as a dependency; inference imports neither.
+printf 'gradio\ngradio-client\npre-commit\n' > "$tmp/excludes"
 
 exempt=()
 for package in "${APP_PACKAGES[@]}" "${SECURITY_PACKAGES[@]}"; do
