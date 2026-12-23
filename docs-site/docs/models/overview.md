@@ -19,7 +19,7 @@ GPU memory figures are the registry's estimates. Language codes are those the re
 | `kokoro` | Live replies with built-in voices | `worker-kokoro` | 0.5 GB | en, fr, ja, zh, hi, pt, it, es | no | no | Apache-2.0 |
 | `vibevoice` | Low-latency streaming with preset voices | `worker` | 4.5 GB | en, de, fr, es, it, pt, nl, pl, ja, ko | no | yes | MIT (1) |
 | `vibevoice-1.5b` | Long multi-speaker audio in cloned voices | `worker` | 12 GB | en, zh | yes | no | MIT (1) |
-| `fish-speech-s2` | Expressive tags and 80+ languages | `worker-fish` | 8 GB | 83 languages | yes | yes | Fish Audio Research (non-commercial) |
+| `fish-speech-s2` | Expressive tags and 80+ languages | `worker-fish` | 22 GB | 83 languages | yes | yes | Fish Audio Research (non-commercial) |
 | `qwen3-tts` | Built-in speakers with a style instruction | `worker-qwen3` | 10 GB | en, zh, ja, ko, fr, de, es, pt, it, ru | yes | no | Apache-2.0 |
 | `f5-tts` | Fast, close voice clones in English and Chinese | `worker-f5` | 3 GB | en, zh | yes | no | CC-BY-NC-4.0 |
 | `chatterbox` | Close English clones with emotion control | `worker-f5` | 5 GB | en | yes | no | MIT |

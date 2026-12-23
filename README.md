@@ -137,7 +137,7 @@ The full registry, including optional variants, is [configs/models.yaml](configs
 | Kokoro 82M | `kokoro` | 0.5 GB | no | Apache-2.0 |
 | VibeVoice Realtime 0.5B | `vibevoice` | 4.5 GB | no | MIT (research-only wording on the card) |
 | VibeVoice 1.5B | `vibevoice-1.5b` | 12 GB | yes | MIT (research-only wording on the card) |
-| Fish Audio S2-Pro | `fish-speech-s2` | 8 GB | yes | Fish Audio Research (non-commercial) |
+| Fish Audio S2-Pro | `fish-speech-s2` | 22 GB | yes | Fish Audio Research (non-commercial) |
 | Qwen3 TTS 1.7B | `qwen3-tts` | 10 GB | yes | Apache-2.0 |
 | F5-TTS | `f5-tts` | 3 GB | yes | CC-BY-NC-4.0 |
 | Chatterbox | `chatterbox` | 5 GB | yes | MIT |

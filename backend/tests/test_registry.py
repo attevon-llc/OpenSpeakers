@@ -85,3 +85,30 @@ def test_a_kokoro_only_store_lists_only_kokoro(
     install(tmp_path / "only", "kokoro")
     monkeypatch.setattr(settings, "MODEL_STORE_ROOT", str(tmp_path / "only"))
     assert set(get_registry()) == {"kokoro"}
+
+
+def _class_estimates() -> dict[str, float]:
+    """Each model class's own memory figure, read from its source: importing it needs the worker's ML stack."""
+    import ast
+
+    estimates: dict[str, float] = {}
+    for spec_id, spec in get_registry().items():
+        module, _, name = spec.class_path.rpartition(".")
+        source = Path(__file__).parents[1] / (module.replace(".", "/") + ".py")
+        for node in ast.walk(ast.parse(source.read_text())):
+            if isinstance(node, ast.ClassDef) and node.name == name:
+                for item in node.body:
+                    target = getattr(item, "targets", [getattr(item, "target", None)])[0]
+                    if getattr(target, "id", "") == "vram_gb_estimate" and item.value is not None:
+                        estimates[spec_id] = ast.literal_eval(item.value)
+    return estimates
+
+
+def test_the_fit_check_and_each_model_agree_on_its_memory() -> None:
+    # The fit check reads the registry. Fish was listed at 8 GB but needs 22, so it was let onto a
+    # card with 15 GB free and ran out of memory instead of being refused.
+    estimates = _class_estimates()
+    assert estimates, "no class declares vram_gb_estimate: the scan is broken"
+    registry = get_registry()
+    wrong = {i: (registry[i].vram_gb, e) for i, e in estimates.items() if registry[i].vram_gb != e}
+    assert wrong == {}
