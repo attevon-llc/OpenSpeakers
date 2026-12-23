@@ -42,7 +42,8 @@ cd openspeakers
 
 The script checks Docker and the GPU, downloads the compose files of the latest release, writes
 `.env` with a random database password and that release's image tag, pulls the images and starts
-the stack. `OPENSPEAKERS_VERSION=0.2.0` picks another release.
+the stack. `OPENSPEAKERS_VERSION` picks another release. The script refuses a release older than
+these files, 0.2.0 included: until a newer one is published, build from source.
 
 ### Build from source
 

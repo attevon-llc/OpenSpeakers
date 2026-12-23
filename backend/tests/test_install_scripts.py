@@ -267,3 +267,23 @@ def test_an_installed_downloader_runs(box: Sandbox) -> None:
     )
 
     assert done.returncode == 0, done.stderr
+
+
+# -- the installer and releases -------------------------------------------------
+
+
+def test_setup_refuses_a_release_older_than_these_files(box: Sandbox) -> None:
+    done = box.setup(without=("docker-compose.multigpu.yml",))
+
+    assert done.returncode != 0
+    assert "Build from source" in done.stdout
+    assert list(box.install_dir.iterdir()) == []
+    assert not any(call.startswith("compose pull") for call in box.calls())
+
+
+def test_setup_installs_a_current_release(box: Sandbox) -> None:
+    done = box.setup()
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert env_line(box.install_dir / ".env", "VERSION") == "9.9.9"
+    assert "compose up -d" in box.calls()

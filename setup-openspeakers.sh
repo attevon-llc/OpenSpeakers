@@ -23,7 +23,7 @@
 # Environment variables:
 #   OPENSPEAKERS_DIR        Install directory (default: ./openspeakers)
 #   OPENSPEAKERS_UNATTENDED When non-empty, skip all interactive prompts
-#   OPENSPEAKERS_VERSION    Release to install, for example 0.2.0 (default: the latest release)
+#   OPENSPEAKERS_VERSION    Release to install, for example 0.3.0 (default: the latest release)
 #   OPENSPEAKERS_BRANCH     Take the files from this branch instead of a release (for testing)
 
 set -e
@@ -202,7 +202,7 @@ if [[ -n "${OPENSPEAKERS_BRANCH:-}" ]]; then
 else
     IMAGE_TAG="$(resolve_version)"
     if [[ -z "$IMAGE_TAG" ]]; then
-        print_error "Could not find the latest release. Set OPENSPEAKERS_VERSION, for example 0.2.0"
+        print_error "Could not find the latest release. Set OPENSPEAKERS_VERSION, for example 0.3.0"
         exit 1
     fi
     ARCHIVE="$GITHUB/archive/refs/tags/v${IMAGE_TAG}.tar.gz"
@@ -214,17 +214,22 @@ trap 'rm -rf "$SOURCE_DIR"' EXIT
 download_file "$ARCHIVE" "$SOURCE_DIR/source.tar.gz"
 tar -xzf "$SOURCE_DIR/source.tar.gz" -C "$SOURCE_DIR" --strip-components=1
 
-mkdir -p scripts/lib configs
-for file in docker-compose.yml docker-compose.prod.yml docker-compose.gpu.yml .env.example \
-    scripts/download-models.sh scripts/lib/env.sh; do
+# Every file is checked before one is copied: a release with another layout leaves the folder as it was.
+REQUIRED_FILES=(docker-compose.yml docker-compose.prod.yml docker-compose.gpu.yml
+    docker-compose.multigpu.yml .env.example scripts/download-models.sh scripts/lib/env.sh)
+for file in "${REQUIRED_FILES[@]}"; do
     if [[ ! -f "$SOURCE_DIR/$file" ]]; then
-        print_error "The release archive has no $file"
+        print_error "These files have no $file: they are older than this setup script."
+        echo "  Build from source instead: $GITHUB#build-from-source"
         exit 1
     fi
+done
+mkdir -p scripts/lib configs
+for file in "${REQUIRED_FILES[@]}"; do
     cp "$SOURCE_DIR/$file" "$file"
 done
 cp "$SOURCE_DIR"/configs/*.yaml configs/
-for file in docker-compose.multigpu.yml docker-compose.openwebui.yml docker-compose.offline.yml; do
+for file in docker-compose.openwebui.yml docker-compose.offline.yml; do
     if [[ -f "$SOURCE_DIR/$file" ]]; then
         cp "$SOURCE_DIR/$file" "$file"
     fi

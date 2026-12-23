@@ -4,12 +4,11 @@ description: Install OpenSpeakers with the setup script and Docker Hub images.
 
 # Install from published images
 
-:::caution The published release is older than these docs
+:::caution No published release matches these docs yet
 
-The latest published release is 0.2.0. These docs describe the current `main` branch, which names
-several settings and pages differently (for example, 0.2.0 has `MODEL_CACHE_DIR` where `main` has
-`MODEL_STORE_DIR`). Until a newer release is published,
-[build from source](build-from-source.md) to get what is described here.
+The latest published release is 0.2.0, whose files are older than the setup script: the script
+stops without installing it. Until a newer release is published,
+[build from source](build-from-source.md).
 
 :::
 
@@ -33,7 +32,7 @@ or the Compose plugin is missing.
 | Environment variable | Default | What it does |
 | --- | --- | --- |
 | `OPENSPEAKERS_DIR` | `openspeakers` | Install folder, created under the current one |
-| `OPENSPEAKERS_VERSION` | latest release | Release to install, for example `0.2.0` |
+| `OPENSPEAKERS_VERSION` | latest release | Release to install, for example `0.3.0` |
 | `OPENSPEAKERS_BRANCH` | unset | Take the files from a branch; the images are still the latest release and may not match |
 | `OPENSPEAKERS_UNATTENDED` | unset | Set to any value to skip the confirmation prompts |
 
