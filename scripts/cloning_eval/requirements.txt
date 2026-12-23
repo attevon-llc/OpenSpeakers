@@ -1,8 +1,8 @@
 # CPU-only venv of the cloning evaluation (scripts/cloning_eval/run.sh). Not used by any app image.
 --extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.8.0+cpu
-torchaudio==2.8.0+cpu
-torchcodec==0.7.0
+torch==2.10.0+cpu
+torchaudio==2.10.0+cpu
+torchcodec==0.10.0
 speechbrain==1.1.2
 pyannote.audio==4.0.4
 jiwer==4.0.0

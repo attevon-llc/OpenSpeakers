@@ -15,6 +15,7 @@ import pytest
 from app.core import registry
 from app.core.config import settings
 from app.core.registry import get_registry
+from tests.checkout import in_checkout
 from tests.model_store import touch
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "download-models.sh"
@@ -80,7 +81,15 @@ ALSO_LISTED = {"chatterbox": {"chatterbox-multilingual"}}
 def _download(model_id: str, store: Path) -> None:
     """Create the files the script would, from the commands its dry run prints."""
     output = subprocess.run(
-        ["bash", str(SCRIPT), "--dry-run", "--store-dir", str(store), "--models", model_id],
+        [
+            "bash",
+            str(in_checkout(SCRIPT)),
+            "--dry-run",
+            "--store-dir",
+            str(store),
+            "--models",
+            model_id,
+        ],
         check=True,
         capture_output=True,
         text=True,
@@ -115,3 +124,11 @@ def test_downloading_a_model_lists_that_model(
     _download(model_id, store)
     monkeypatch.setattr(settings, "MODEL_STORE_ROOT", str(store))
     assert set(get_registry()) == {model_id} | ALSO_LISTED.get(model_id, set())
+
+
+def test_without_the_checkout_the_failure_says_where_it_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(globals(), "SCRIPT", tmp_path / "scripts" / "download-models.sh")
+    with pytest.raises(pytest.fail.Exception, match="tier unit"):
+        _download("kokoro", tmp_path / "store")

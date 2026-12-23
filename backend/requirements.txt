@@ -1,4 +1,6 @@
-# API container dependencies. Worker images pin the same versions (backend/requirements-worker.txt).
+# API container runtime dependencies. Worker images pin the same versions (backend/requirements-worker.txt).
+# The image installs requirements.lock, resolved from this file; after a change run
+# scripts/lock-worker-requirements.sh. Dev tools are in requirements-dev.txt.
 
 # Web framework
 fastapi==0.168.3
@@ -10,6 +12,7 @@ websockets>=12.0
 sqlalchemy==2.1.10
 alembic==1.20.1
 psycopg[binary]==3.3.10
+pgvector==0.5.1
 
 # Validation and config
 pydantic==2.14.4
@@ -35,9 +38,3 @@ librosa>=0.11.0,<1  # used by app.models._ref_audio (silence trim) + /voices/{id
 # Utilities
 python-dotenv>=1.0.0
 nvidia-ml-py>=12.0.0  # GPU stats without torch (NVML wrapper)
-
-# Testing and linting (dev)
-pytest==9.2.0
-pytest-asyncio>=0.23.0
-ruff==0.17.8
-mypy==2.5.0

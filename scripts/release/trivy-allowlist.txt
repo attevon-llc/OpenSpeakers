@@ -1,3 +1,46 @@
 # Accepted vulnerability findings, one per line: `CVE-ID # reason`.
-# A line with no reason makes scripts/trivy_gate.sh fail. Review at every release and delete a
-# line when the fix ships. This file starts empty on purpose.
+# A line with no reason makes scripts/release/trivy_gate.sh fail. Review at every release and delete a
+# line when the fix ships.
+#
+# Common to the worker entries: a worker publishes no port and takes only text and audio from the API's
+# queue; it loads the fixed model ids of configs/models.yaml from a read-only store, with
+# HF_HUB_OFFLINE=1. "Pinned" means the resolver refuses the fixed version (checked 2026-12-22 with
+# scripts/lock-worker-requirements.sh's inputs).
+
+# transformers: pinned by VibeVoice (4.51.3, requirements-worker-main.txt), qwen-tts (==4.57.3),
+# fish-speech (<=4.57.3), parler-tts and chatterbox-tts (4.46.3).
+CVE-2024-11392 # transformers (f5): loading a MobileViTV2 checkpoint; no model here is one
+CVE-2024-11393 # transformers (f5): loading a MaskFormer checkpoint; no model here is one
+CVE-2024-11394 # transformers (f5): loading a Trax checkpoint; no model here is one
+CVE-2026-4372 # transformers (f5, fish, main, qwen3): needs a tampered config.json that fetches code from the Hub; the store is read-only and offline
+CVE-2026-5241 # transformers (f5, fish, main, qwen3): LightGlue loading path; no model here uses it
+CVE-2026-9856 # transformers (f5, fish, main, qwen3): file write from save_pretrained() of a hostile tokenizer; inference saves none
+CVE-2026-80047 # transformers (fish, main, qwen3): file write from load_custom_generate(); no code here or in the model packages passes custom_generate
+# transformers 5.25.0 needs huggingface-hub 2, which the model packages predate (the lock script caps it below 2).
+CVE-2026-145808 # transformers (every worker with it): the `transformers serve` command, which nothing runs
+
+# diffusers: pinned to 0.29.0 by chatterbox-tts 0.1.6.
+CVE-2026-44513 # diffusers (f5): DiffusionPipeline custom pipelines; the f5 worker's packages never use DiffusionPipeline
+CVE-2026-45804 # diffusers (f5): DiffusionPipeline custom pipelines; the f5 worker's packages never use DiffusionPipeline
+# f5 worker: cached-path (f5-tts) requires filelock<4, parler-tts 0.2.3 requires protobuf<5.
+CVE-2026-112940 # filelock (f5): ReadWriteLock only; nothing in the image uses it
+CVE-2026-0994 # protobuf (f5): json_format.ParseDict on hostile input; no request data is parsed as protobuf
+
+# Orpheus: vLLM 0.19.1 is the last release for torch 2.10 (0.20 needs torch 2.11 and CUDA 13), and it
+# holds starlette below 1.0 through prometheus-fastapi-instrumentator. The worker runs vLLM in process
+# (AsyncLLMEngine) on a text model: no vLLM or other HTTP server, no image or video input.
+CVE-2026-48818 # starlette (orpheus): StaticFiles on Windows; Linux container, no HTTP server
+CVE-2026-54283 # starlette (orpheus): form parsing limits of a server; no HTTP server
+CVE-2026-48746 # vllm (orpheus): authentication bypass of the vLLM API server, which is not run
+CVE-2026-114053 # vllm (orpheus): the API server's /tokenize endpoint; no server
+CVE-2026-114055 # vllm (orpheus): per-request multimodal processor arguments; no server, text model
+CVE-2026-115912 # vllm (orpheus): forged multimodal shared-memory handles in scale-out; one process, text model
+CVE-2026-115915 # vllm (orpheus): image decoding; no image input
+CVE-2026-41523 # vllm (orpheus): only under python -O or PYTHONOPTIMIZE, which the image does not set
+CVE-2026-54234 # vllm (orpheus): speculative decoding, which the engine arguments do not enable
+CVE-2026-55514 # vllm (orpheus): prompt embeddings sent to /v1/completions; no server
+CVE-2026-55574 # vllm (orpheus): regular expressions sent to the structured-outputs API; no server
+CVE-2026-59719 # vllm (orpheus): image loader memory; no image input
+
+# Documentation site (docs-site/): build-time only, not in any image of the app.
+CVE-2026-133245 # parse5: cheerio and hast-util-raw require ^7, the fix is 8.1.1; it parses only this repository's pages at build time

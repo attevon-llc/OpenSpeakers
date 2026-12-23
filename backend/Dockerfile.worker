@@ -16,7 +16,7 @@ RUN pip install --no-cache-dir --no-deps \
 # The Japanese dictionary is fetched on first use, which would fail offline and as non-root.
 RUN python -c "import pyopenjtalk; pyopenjtalk.g2p(chr(0x3042))"
 
-COPY --chown=appuser:appuser . .
+COPY --chown=appuser:appuser app ./app
 RUN --mount=type=bind,from=configs,target=/tmp/configs cp -R /tmp/configs /app/configs
 # The VibeVoice voice presets are read from /app/demo.
 RUN ln -s /opt/vibevoice/demo /app/demo

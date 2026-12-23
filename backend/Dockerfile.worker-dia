@@ -11,7 +11,7 @@ RUN pip install --no-cache-dir --no-deps -r /tmp/requirements.lock
 ARG DIA_COMMIT=876125e461a03b157ec905b0fe8b57a0f8b9e7a0
 RUN pip install --no-cache-dir --no-deps "git+https://github.com/nari-labs/dia.git@$DIA_COMMIT"
 
-COPY --chown=appuser:appuser . .
+COPY --chown=appuser:appuser app ./app
 RUN --mount=type=bind,from=configs,target=/tmp/configs cp -R /tmp/configs /app/configs
 
 USER 1000

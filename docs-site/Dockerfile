@@ -23,6 +23,8 @@ LABEL org.opencontainers.image.title="OpenSpeakers Documentation" \
 COPY --from=build /app/build /usr/share/nginx/html/OpenSpeakers
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 
+# The base image's user, named so that scanners can see it.
+USER 101
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \

@@ -45,6 +45,7 @@ nvidia-ml-py==13.620.70
 onnxruntime==1.32.0
 opentelemetry-api==1.46.2
 packaging==26.3
+pgvector==0.5.1
 platformdirs==4.16.0
 pooch==1.9.0
 prompt-toolkit==3.0.53

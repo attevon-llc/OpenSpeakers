@@ -111,6 +111,7 @@ ormsgpack==1.13.1
 packaging==26.3
 parso==0.8.8
 pexpect==4.9.0
+pgvector==0.5.1
 pillow==13.0.0
 platformdirs==4.16.0
 pooch==1.9.0

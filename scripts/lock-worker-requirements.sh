@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Regenerate backend/requirements-worker-*.lock from the matching .txt files (resolve only, installs
-# nothing). The images install the locks with --no-deps, so a lock is the whole environment. torch comes
-# from the base image and is never in a lock.
+# Regenerate the backend locks from their .txt files (resolve only, installs nothing):
+# requirements.lock (the API image) and requirements-worker-*.lock. The images install the locks with
+# --no-deps, so a lock is the whole environment. torch comes from the base image and is never in a lock.
 #
 # Every lock takes the newest releases up to CUTOFF, held back only by the constraints below. Orpheus is
 # the exception: its in-process vLLM is old, so its whole environment stays as of that vLLM.
@@ -15,9 +15,13 @@ CUTOFF=2026-12-20
 VLLM_ERA=2026-04-29
 # The app layer (requirements-worker.txt) is current in the Orpheus lock too.
 APP_PACKAGES=(alembic annotated-types billiard celery greenlet kombu
-    mako nvidia-ml-py psycopg psycopg-binary pydantic pydantic-core pydantic-settings python-dotenv
+    mako nvidia-ml-py pgvector psycopg psycopg-binary pydantic pydantic-core pydantic-settings python-dotenv
     redis sqlalchemy typing-extensions typing-inspection vine
     amqp packaging tzdata click-repl click-didyoumean click-plugins)
+# Also newer than the Orpheus era: packages with fixes for published vulnerabilities (yarl because the
+# fixed aiohttp requires it). What vLLM still holds back is in scripts/release/trivy-allowlist.txt.
+SECURITY_PACKAGES=(aiohttp anyio certifi cryptography dnspython fastapi filelock fsspec idna mcp multidict
+    opentelemetry-api pillow pyjwt python-multipart starlette transformers urllib3 yarl)
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -25,13 +29,14 @@ trap 'rm -rf "$tmp"' EXIT
 printf 'gradio\ngradio-client\n' > "$tmp/excludes"
 
 exempt=()
-for package in "${APP_PACKAGES[@]}"; do
+for package in "${APP_PACKAGES[@]}" "${SECURITY_PACKAGES[@]}"; do
     exempt+=(--exclude-newer-package "$package=$CUTOFF")
 done
 
-for input in requirements-worker-*.txt; do
+for input in requirements.txt requirements-worker-*.txt; do
     name="${input#requirements-worker-}"
     name="${name%.txt}"
+    [[ "$input" == requirements.txt ]] && name=api
     # torchcodec 0.10 is the build for torch 2.10; setuptools 81 dropped pkg_resources, which
     # resemble-perth and openai-whisper still import.
     printf 'torch==2.10.0\ntorchaudio==2.10.0\ntorchcodec==0.10.0\nsetuptools<81\n' > "$tmp/overrides"
@@ -61,5 +66,5 @@ for input in requirements-worker-*.txt; do
         --overrides "$tmp/overrides" --constraints "$tmp/constraints" --excludes "$tmp/excludes" \
         --no-emit-package torch --no-emit-package torchaudio \
         --custom-compile-command scripts/lock-worker-requirements.sh \
-        --no-annotate --output-file "requirements-worker-$name.lock" --quiet
+        --no-annotate --output-file "${input%.txt}.lock" --quiet
 done
