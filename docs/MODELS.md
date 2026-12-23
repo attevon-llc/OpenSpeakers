@@ -159,6 +159,8 @@ Runs of 2026-12-20 and 2026-12-21 on RTX-class hardware through the API and the 
 
 `cosyvoice-2` is clone-only; see 7.2.
 
+Orpheus 3B is listed at 10 GB of VRAM. It did not load under an 8 GB cap (vLLM had 0.25 GiB left for the KV cache and needs 0.88 GiB at a sequence length of 8192, so about 8.7 GB before the audio decoder) and did load under a 12 GB cap. The 10 GB figure lies between the two and was not itself run. The language checkpoints are the same size of model and carry the same figure, unmeasured.
+
 ### 7.2 Cloning (`scripts/cloning_eval/run.sh`)
 
 Four synthetic Kokoro references per model (US and GB, female and male), one text. A clone passes when its similarity beats a threshold taken from other-speaker scores (about 0.31 to 0.33 ECAPA, 0.41 to 0.47 WeSpeaker, per run) and its own source is the nearest reference. The ranges are lowest to highest over the four. Synthetic references are easier or harder than human ones in unknown ways, so do not read these as quality rankings.
