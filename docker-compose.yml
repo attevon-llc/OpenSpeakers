@@ -297,6 +297,8 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile.prod
+      args:
+        OS_PACKAGES_REFRESH: ${OS_PACKAGES_REFRESH:-initial}
     ports:
       - "${FRONTEND_PORT:-5200}:8080"
     healthcheck:
