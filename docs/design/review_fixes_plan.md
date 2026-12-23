@@ -246,3 +246,6 @@ New-user path (lane D, coordinator):
 
 Merge order: C, then E, then A (resolve frontend files by taking A's version and running
 Prettier), then B (then mypy on the merged tree), then D.
+
+Owner instruction (2026-12-22): the fresh-install test mounts the existing model store read-only
+(`MODEL_STORE_DIR` pointing at it) and runs `download-models.sh --dry-run`; it downloads no model.
