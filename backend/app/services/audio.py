@@ -8,6 +8,7 @@ from pathlib import Path
 # format -> (media type, ffmpeg output arguments; None = serve the WAV as it is)
 FORMATS: dict[str, tuple[str, tuple[str, ...] | None]] = {
     "mp3": ("audio/mpeg", ("-c:a", "libmp3lame", "-q:a", "2", "-f", "mp3")),
+    "ogg": ("audio/ogg", ("-c:a", "libvorbis", "-f", "ogg")),
     "wav": ("audio/wav", None),
     "opus": ("audio/ogg", ("-c:a", "libopus", "-f", "ogg")),
     "aac": ("audio/aac", ("-c:a", "aac", "-f", "adts")),
@@ -15,7 +16,7 @@ FORMATS: dict[str, tuple[str, tuple[str, ...] | None]] = {
     # OpenAI's pcm: headerless 24 kHz 16-bit little-endian mono.
     "pcm": ("audio/pcm", ("-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", "-f", "s16le")),
 }
-_TIMEOUT_SECONDS = 120
+TIMEOUT_SECONDS = 120
 
 
 class AudioConversionError(RuntimeError):
@@ -36,7 +37,7 @@ async def convert(source: Path, output_args: tuple[str, ...]) -> bytes:
         stderr=asyncio.subprocess.PIPE,
     )
     try:
-        async with asyncio.timeout(_TIMEOUT_SECONDS):
+        async with asyncio.timeout(TIMEOUT_SECONDS):
             output, error = await process.communicate()
     finally:
         if process.returncode is None:

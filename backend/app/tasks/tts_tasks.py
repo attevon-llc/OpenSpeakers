@@ -20,6 +20,7 @@ from app.core.config import settings
 from app.core.registry import get_registry, queue_for
 from app.db.models import JobStatus, TTSJob, VoiceProfile
 from app.models.base import GenerateRequest
+from app.services.audio import FORMATS, TIMEOUT_SECONDS
 from app.services.events import publish_progress as _pub
 from app.services.jobs import move_job
 from app.services.reference import fit_reference
@@ -189,13 +190,18 @@ def _save_audio(job_id: str, audio: bytes, audio_format: str, output_format: str
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / f"{job_id}.{audio_format}"
     path.write_bytes(audio)
-    codec = {"mp3": "libmp3lame", "ogg": "libvorbis"}.get(output_format)
-    if not codec or output_format == audio_format:
+    _media_type, encoder = FORMATS[output_format]
+    if encoder is None or output_format == audio_format:
         return path
     target = output_dir / f"{job_id}.{output_format}"
-    command = ["ffmpeg", "-y", "-i", str(path), "-codec:a", codec, str(target)]
-    if subprocess.run(command, capture_output=True, timeout=120).returncode != 0:
+    command = ["ffmpeg", "-y", "-i", str(path), *encoder, str(target)]
+    try:
+        failed = subprocess.run(command, capture_output=True, timeout=TIMEOUT_SECONDS).returncode
+    except subprocess.TimeoutExpired:
+        failed = True
+    if failed:
         logger.warning("Transcoding job %s to %s failed", job_id, output_format)
+        target.unlink(missing_ok=True)
         return path
     path.unlink(missing_ok=True)
     return target
