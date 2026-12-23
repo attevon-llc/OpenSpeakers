@@ -452,17 +452,21 @@ def download_audio(job_id: str, dest: Path) -> None:
         shutil.copyfileobj(resp, fh)
 
 
+def _chosen(model: dict, only: str, skip: str) -> bool:
+    """Whether ``--models`` and ``--skip`` keep the model."""
+    wanted = set(only.split(",")) if only else set()
+    return (not wanted or model["id"] in wanted) and model["id"] not in set(skip.split(","))
+
+
+def generation_targets(models: list[dict], only: str = "", skip: str = "") -> list[dict]:
+    """The listed models that speak with a built-in voice; one that needs a saved voice is refused
+    without it, so ``--cloning`` covers it."""
+    return [m for m in models if not m["requires_voice"] and _chosen(m, only, skip)]
+
+
 def cloning_targets(models: list[dict], only: str = "", skip: str = "") -> list[dict]:
     """The listed models that clone, narrowed by ``--models`` and ``--skip``."""
-    wanted = set(only.split(",")) if only else set()
-    skipped = set(skip.split(",")) if skip else set()
-    return [
-        m
-        for m in models
-        if m["supports_voice_cloning"]
-        and (not wanted or m["id"] in wanted)
-        and m["id"] not in skipped
-    ]
+    return [m for m in models if m["supports_voice_cloning"] and _chosen(m, only, skip)]
 
 
 def clone_language(model: dict) -> str:
@@ -763,16 +767,11 @@ def main() -> None:
     for m in models:
         print(f"  - {m['name']:25s} ({m['id']:20s}) queue={m['queue']}")
 
-    # Filter models if requested
-    if args.models:
-        selected = set(args.models.split(","))
-        models = [m for m in models if m["id"] in selected]
-        print(f"\nFiltered to {len(models)} models: {[m['id'] for m in models]}")
-
-    if args.skip:
-        skip_set = set(args.skip.split(","))
-        models = [m for m in models if m["id"] not in skip_set]
-        print(f"\nAfter skipping: {len(models)} models")
+    voiced = [m["id"] for m in models if m["requires_voice"]]
+    models = generation_targets(models, args.models, args.skip)
+    print(f"\nTesting {len(models)} models: {[m['id'] for m in models]}")
+    if voiced:
+        print(f"Need a saved voice, so tested by --cloning instead: {voiced}")
 
     # Test each model sequentially
     results: list[TestResult] = []

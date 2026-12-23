@@ -119,3 +119,21 @@ def test_a_language_checkpoint_clones_from_a_reference_in_its_language(
     _run(smoke, monkeypatch, listed, references, models="f5-tts,f5-tts-fr,f5-tts-de,f5-tts-ja")
 
     assert references == {"f5-tts": "en", "f5-tts-fr": "fr", "f5-tts-de": "en", "f5-tts-ja": "ja"}
+
+
+def test_a_model_that_needs_a_voice_is_left_to_the_cloning_run(
+    smoke: ModuleType, listed: list[dict]
+) -> None:
+    # The API refuses it without one (400), so the generation run would always fail it.
+    generated = {m["id"] for m in smoke.generation_targets(listed)}
+    cloned = {m["id"] for m in smoke.cloning_targets(listed)}
+    needs_voice = {m["id"] for m in listed if m["requires_voice"]}
+
+    assert needs_voice and not needs_voice & generated
+    assert needs_voice <= cloned
+    assert generated | cloned == {m["id"] for m in listed}
+
+
+def test_the_generation_run_honours_models_and_skip(smoke: ModuleType, listed: list[dict]) -> None:
+    chosen = smoke.generation_targets(listed, "kokoro,f5-tts,f5-tts-fr", "f5-tts")
+    assert [m["id"] for m in chosen] == ["kokoro"]

@@ -155,9 +155,9 @@ Runs of 2026-12-20 and 2026-12-21 on RTX-class hardware through the API and the 
 | Result | Models |
 | --- | --- |
 | Produced audio | `kokoro`, `vibevoice`, `vibevoice-1.5b`, `vibevoice-7b`, `fish-speech-s2`, `qwen3-tts`, `qwen3-voice-design`, `f5-tts`, `chatterbox`, `chatterbox-turbo`, `chatterbox-multilingual`, `orpheus-3b`, `parler-tts`, `dia-1b` |
-| Refused by the smoke test, which sent no voice to a clone-only model | `qwen3-tts-0.6b` (cloned fine in 7.2), `f5-tts-fr`, `-de`, `-es`, `-it`, `-ru`, `-ja` |
+| Need a saved voice, so the generation run leaves them to `--cloning` (7.2a) | `cosyvoice-2`, `qwen3-tts-0.6b`, `f5-tts-fr`, `-de`, `-es`, `-it`, `-ru`, `-ja` |
 
-`cosyvoice-2` is clone-only; see 7.2.
+The same 14 produced audio again on 2026-12-23, after the image and lock changes of that day.
 
 Orpheus 3B is listed at 10 GB of VRAM. It did not load under an 8 GB cap (vLLM had 0.25 GiB left for the KV cache and needs 0.88 GiB at a sequence length of 8192, so about 8.7 GB before the audio decoder) and did load under a 12 GB cap. The 10 GB figure lies between the two and was not itself run. The language checkpoints are the same size of model and carry the same figure, unmeasured.
 
