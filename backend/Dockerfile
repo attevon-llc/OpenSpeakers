@@ -20,9 +20,15 @@ EXPOSE 8080
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
 
 FROM base AS dev
+# git: tests of the repository guards create scratch repositories.
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
 # requirements-dev.txt constrains itself to /tmp/requirements.lock, copied in base.
 COPY requirements.txt requirements-dev.txt /tmp/
 RUN pip install --no-cache-dir -r /tmp/requirements-dev.txt
+# The overlay mounts the checkout at /repo. Tests resolve this link, so the repository around backend/
+# (scripts, installer, compose files) is beside them as on the host.
+RUN ln -s /repo/backend/tests /app/tests
 USER 1000
 
 FROM base AS runtime

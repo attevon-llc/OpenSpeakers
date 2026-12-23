@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.checkout import in_checkout
+
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "release" / "check_image_contents.sh"
 
 FAKE_DOCKER = """#!/bin/bash
@@ -58,7 +60,11 @@ def _check(
         "FAKE_IMAGE": str(root),
     }
     return subprocess.run(
-        ["bash", str(SCRIPT), image], env=env, capture_output=True, text=True, check=False
+        ["bash", str(in_checkout(SCRIPT)), image],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
     )
 
 

@@ -13,12 +13,11 @@ services:
     command: uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
     volumes:
       - ./backend/app:/app/app
-      - ./backend/tests:/app/tests
-      # test_version.py compares the app version with the project files
+      # The checkout, for the tests: /app/tests links into it (backend/Dockerfile, stage dev), and they
+      # read the scripts, installer, compose files and version around backend/.
+      - .:/repo:ro
+      # pytest takes its settings from here
       - ./pyproject.toml:/pyproject.toml:ro
-      - ./VERSION:/VERSION:ro
-      # tests run scripts: the downloader's dry run and the release checks
-      - ./scripts:/scripts:ro
       - ./backend/alembic:/app/alembic
       - ./backend/alembic.ini:/app/alembic.ini:ro
 
