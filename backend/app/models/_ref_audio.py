@@ -174,6 +174,15 @@ def _trim_silence(audio: np.ndarray) -> np.ndarray:
     return trimmed
 
 
+def warm_up() -> None:
+    """Compile librosa's numba kernels now, so the first clip uploaded does not wait for them.
+
+    A process compiles them on its first trim: 10 s on an idle machine, 50 s on a busy one.
+    """
+    tone = np.sin(np.linspace(0, 800 * np.pi, 22_050)).astype(np.float32)
+    _trim_silence(resample(tone, 22_050, 24_000))
+
+
 def _normalize_loudness(audio: np.ndarray, target_rms: float) -> np.ndarray:
     """Scale ``audio`` to the requested RMS, capping the gain to avoid clipping."""
     rms = float(np.sqrt(np.mean(audio.astype(np.float64) ** 2)))

@@ -273,3 +273,51 @@ def test_a_cut_recording_is_not_reported_as_its_full_length(
 
     with pytest.raises(ReferenceAudioError, match="at least 120 s long"):
         check_length(str(prepared))
+
+
+# -- the first upload does not pay for librosa's compile ------------------------------------
+
+
+def test_warm_up_runs_the_resample_and_trim_a_first_upload_would(monkeypatch) -> None:
+    from app.models import _ref_audio
+
+    calls: list[str] = []
+    real_resample, real_trim = _ref_audio.resample, _ref_audio._trim_silence
+    monkeypatch.setattr(
+        _ref_audio, "resample", lambda a, o, t: calls.append("resample") or real_resample(a, o, t)
+    )
+    monkeypatch.setattr(_ref_audio, "_trim_silence", lambda a: calls.append("trim") or real_trim(a))
+
+    _ref_audio.warm_up()
+
+    assert calls == ["resample", "trim"]
+
+
+def test_the_backend_warms_reference_audio_at_start_off_the_request_path(monkeypatch) -> None:
+    # librosa compiles its numba kernels on first use: 50 s on a busy machine, which the first
+    # voice upload after every restart used to wait for.
+    import asyncio
+    import threading
+
+    from app import main
+    from app.db import migrations
+    from app.models import _ref_audio
+
+    ran_in: list[str] = []
+    done = threading.Event()
+
+    def warm_up() -> None:
+        ran_in.append(threading.current_thread().name)
+        done.set()
+
+    monkeypatch.setattr(migrations, "run_migrations", lambda: None)
+    monkeypatch.setattr(_ref_audio, "warm_up", warm_up)
+
+    async def start() -> None:
+        async with main.lifespan(main.app):
+            pass
+
+    asyncio.run(start())
+
+    assert done.wait(10)
+    assert ran_in and ran_in[0] != threading.main_thread().name

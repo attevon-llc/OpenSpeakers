@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 import time
 from contextlib import asynccontextmanager
 
@@ -75,6 +76,11 @@ async def lifespan(_app: FastAPI):
 
     # A missing or invalid model registry must stop the start, not the first request.
     logger.info("Enabled models: %s", ", ".join(get_registry()))
+
+    # Off the request path, so the first voice upload does not wait for librosa's compile.
+    from app.models import _ref_audio
+
+    threading.Thread(target=_ref_audio.warm_up, daemon=True, name="reference-warm-up").start()
 
     logger.info("OpenSpeakers backend ready")
     yield
