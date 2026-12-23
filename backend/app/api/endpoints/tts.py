@@ -295,7 +295,8 @@ def get_batch_zip(batch_id: uuid.UUID, db: Session = Depends(get_db)) -> Streami
     audio_root = Path(settings.AUDIO_OUTPUT_DIR).resolve()
 
     zip_buf = io.BytesIO()
-    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+    # Stored, not deflated: audio barely shrinks and deflating it holds the request up.
+    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_STORED) as zf:
         for i, job in enumerate(jobs, 1):
             if not job.output_path:
                 continue
