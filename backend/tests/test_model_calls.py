@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import pickle
 import sys
 import types
 import wave
@@ -11,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from app.models import cosyvoice, dia_tts, f5_tts, qwen3_tts
+from app.models import cosyvoice, dia_tts, f5_tts, qwen3_tts, vibevoice
 from app.models._pcm import pcm16
 from app.models.base import GenerateRequest
 
@@ -351,3 +352,56 @@ def test_f5_output_over_full_scale_does_not_flip_sign(
     )
 
     assert _samples(result.audio_bytes) == CLIPPED
+
+
+class _Planted:
+    """Unpickling this writes a file: what a hostile .pt would do."""
+
+    def __init__(self, marker: Path) -> None:
+        self.marker = marker
+
+    def __reduce__(self):
+        return (Path.write_text, (self.marker, "ran"))
+
+
+def _unpickling_torch(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    loaded: list[Path] = []
+
+    def load(path, **_kwargs):
+        loaded.append(Path(path))
+        with open(path, "rb") as file:
+            return pickle.load(file)
+
+    _module(monkeypatch, "torch", load=load)
+    return loaded
+
+
+def test_vibevoice_loads_no_file_a_voice_id_points_at(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    marker, planted = tmp_path / "marker", tmp_path / "x.pt"
+    planted.write_bytes(pickle.dumps(_Planted(marker)))
+    monkeypatch.setattr(vibevoice, "VIBEVOICE_VOICES_DIR", tmp_path / "presets")
+    loaded = _unpickling_torch(monkeypatch)
+    model = vibevoice.VibeVoiceModel()
+    model._device = "cpu"
+
+    for voice_id in (str(planted), str(tmp_path / "x")):
+        assert model._resolve_voice(voice_id) is None
+
+    assert loaded == []
+    assert not marker.exists()
+
+
+def test_vibevoice_every_builtin_voice_loads_its_preset(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(vibevoice, "VIBEVOICE_VOICES_DIR", tmp_path)
+    for name in vibevoice.BUILTIN_VOICES.values():
+        (tmp_path / f"{name}.pt").write_bytes(pickle.dumps(name))
+    _unpickling_torch(monkeypatch)
+    model = vibevoice.VibeVoiceModel()
+    model._device = "cpu"
+
+    for voice_id, name in vibevoice.BUILTIN_VOICES.items():
+        assert model._resolve_voice(voice_id) == name
