@@ -24,7 +24,7 @@ without arguments for help. An install made with the setup script does not inclu
 | `workers status`, `workers logs [w]`, `workers restart [w]`, `workers rebuild <w>` | Work with workers |
 | `db backup`, `db restore <file>` | See [Backup and restore](backup-restore.md) |
 | `db migrate`, `db revision [msg]` | Apply or create database migrations |
-| `build [service]` | Build all images, or rebuild and restart one service |
+| `build [service]` | Build all images, or rebuild and restart one service. For `worker-kokoro` this builds `worker`, whose image it runs |
 | `shell [service]` | A shell in a container; `db` and `redis` open their command line clients |
 | `test [models\|backend\|frontend]` | Run tests; see [Testing](../developer-guide/testing.md) |
 | `gpu` | `nvidia-smi` |

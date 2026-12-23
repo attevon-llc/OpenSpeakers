@@ -54,10 +54,12 @@ git clone https://github.com/attevon-llc/OpenSpeakers.git
 cd OpenSpeakers
 cp .env.example .env              # set GPU_DEVICE_ID and MODEL_STORE_DIR if the defaults do not suit
 ./scripts/download-models.sh --models kokoro,asr,scoring
-docker compose up -d --build postgres redis backend frontend worker-kokoro worker-asr
+docker compose build worker backend frontend worker-asr
+docker compose up -d postgres redis backend frontend worker-kokoro worker-asr
 ```
 
-In a checkout, `./openspeakers.sh health` checks every service.
+`worker-kokoro` runs the image that the `worker` service builds, so build `worker` even though you
+do not start it. In a checkout, `./openspeakers.sh health` checks every service.
 
 The first build takes a while: the GPU worker image is about 10 GB. Build and start only the workers
 for the models you download; `docker compose up -d --build` builds all eight. To add a model later,
@@ -256,7 +258,7 @@ arguments for help.
 
 | Container | Celery queue | Models |
 | ----------- | -------------- | -------- |
-| `worker-kokoro` | `tts.kokoro` | Kokoro; also similarity scoring |
+| `worker-kokoro` | `tts.kokoro` | Kokoro; also similarity scoring. Runs the image `worker` builds |
 | `worker` | `tts` | VibeVoice |
 | `worker-fish` | `tts.fish-speech` | Fish Audio |
 | `worker-qwen3` | `tts.qwen3` | Qwen3 TTS |

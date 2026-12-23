@@ -144,6 +144,13 @@ compose_args() {
     [[ "$1" != true || "${ALLOWED_GPUS:-}" != *,* ]] || COMPOSE+=(-f docker-compose.multigpu.yml)
 }
 
+# rebuild <service>: build its image and recreate it, with COMPOSE as compose_args set it.
+# worker-kokoro has no build of its own: it runs the image `worker` builds.
+rebuild() {
+    [[ "$1" != worker-kokoro ]] || "${COMPOSE[@]}" build worker
+    "${COMPOSE[@]}" up -d --build "$1"
+}
+
 #######################
 # HARDWARE DETECTION
 #######################
@@ -407,7 +414,7 @@ workers_cmd() {
             if [ -n "$WORKER" ]; then
                 log_step "Rebuilding and restarting $WORKER..."
                 compose_args true
-                "${COMPOSE[@]}" up -d --build "$WORKER"
+                rebuild "$WORKER"
                 log_success "$WORKER rebuilt"
             else
                 log_error "Please specify a worker (e.g. worker, worker-kokoro, worker-fish)"
@@ -538,7 +545,7 @@ build_containers() {
 
     if [ -n "$SERVICE" ]; then
         log_step "Rebuilding $SERVICE..."
-        "${COMPOSE[@]}" up -d --build "$SERVICE"
+        rebuild "$SERVICE"
         log_success "$SERVICE rebuilt and restarted"
     else
         log_step "Building all containers..."

@@ -707,3 +707,83 @@ def test_setup_names_the_docker_group_when_docker_is_out_of_reach(box: Sandbox) 
     error = done.stdout[done.stdout.index("✗") :]
     assert "'docker' group" in error
     assert "usermod -aG docker" in error
+
+
+# -- worker-kokoro runs the image `worker` builds -------------------------------------
+
+PAGES = sorted(
+    str(path.relative_to(ROOT))
+    for pattern in (
+        "README.md",
+        "docs-site/docs/getting-started/*.md",
+        "docs-site/docs/configuration/*.md",
+        "docs-site/docs/operations/commands.md",
+    )
+    for path in ROOT.glob(pattern)
+)
+
+
+def command_blocks(page: str) -> list[str]:
+    """The fenced code blocks of a page, or the landing page's quick start command."""
+    text = (ROOT / page).read_text()
+    if page.endswith(".ts"):
+        command = text[text.index("command:") : text.index("guideLabel:")]
+        literals = re.findall(r"'([^']*)'|`([^`]*)`", command)
+        joined = "".join(single or template for single, template in literals)
+        return [joined.replace("\\\\\\n", " ").replace("\\n", "\n")]
+    return re.findall(r"^```\w*\n(.*?)^```", text, re.MULTILINE | re.DOTALL)
+
+
+def unbuilt_services(block: str, services: dict[str, Any]) -> set[str]:
+    """Services the block starts whose image none of its commands builds."""
+    builder = {
+        name: next(n for n, s in services.items() if "build" in s and s["image"] == svc["image"])
+        for name, svc in services.items()
+        if svc.get("pull_policy") == "never"
+    }
+    built: set[str] = set()
+    missing: set[str] = set()
+    for verb, rest in re.findall(r"^docker compose (build|up)\b([^\n#&]*)", block, re.MULTILINE):
+        named = {word for word in rest.split() if word in services}
+        named = named or set(services)
+        built |= {name for name in named if "build" in services[name]}
+        if verb == "up":
+            missing |= {name for name in named if name in builder and builder[name] not in built}
+    return missing
+
+
+def test_a_command_list_without_the_builder_is_caught(box: Sandbox) -> None:
+    services = box.config(box.repo, "docker-compose.yml")["services"]
+
+    assert unbuilt_services("docker compose up -d --build backend worker-kokoro\n", services) == {
+        "worker-kokoro"
+    }
+    assert (
+        unbuilt_services("docker compose up -d --build worker worker-kokoro\n", services) == set()
+    )
+
+
+@pytest.mark.parametrize("page", [*PAGES, "docs-site/site.config.ts"])
+def test_documented_commands_build_what_they_start(box: Sandbox, page: str) -> None:
+    services = box.config(box.repo, "docker-compose.yml")["services"]
+
+    for block in command_blocks(page):
+        assert unbuilt_services(block, services) == set(), block
+
+
+def test_the_landing_page_quick_start_is_read() -> None:
+    [block] = command_blocks("docs-site/site.config.ts")
+
+    assert "\ndocker compose build worker backend frontend worker-asr\n" in block
+    assert re.search(r"^docker compose up -d .*worker-kokoro", block, re.MULTILINE), block
+
+
+@pytest.mark.parametrize("command", [("build",), ("workers", "rebuild")])
+def test_rebuilding_kokoro_builds_the_worker_image(box: Sandbox, command: tuple[str, ...]) -> None:
+    (box.repo / ".env").write_text("COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml\n")
+
+    done = box.run("openspeakers.sh", *command, "worker-kokoro")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    acted = [call for call in box.calls() if call.startswith(("compose build", "compose up"))]
+    assert acted == ["compose build worker", "compose up -d --build worker-kokoro"]
