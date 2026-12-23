@@ -37,6 +37,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Images are pinned and run as non-root, each worker's Python environment is locked, and the
   frontend runs on SvelteKit 3, Vite 8 and Tailwind 4.
 - Idle models unload after 300 seconds by default.
+- A model is listed only when its weights are in the model store, so a fresh install shows only
+  what it downloaded. Orpheus 3B states the 10 GB it needs, and without a cap takes that share of
+  the card.
+- `.env.example` builds the images from the checkout; the development overlay is opt-in.
+  `setup-openspeakers.sh` installs one release's compose files with that release's images and a
+  random database password. The unused `SECRET_KEY` setting is gone.
+- Prettier, ESLint, knip and mypy gate commits and pushes; CI also runs the frontend tests and
+  build and the backend unit tier on a clean database.
+- Database constraints are named by convention, and the migrations are tested on an empty
+  database. The tests delete the jobs they create.
 
 ### Fixed
 
@@ -60,6 +70,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Chatterbox cloning with references in double precision, and short references are refused up front.
 - The CosyVoice and Chatterbox workers could not save audio; Fish and Dia failed to load
   tensorboard with a mismatched protobuf.
+- A model whose worker is not running shows as offline, and requests for it fail at once with 503
+  instead of waiting in the queue forever; voice creation skips transcription when the speech-to-
+  text worker is down.
+- The quick start built every GPU image and Docker could leave root-owned empty folders; it now
+  starts only the workers for the downloaded models, and `download-models.sh` creates the folders.
 
 ## [0.2.0] — 2026-04-29
 
