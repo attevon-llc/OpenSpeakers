@@ -37,7 +37,9 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
 # ── Configuration ───────────────────────────────────────────────────────────
 
 BASE_URL = os.environ.get("OPENSPEAKERS_API_URL", "http://localhost:8080/api")
-DEFAULT_TIMEOUT = 300  # 5 minutes per model (includes hot-swap load time)
+# The server's own limit for a session, load included (MAX_GENERATION_SECONDS): a cold load from
+# a network model store on a busy machine took 4.5 min of Fish's 5, so a lower one failed a healthy job.
+DEFAULT_TIMEOUT = 900
 POLL_INTERVAL = 3  # seconds between status polls
 TEST_TEXT = "Hello, this is a comprehensive test of the text to speech system."
 
