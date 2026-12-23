@@ -7,7 +7,7 @@ from celery.signals import celeryd_after_setup, worker_ready
 from kombu import Queue
 
 from app.core.config import settings
-from app.core.registry import ASR_QUEUE, queue_names
+from app.core.registry import ASR_QUEUE, SCORING_QUEUE, queue_names
 from app.gpu import presence
 
 logger = logging.getLogger(__name__)
@@ -46,10 +46,8 @@ celery_app.conf.update(
     task_routes={
         "app.tasks.tts_tasks.generate_tts": {"queue": "tts"},
         "app.tasks.tts_tasks.clone_voice": {"queue": "tts"},
-        # Speaker-similarity scoring runs on worker-kokoro (the always-on
-        # container that ships with speechbrain installed).
-        "eval.compute_similarity": {"queue": "tts.kokoro"},
-        "eval.reference_similarity": {"queue": "tts.kokoro"},
+        "eval.compute_similarity": {"queue": SCORING_QUEUE},
+        "eval.reference_similarity": {"queue": SCORING_QUEUE},
         # Reference-audio auto-transcription runs on the dedicated worker-asr
         # container (CPU by default; flip to GPU via WHISPER_DEVICE).
         "asr.transcribe_reference": {"queue": "tts.asr"},

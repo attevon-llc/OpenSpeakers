@@ -17,7 +17,7 @@ from pathlib import Path
 
 from app.core.celery import celery_app
 from app.core.config import settings
-from app.core.registry import get_registry, queue_for
+from app.core.registry import SCORING_QUEUE, get_registry
 from app.db.models import JobStatus, TTSJob, VoiceProfile
 from app.models.base import GenerateRequest
 from app.services.audio import FORMATS, TIMEOUT_SECONDS
@@ -214,7 +214,7 @@ def _score_similarity(job: TTSJob) -> None:
     try:
         from app.tasks.eval_tasks import compute_similarity
 
-        compute_similarity.apply_async(args=[str(job.id)], queue=queue_for("kokoro"))
+        compute_similarity.apply_async(args=[str(job.id)], queue=SCORING_QUEUE)
     except Exception:
         logger.exception("Failed to dispatch similarity task for job %s", job.id)
 

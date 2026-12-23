@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import subprocess
+import uuid
 from pathlib import Path
 
 import pytest
 
 from app.core.config import settings
+from app.db.models import TTSJob
 from app.services.audio import FORMATS
-from app.tasks import tts_tasks
+from app.tasks import eval_tasks, tts_tasks
 
 
 @pytest.fixture
@@ -73,3 +75,19 @@ def test_no_transcode_for_the_format_it_already_has(
 
     assert tts_tasks._save_audio("job", b"RIFF", "wav", "wav") == output_dir / "job.wav"
     assert commands == []
+
+
+@pytest.mark.parametrize("enabled", ["", "f5-tts"])
+def test_scoring_is_queued_whether_or_not_kokoro_is_enabled(
+    monkeypatch: pytest.MonkeyPatch, enabled: str
+) -> None:
+    sent: list[str] = []
+    monkeypatch.setattr(settings, "ENABLED_MODELS", enabled)
+    monkeypatch.setattr(
+        eval_tasks.compute_similarity, "apply_async", lambda **task: sent.append(task["queue"])
+    )
+    job = TTSJob(id=uuid.uuid4(), voice_profile_id=uuid.uuid4(), output_path="/tmp/out.wav")
+
+    tts_tasks._score_similarity(job)
+
+    assert sent == ["tts.kokoro"]
