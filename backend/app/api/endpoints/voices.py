@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import uuid
 from pathlib import Path
 
@@ -14,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.registry import ASR_QUEUE, get_registry, queue_for
+from app.core.waits import run_waiting
 from app.db.models import JobStatus, TTSJob, VoiceProfile
 from app.models._ref_audio import AUDIO_MEDIA_TYPES
 from app.schemas.voices import (
@@ -27,15 +27,11 @@ from app.schemas.voices import (
     _normalise_reference_text,
 )
 from app.services import transcription, voice_library
+from app.services.scoring import score_upload
 from app.services.speech import SpeechError, check_reference, require_worker
 from app.services.uploads import save_upload
 from app.services.voices import model_fit
-from app.tasks.eval_tasks import reference_similarity
 from app.tasks.tts_tasks import clone_voice
-
-logger = logging.getLogger(__name__)
-
-_SCORE_TIMEOUT_SECONDS = 60
 
 
 def _response(profile: VoiceProfile) -> VoiceProfileResponse:
@@ -344,7 +340,7 @@ def retranscribe_voice_profile(
 
 
 @router.post("/{voice_id}/test", response_model=SimilarityTestResponse)
-def test_voice_similarity(
+async def test_voice_similarity(
     voice_id: uuid.UUID,
     audio: UploadFile = File(...),
     db: Session = Depends(get_db),
@@ -353,26 +349,7 @@ def test_voice_similarity(
 
     Scored by the Kokoro worker, which has the speaker model; 503 if it does not answer.
     """
-    profile = db.get(VoiceProfile, voice_id)
-    if not profile:
-        raise HTTPException(status_code=404, detail="Voice profile not found")
-
-    # The worker reads the clip from the shared audio volume.
-    folder = Path(settings.AUDIO_OUTPUT_DIR).resolve() / "voices"
-    folder.mkdir(parents=True, exist_ok=True)
-    sample = save_upload(audio, folder / f"test_{uuid.uuid4().hex}", settings.MAX_UPLOAD_MB)
-
-    try:
-        result = reference_similarity.apply_async(
-            args=[profile.reference_audio_path, str(sample)], queue=queue_for("kokoro")
-        )
-        similarity = result.get(timeout=_SCORE_TIMEOUT_SECONDS)
-    except Exception as exc:  # timeout, broker or the worker's own error
-        logger.warning("Similarity test of voice %s failed: %s", voice_id, exc)
-        raise HTTPException(status_code=503, detail="Speaker scoring is not available") from exc
-    finally:
-        sample.unlink(missing_ok=True)
-
+    similarity = await run_waiting(score_upload, db, voice_id, audio)
     return SimilarityTestResponse(similarity=similarity)
 
 
