@@ -46,6 +46,12 @@ port.
 
 The base URL is then `http://openspeakers-api:8080/v1`.
 
+## Host names
+
+Open WebUI calls the API from its server, so it can use any address that reaches OpenSpeakers. A
+**browser** is stricter: to open the web UI or the API by a host name, list the name in
+`ALLOWED_HOSTS` (see [Browser access](../api-reference/overview.md#browser-access)).
+
 ## Token
 
 Set `API_TOKEN` in OpenSpeakers to require `Authorization: Bearer <token>` on `/v1`. It does not
