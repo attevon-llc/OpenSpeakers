@@ -74,6 +74,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A first start of PostgreSQL on a slow machine could be called unhealthy before it finished
   creating its database, which stopped the install.
+- A model load that never returned (Fish, after running out of GPU memory) hung its worker for
+  good; the time limit now ends it and fails the job.
+- Fish S2-Pro was listed at 8 GB but needs 22 GB, so it could start on a card without room for it.
 - The first voice saved after a start could take up to a minute while librosa compiled; the
   backend now does that when it starts.
 - Container names follow the compose project, so a second install beside the first does not clash.
