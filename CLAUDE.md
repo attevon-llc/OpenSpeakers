@@ -34,6 +34,13 @@ Public user docs are the Docusaurus site in `docs-site/`; change them with the b
   `docs/API.md` is its guide. `/api/tts/script` takes up to 4 speakers, `/api/tts/batch` up to 100 lines.
 - Job WebSocket messages `/ws/jobs/{id}` by `type`: `status`, `progress` (`step` is `model_loading` or
   `generating`), `audio_chunk`, `complete`, `error` (`api/websockets.py`). Cancel (`DELETE /api/tts/jobs/{id}`) marks the job and revokes the Celery task.
+- PostgreSQL 18 from `docker/postgres` (pgvector + VectorChord, runs as uid 999). Voiceprints and job
+  scores are rows (`voice_embeddings`, `job_embeddings`, `app/db/embeddings.py`), never files;
+  `/api/voices/{id}/similar` is a vector query. `scripts/db/upgrade-postgres-18.sh` moves a 17 volume.
+- `middleware/origin_guard.py` refuses browser requests from other sites and public host names not in
+  `ALLOWED_HOSTS`; LAN names (no dot, `.local`, `.lan`...) and IPs pass. Non-browser callers pass.
+- Runtime images hold only what runs; tests and lint tools are in `backend/Dockerfile`'s `dev` stage
+  (the overlay builds it). `scripts/release/check_image_contents.sh` checks built images.
 
 ## Adding a model
 
@@ -51,8 +58,9 @@ Public user docs are the Docusaurus site in `docs-site/`; change them with the b
 
 - `docker compose up -d` (`COMPOSE_FILE` in `.env` picks the files); without a GPU:
   `docker compose up postgres redis backend frontend`.
-- Tests need the development overlay (`docker-compose.override.yml` in `COMPOSE_FILE`; it mounts
-  `backend/tests`): `docker compose exec backend pytest tests/ -v`. Smoke: `python3 scripts/test_all_models.py`.
+- Tests need the development overlay (`docker-compose.override.yml` in `COMPOSE_FILE`; it builds the
+  `dev` image and mounts the checkout), as does `./openspeakers.sh test`:
+  `docker compose exec backend pytest tests/ -v`. Smoke: `python3 scripts/test_all_models.py`.
   Cloning scores: `scripts/cloning_eval/run.sh`.
 - Migrations apply on backend startup; new one:
   `docker compose exec backend alembic revision --autogenerate -m "description"`.

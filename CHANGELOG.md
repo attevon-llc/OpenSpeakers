@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Automated cloning evaluation (`scripts/cloning_eval/run.sh`): clones preset voices with each
   cloning model and scores them on the CPU with ECAPA and pyannote WeSpeaker against a threshold
   taken from the other-speaker scores, with word error rates.
+- Voiceprints are stored in PostgreSQL (pgvector with a VectorChord index), with each job's
+  score. A voice's drawer names the saved voices it sounds like (`GET /api/voices/{id}/similar`).
+- `./openspeakers.sh db backup`, `db restore` and `db reset`.
+- A documentation site in `docs-site/` (Docusaurus), published to GitHub Pages.
 
 ### Changed
 
@@ -47,13 +51,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   build and the backend unit tier on a clean database.
 - Database constraints are named by convention, and the migrations are tested on an empty
   database. The tests delete the jobs they create.
+- PostgreSQL 18 with pgvector and VectorChord, in its own image that runs as the postgres user.
+- Images hold only what runs: no tests, dev tools, lock files or upstream git history. The test
+  and lint tools live in a `dev` stage that the development overlay builds, and
+  `scripts/release/check_image_contents.sh` checks every release image.
+- A standby model that is kept loaded (Kokoro) loads when its worker starts, so the first request
+  does not wait for it.
+- The installer refuses a release older than its layout, runs without a GPU, writes this machine's
+  names to `ALLOWED_HOSTS` and generates `API_TOKEN`.
 
 ### Fixed
 
 - Unloading VibeVoice 7B restarts its worker, which gives back about 18 GB of GPU memory.
 - An error on the generation thread of Orpheus or CosyVoice fails the job instead of hanging it.
-- The backend image carries `VERSION` and `pyproject.toml`, so its version test passes without the
-  development override.
 - GPU handling: one lease per card, no stuck lease or load state, cards mapped by PCI bus order,
   and model threads kept on the chosen card.
 - Jobs end correctly, including those a stopped worker left running.
@@ -75,6 +85,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   text worker is down.
 - The quick start built every GPU image and Docker could leave root-owned empty folders; it now
   starts only the workers for the downloaded models, and `download-models.sh` creates the folders.
+- Another website open in the same browser could drive the API: cross-site writes are refused
+  (403), a host name only public DNS serves needs `ALLOWED_HOSTS` (400), and WebSockets check
+  their origin. Scripts and server-side apps such as Open WebUI are not affected.
+- Reference audio is decoded within a size and length bound, and one `MAX_UPLOAD_MB` limit applies
+  to the API, nginx and the UI, which says so before uploading.
+- Requests that would wait for a worker get 503 with `Retry-After` when every slot is busy, instead
+  of tying up the API; `/health` stays fast.
+- Cancelling a job stops its task; the voice list loads in one query; search treats `%` and `_` as
+  text; Dia and F5-TTS clip loud output instead of wrapping it.
+
+### Upgrading from 0.2.0
+
+- **Database:** 0.3.0 runs PostgreSQL 18 in a new volume. Run `scripts/db/upgrade-postgres-18.sh`
+  once: it dumps the 0.2.0 database, restores it into the new volume and compares row counts. The
+  old `postgres_data` volume and the dump in `backups/` are kept until you remove them.
+- **Voiceprints:** the scoring worker computes a voiceprint for each saved voice from its reference
+  audio when it first starts. The `.npy` files 0.2.0 wrote next to the voices are no longer read and
+  can be deleted; the next release drops the code that skips them.
+- **Settings:** `MODEL_CACHE_DIR` is now `MODEL_STORE_DIR`. Set `API_TOKEN` to protect `/v1` and give
+  Open WebUI the same value. Set `ALLOWED_HOSTS` only for a public host name, such as a domain in
+  front of a reverse proxy.
 
 ## [0.2.0] — 2026-04-29
 
@@ -386,6 +417,7 @@ streaming, and a SvelteKit UI.
 - Kokoro end-to-end generation test
 - Full-matrix parametrized test for all 11 models (TEST_ALL_MODELS=1)
 
-[0.2.0]: https://github.com/davidamacey/OpenSpeakers/releases/tag/v0.2.0
-[0.1.1]: https://github.com/davidamacey/OpenSpeakers/releases/tag/v0.1.1
-[0.1.0]: https://github.com/davidamacey/OpenSpeakers/releases/tag/v0.1.0
+[Unreleased]: https://github.com/attevon-llc/OpenSpeakers/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/attevon-llc/OpenSpeakers/releases/tag/v0.2.0
+[0.1.1]: https://github.com/attevon-llc/OpenSpeakers/releases/tag/v0.1.1
+[0.1.0]: https://github.com/attevon-llc/OpenSpeakers/releases/tag/v0.1.0
