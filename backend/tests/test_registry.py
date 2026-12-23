@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,20 +11,8 @@ from fastapi.testclient import TestClient
 from app.core.config import settings
 from app.core.registry import get_registry, queue_for, resolve_model
 from app.main import app
+from tests.model_store import DEFAULT_MODELS, install
 
-ALL_MODELS = {
-    "kokoro",
-    "vibevoice",
-    "vibevoice-1.5b",
-    "fish-speech-s2",
-    "qwen3-tts",
-    "f5-tts",
-    "chatterbox",
-    "orpheus-3b",
-    "cosyvoice-2",
-    "parler-tts",
-    "dia-1b",
-}
 QUEUES = {
     "kokoro": "tts.kokoro",
     "vibevoice": "tts",
@@ -40,11 +29,11 @@ QUEUES = {
 
 
 def test_registry_lists_every_model_with_its_queue() -> None:
-    assert set(get_registry()) == ALL_MODELS
-    assert {model_id: queue_for(model_id) for model_id in ALL_MODELS} == QUEUES
+    assert set(get_registry()) == DEFAULT_MODELS
+    assert {model_id: queue_for(model_id) for model_id in DEFAULT_MODELS} == QUEUES
 
 
-@pytest.mark.parametrize("model_id", sorted(ALL_MODELS))
+@pytest.mark.parametrize("model_id", sorted(DEFAULT_MODELS))
 def test_registry_flags_match_what_the_class_implements(model_id: str) -> None:
     spec = get_registry()[model_id]
     module, _, name = spec.class_path.rpartition(".")
@@ -83,3 +72,16 @@ def test_api_models_exposes_registry_fields() -> None:
     assert kokoro["languages"][0] == "en"
     assert kokoro["queue"] == "tts.kokoro"
     assert kokoro["description"]
+
+
+def test_an_empty_store_lists_no_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "MODEL_STORE_ROOT", str(tmp_path / "empty"))
+    assert get_registry() == {}
+
+
+def test_a_kokoro_only_store_lists_only_kokoro(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install(tmp_path / "only", "kokoro")
+    monkeypatch.setattr(settings, "MODEL_STORE_ROOT", str(tmp_path / "only"))
+    assert set(get_registry()) == {"kokoro"}
