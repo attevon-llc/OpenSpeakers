@@ -28,9 +28,10 @@
 # configuration that initdb copies is edited, so a server started from this image without a command
 # (the compose service, a plain `docker run`, the CI database) preloads it.
 #
-# User: the base's entrypoint starts as root only to own the data folder, then drops to the postgres
-# user (uid 999) through gosu before the server starts; the server never runs as root. A USER line
-# would stop the entrypoint from owning a new volume, so none is set.
+# User: postgres (999:999, numeric so a runtime can tell it is not root) from the start. The base's entrypoint, started as root, would only chown the
+# data folder and drop to postgres through gosu; the compose files mount a named volume, which Docker
+# creates with the owner of /var/lib/postgresql (postgres), so there is nothing to chown. A host folder
+# mounted there instead must belong to uid 999.
 #
 # gosu: the base ships gosu 1.19 built with Go 1.24.6, whose standard library carries CVE-2025-68121
 # (crypto/tls, fixed in Go 1.24.13 / 1.25.7) and fails the release CVE gate. gosu's own README points
@@ -100,3 +101,5 @@ LABEL org.opencontainers.image.title="openspeakers-postgres" \
       org.opencontainers.image.description="PostgreSQL 18 with pgvector 0.8.7 and VectorChord (pgsty/vchord) ${VCHORD_VERSION}" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later" \
       org.opencontainers.image.source="https://github.com/pgsty/vchord/tree/${VCHORD_VERSION}"
+
+USER 999:999
