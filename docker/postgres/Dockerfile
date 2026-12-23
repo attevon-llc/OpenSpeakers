@@ -33,13 +33,9 @@
 # compose files mount a named volume, which Docker creates with the owner of /var/lib/postgresql
 # (postgres), so there is nothing to chown. A host folder mounted there must belong to uid 999.
 #
-# gosu: the base ships gosu 1.19 built with Go 1.24.6, whose standard library carries CVE-2025-68121
-# (crypto/tls, fixed in Go 1.24.13 / 1.25.7) and fails the release CVE gate. gosu's own README points
-# to its release tags as the supported build, and its Dockerfile builds with CGO off, -trimpath and
-# `-ldflags '-d -w'`; the `gosu` stage below builds the pinned release tag (1.20, Apache-2.0) with a
-# current Go toolchain using those flags and replaces /usr/local/bin/gosu, so the base entrypoint is
-# unchanged. (The alternative, util-linux setpriv, would need a changed entrypoint.) The source archive
-# is checked against a pinned SHA-256 and `go build` verifies modules against go.sum.
+# gosu: the base's entrypoint calls gosu only when it starts as root, which this image never does, so
+# the binary is removed (the base's gosu 1.19 is built with a Go whose standard library carries CVEs
+# the release gate refuses). `docker run -u 0` on this image is not supported.
 #
 # CVE note: PostgreSQL 18.7 (the base digest, built 2026-11-12) carries the fix for CVE-2026-6460 that
 # TensorChord's image lacks. The release scans this image with Trivy like every other published image.
@@ -56,19 +52,6 @@ RUN echo "${VCHORD_SHA256}  /tmp/vchord.deb" | sha256sum -c - \
     && test -f /out/usr/lib/postgresql/18/lib/vchord.so \
     && test -f /out/usr/share/postgresql/18/extension/vchord.control
 
-FROM golang:1.26-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS gosu
-ARG GOSU_VERSION=1.20
-ARG GOSU_SHA256=207a2045e890d3ca3326027c5f585733085960b401a49dbc00e3bb628c054cf8
-SHELL ["/bin/ash", "-o", "pipefail", "-c"]
-ENV CGO_ENABLED=0 GOTOOLCHAIN=local
-WORKDIR /src
-ADD https://github.com/tianon/gosu/archive/refs/tags/${GOSU_VERSION}.tar.gz /tmp/gosu.tar.gz
-RUN echo "${GOSU_SHA256}  /tmp/gosu.tar.gz" | sha256sum -c - \
-    && tar -xzf /tmp/gosu.tar.gz --strip-components=1 \
-    && go build -trimpath -ldflags '-d -w' -buildvcs=false -o /out/gosu . \
-    && /out/gosu --version | grep -q "^${GOSU_VERSION} " \
-    && /out/gosu nobody true
-
 FROM ${BASE}
 ARG VCHORD_VERSION=1.5.0
 # Cache key for the OS package upgrade below: a release build passes a new value
@@ -81,16 +64,15 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # built against and add the new files in a second layer (+137 MB). Every package installed from pgdg is put
 # on hold first (https://manpages.debian.org/trixie/apt/apt-mark.8.en.html: held packages are not
 # upgraded), so the upgrade applies only the Debian security fixes (libc, openssl, krb5, zstd, zlib).
-# locales and libc-l10n are data-only packages (locale sources, charmaps, message catalogs; no code, no
-# CVE fix in the refresh): upgrading them rewrites ~25 MB into the new layer, so they stay as the base has them.
+# locales and libc-l10n are data only, but they are upgraded with libc6 (about 20 MB more in the layer):
+# scanners report glibc's CVEs on every package built from its source.
 RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
     && dpkg-query -W -f='${Package} ${Version}\n' | awk '$2 ~ /pgdg/ {print $1}' | xargs -r apt-mark hold \
-    && apt-mark hold locales libc-l10n \
     && apt-mark showhold | grep -qx postgresql-18 \
     && apt-get update && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* /var/cache/debconf/*-old /var/log/apt /var/log/dpkg.log /var/log/alternatives.log \
-    && apt-get clean
-COPY --from=gosu /out/gosu /usr/local/bin/gosu
+    && apt-get clean \
+    && rm /usr/local/bin/gosu
 COPY --from=vchord /out/usr/lib/postgresql/18/lib/ /usr/lib/postgresql/18/lib/
 COPY --from=vchord /out/usr/share/postgresql/18/extension/ /usr/share/postgresql/18/extension/
 RUN sed -i "s/^#shared_preload_libraries = ''/shared_preload_libraries = 'vchord'/" \
