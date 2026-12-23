@@ -68,6 +68,8 @@ Public user docs are the Docusaurus site in `docs-site/`; change them with the b
   `npm ci --prefix frontend` (the pre-push hook does this).
 - One worker: `docker compose up -d --build worker-orpheus`, `docker compose logs -f worker-orpheus`.
 - Hooks: `.venv/bin/pre-commit run --all-files`, and again with `--hook-stage pre-push`.
+- Release: `scripts/test/round.sh --expect-head <sha>` (every tier, image gate, fresh install; never tags),
+  then tag, `scripts/docker_push.sh X.Y.Z`, GitHub release last (`docs-site/docs/developer-guide/releasing.md`).
 
 ## Environment
 

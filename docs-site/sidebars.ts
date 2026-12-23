@@ -70,7 +70,7 @@ const sidebars: SidebarsConfig = {
     {
       type: 'category',
       label: 'Developer guide',
-      items: ['developer-guide/setup', 'developer-guide/testing', 'developer-guide/contributing'],
+      items: ['developer-guide/setup', 'developer-guide/testing', 'developer-guide/releasing', 'developer-guide/contributing'],
     },
     {
       type: 'category',
