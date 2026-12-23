@@ -10,7 +10,7 @@ from fastapi import UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.registry import queue_for
+from app.core.registry import SCORING_QUEUE
 from app.db.models import VoiceProfile
 from app.services.speech import SpeechError
 from app.services.uploads import save_upload
@@ -38,7 +38,7 @@ def score_upload(db: Session, voice_id: uuid.UUID, upload: UploadFile) -> float:
     sample = save_upload(upload, folder / f"test_{uuid.uuid4().hex}", settings.MAX_UPLOAD_MB)
     try:
         pending = reference_similarity.apply_async(
-            args=[reference, str(sample)], queue=queue_for("kokoro")
+            args=[reference, str(sample)], queue=SCORING_QUEUE
         )
         return pending.get(timeout=_TIMEOUT_SECONDS)
     except Exception as exc:  # timeout, broker or the worker's own error
