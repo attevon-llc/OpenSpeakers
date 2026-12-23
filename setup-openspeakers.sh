@@ -214,9 +214,9 @@ trap 'rm -rf "$SOURCE_DIR"' EXIT
 download_file "$ARCHIVE" "$SOURCE_DIR/source.tar.gz"
 tar -xzf "$SOURCE_DIR/source.tar.gz" -C "$SOURCE_DIR" --strip-components=1
 
-mkdir -p scripts configs
+mkdir -p scripts/lib configs
 for file in docker-compose.yml docker-compose.prod.yml docker-compose.gpu.yml .env.example \
-    scripts/download-models.sh; do
+    scripts/download-models.sh scripts/lib/env.sh; do
     if [[ ! -f "$SOURCE_DIR/$file" ]]; then
         print_error "The release archive has no $file"
         exit 1

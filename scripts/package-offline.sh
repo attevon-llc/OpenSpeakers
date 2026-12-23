@@ -41,13 +41,8 @@ run() {
     fi
 }
 
-setting() { # name, default: the environment, else .env, else the default
-    local value="${!1:-}"
-    if [[ -z "$value" && -f .env ]]; then
-        value="$(sed -n "s/^$1=//p" .env | tail -1)"
-    fi
-    printf '%s' "${value:-$2}"
-}
+# shellcheck source=scripts/lib/env.sh
+. "$REPO_DIR/scripts/lib/env.sh"
 
 store="$(setting MODEL_STORE_DIR ./model_store)"
 vibevoice="$(setting VIBEVOICE_REPO_PATH ./vibevoice-repo)"

@@ -65,7 +65,7 @@
 #   worker-dia      tts.dia          Dia 1.6B
 #
 # NOTES
-#   - The script loads .env from the project root if present; COMPOSE_FILE there selects the compose
+#   - The script reads .env from the project root if present; COMPOSE_FILE there selects the compose
 #     files (dev, offline, Docker Hub, Open WebUI network).
 #   - docker compose (v2) is required — the old docker-compose (v1) is not supported.
 #   - Run scripts/download-models.sh first, then 'start build'.
@@ -77,13 +77,15 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-# Load .env if present
-if [ -f ".env" ]; then
-    set -a
-    # shellcheck source=/dev/null
-    source ./.env
-    set +a
-fi
+# .env is read key by key and never executed: Compose reads it itself.
+# shellcheck source=scripts/lib/env.sh
+. scripts/lib/env.sh
+COMPOSE_FILE="$(setting COMPOSE_FILE)"
+ALLOWED_GPUS="$(setting ALLOWED_GPUS)"
+BACKEND_PORT="$(setting BACKEND_PORT 8080)"
+FRONTEND_PORT="$(setting FRONTEND_PORT 5200)"
+POSTGRES_DB="$(setting POSTGRES_DB openspeakers)"
+POSTGRES_USER="$(setting POSTGRES_USER openspeakers)"
 
 #######################
 # COLORS & LOGGING

@@ -24,13 +24,8 @@ VIBEVOICE_COMMIT=7ee64ab809760e08344ef7eca3ce056553152198
 DAC_URL=https://github.com/descriptinc/descript-audio-codec/releases/download/0.0.1/weights.pth
 ALL_MODELS=kokoro,vibevoice,vibevoice-1.5b,fish-speech-s2,qwen3-tts,f5-tts,chatterbox,cosyvoice-2,parler-tts,orpheus-3b,dia-1b,asr,scoring
 
-setting() { # name: the environment, else the last assignment in .env
-    local value="${!1:-}"
-    if [[ -z "$value" && -f "$REPO_DIR/.env" ]]; then
-        value="$(sed -n "s/^$1=//p" "$REPO_DIR/.env" | tail -1)"
-    fi
-    printf '%s' "$value"
-}
+# shellcheck source=scripts/lib/env.sh
+. "$REPO_DIR/scripts/lib/env.sh"
 
 from_repo() { # path: relative paths are relative to the repository, as in compose
     case "$1" in
@@ -65,12 +60,9 @@ done
 
 [[ -n "$store" ]] || store="$(setting MODEL_STORE_DIR)"
 store="$(from_repo "${store:-model_store}")"
-vibevoice_code="$(setting VIBEVOICE_REPO_PATH)"
-vibevoice_code="$(from_repo "${vibevoice_code:-vibevoice-repo}")"
-audio="$(setting AUDIO_OUTPUT_DIR)"
-audio="$(from_repo "${audio:-audio_output}")"
-whisper="$(setting WHISPER_MODEL)"
-whisper="${whisper:-small}"
+vibevoice_code="$(from_repo "$(setting VIBEVOICE_REPO_PATH vibevoice-repo)")"
+audio="$(from_repo "$(setting AUDIO_OUTPUT_DIR audio_output)")"
+whisper="$(setting WHISPER_MODEL small)"
 
 if command -v hf > /dev/null; then
     HF=(hf)
