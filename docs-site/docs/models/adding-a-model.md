@@ -10,8 +10,7 @@ description: The files to change to add a new TTS model.
 2. **Registry entry.** Add the model to `configs/models.yaml`, whose header documents every key.
    Give it a `requires` glob for its weights as the downloader stores them: the model is listed only
    once those files are there.
-3. **Downloader.** Add its id to `scripts/download-models.sh`. If it clones voices, also add it to
-   `CLONING_MODELS` in `scripts/test_all_models.py`.
+3. **Downloader.** Add its id to `scripts/download-models.sh`.
 4. **Dependencies.** Add them to the worker's `backend/requirements-worker-*.txt` and re-lock with
    `scripts/lock-worker-requirements.sh`.
 

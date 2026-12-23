@@ -5,9 +5,10 @@ Tests every registered model by submitting a TTS generation job,
 polling for completion, and verifying the audio output is accessible.
 
 Usage:
-    python3 /tmp/test_all_models.py
-    python3 /tmp/test_all_models.py --models kokoro,vibevoice
-    python3 /tmp/test_all_models.py --timeout 300
+    python3 scripts/test_all_models.py
+    python3 scripts/test_all_models.py --models kokoro,vibevoice
+    python3 scripts/test_all_models.py --timeout 300
+    python3 scripts/test_all_models.py --cloning
 """
 
 from __future__ import annotations
@@ -320,7 +321,7 @@ def print_summary(results: list[TestResult]) -> None:
 
 # ── Cloning round-trip mode ─────────────────────────────────────────────────
 #
-# `--cloning` exercises every cloning-capable model end-to-end:
+# `--cloning` exercises every listed model that clones (`GET /api/models`) end-to-end:
 #   1) Generate one Kokoro reference clip with a known transcript.
 #   2) Upload it as a VoiceProfile under each cloning model with the known
 #      transcript pre-filled (so we don't depend on faster-whisper).
@@ -337,17 +338,15 @@ CLONING_REFERENCE_TEXT = (
 CLONING_GEN_TEXT = "Hello, this is a quick test of cloning."
 CLONING_SIMILARITY_THRESHOLD = 0.4
 
-# Cloning-capable target models. Kokoro is the *source* for the reference
-# clip, not a clone target. Orpheus and Parler do not support cloning.
-CLONING_MODELS: list[str] = [
-    "fish-speech-s2",
-    "vibevoice-1.5b",
-    "qwen3-tts",
-    "f5-tts",
-    "chatterbox",
-    "cosyvoice-2",
-    "dia-1b",
-]
+# A model that does not speak English gets its text in its own language.
+CLONING_TEXT_BY_LANGUAGE: dict[str, str] = {
+    "de": "Hallo, dies ist ein kurzer Test des Klonens.",
+    "es": "Hola, esta es una breve prueba de clonación.",
+    "fr": "Bonjour, ceci est un court test de clonage.",
+    "it": "Ciao, questa è una breve prova di clonazione.",
+    "ja": "こんにちは、これは音声クローンの短いテストです。",
+    "ru": "Привет, это короткая проверка клонирования голоса.",
+}
 
 # Some cloning models need their text in a special format (Dia uses [S1]/[S2]).
 CLONING_TEXT_OVERRIDE: dict[str, str] = {
@@ -419,13 +418,31 @@ def download_audio(job_id: str, dest: Path) -> None:
         shutil.copyfileobj(resp, fh)
 
 
-def submit_clone_job(model_id: str, voice_id: str) -> str:
+def cloning_targets(models: list[dict], only: str = "", skip: str = "") -> list[dict]:
+    """The listed models that clone, narrowed by ``--models`` and ``--skip``."""
+    wanted = set(only.split(",")) if only else set()
+    skipped = set(skip.split(",")) if skip else set()
+    return [
+        m
+        for m in models
+        if m["supports_voice_cloning"]
+        and (not wanted or m["id"] in wanted)
+        and m["id"] not in skipped
+    ]
+
+
+def submit_clone_job(model: dict, voice_id: str) -> str:
     """Submit a TTS job using a voice profile, return the job_id."""
-    text = CLONING_TEXT_OVERRIDE.get(model_id, CLONING_GEN_TEXT)
+    model_id = model["id"]
+    languages = model["supported_languages"]
+    language = "en" if "en" in languages else languages[0]
+    text = CLONING_TEXT_OVERRIDE.get(
+        model_id, CLONING_TEXT_BY_LANGUAGE.get(language, CLONING_GEN_TEXT)
+    )
     payload = {
         "model_id": model_id,
         "text": text,
-        "language": "en",
+        "language": language,
         "voice_id": voice_id,
     }
     return api_post("/tts/generate", payload)["job_id"]
@@ -497,7 +514,8 @@ def compute_similarity(ref: Path, gen: Path) -> float:
     return float(proc.stdout.strip().splitlines()[-1])
 
 
-def run_cloning_test(model_id: str, ref_path: Path, timeout: int, keep: bool) -> CloningResult:
+def run_cloning_test(model: dict, ref_path: Path, timeout: int, keep: bool) -> CloningResult:
+    model_id = model["id"]
     result = CloningResult(model_id=model_id)
     print(f"\n{'=' * 60}")
     print(f"Cloning test: {model_id}")
@@ -529,7 +547,7 @@ def run_cloning_test(model_id: str, ref_path: Path, timeout: int, keep: bool) ->
 
     # 2) Submit a generation job using the cloned voice.
     try:
-        job_id = submit_clone_job(model_id, voice_id)
+        job_id = submit_clone_job(model, voice_id)
         print(f"  Cloning job submitted: {job_id}")
     except urllib.error.HTTPError as e:
         body = e.read().decode() if hasattr(e, "read") else ""
@@ -606,7 +624,7 @@ def print_cloning_summary(results: list[CloningResult]) -> None:
 
 
 def run_cloning_suite(args) -> int:
-    """Drive the cloning round-trip for every cloning-capable model.
+    """Drive the cloning round-trip for every listed model that clones.
 
     Returns process exit code (0 = all pass, 1 = any fail).
     """
@@ -618,18 +636,16 @@ def run_cloning_suite(args) -> int:
     print(f"Generation text: {CLONING_GEN_TEXT!r}")
     print(f"Threshold: similarity >= {CLONING_SIMILARITY_THRESHOLD}")
 
-    # Determine target list (allow filtering via --models / --skip).
-    targets = list(CLONING_MODELS)
-    if args.models:
-        wanted = set(args.models.split(","))
-        targets = [m for m in targets if m in wanted]
-    if args.skip:
-        skip = set(args.skip.split(","))
-        targets = [m for m in targets if m not in skip]
+    try:
+        models = fetch_models()
+    except (OSError, ValueError) as e:  # unreachable, or not the JSON API
+        print(f"FATAL: Cannot reach API at {BASE_URL}: {e}")
+        return 1
+    targets = cloning_targets(models, args.models, args.skip)
     if not targets:
         print("No cloning models selected after filtering.")
         return 0
-    print(f"Cloning targets: {targets}")
+    print(f"Cloning targets: {[m['id'] for m in targets]}")
 
     # Generate the Kokoro reference once.
     try:
@@ -639,9 +655,9 @@ def run_cloning_suite(args) -> int:
         return 1
 
     results: list[CloningResult] = []
-    for i, model_id in enumerate(targets, 1):
+    for i, model in enumerate(targets, 1):
         print(f"\n[{i}/{len(targets)}] ", end="")
-        results.append(run_cloning_test(model_id, ref_path, args.timeout, args.keep))
+        results.append(run_cloning_test(model, ref_path, args.timeout, args.keep))
         if i < len(targets):
             print("\n  Waiting 5s before next model...")
             time.sleep(5)
@@ -670,7 +686,7 @@ def main() -> None:
     parser.add_argument(
         "--cloning",
         action="store_true",
-        help="Run cloning round-trip tests across all cloning-capable models "
+        help="Run cloning round-trip tests across every listed model that clones, "
         "with speaker-similarity assertions (>= "
         f"{CLONING_SIMILARITY_THRESHOLD}).",
     )

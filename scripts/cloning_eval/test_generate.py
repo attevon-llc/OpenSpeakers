@@ -39,3 +39,21 @@ def test_a_model_with_a_minimum_clones_a_longer_reference(
     assert texts["dia-1b"] == generate.SOURCE_TEXTS[0]
     # The clone itself is transcribed, not saved as a voice (it can be under the minimum).
     assert all(c["transcript"] == "words" and "error" not in c for c in manifest["clones"])
+
+
+def test_the_default_models_are_the_listed_english_cloners(monkeypatch: pytest.MonkeyPatch) -> None:
+    def model(model_id: str, clones: bool, languages: list[str]) -> dict:
+        return {
+            "id": model_id,
+            "supports_voice_cloning": clones,
+            "supported_languages": languages,
+        }
+
+    listed = [
+        model("new-cloner", True, ["de", "en"]),
+        model("preset-only", False, ["en"]),
+        model("german-only", True, ["de"]),
+    ]
+    monkeypatch.setattr(generate.api, "fetch_models", lambda: listed)
+
+    assert generate.default_models() == ["new-cloner"]
