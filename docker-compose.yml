@@ -45,8 +45,16 @@ x-env: &env
   FISH_SPEECH_MODEL_PATH: /models/fish-speech/s2-pro
   TORCHINDUCTOR_CACHE_DIR: /tmp/torchinductor_cache
 
+# Docker's json-file driver keeps a log without limit unless told otherwise.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 x-service: &service
   restart: always
+  logging: *default-logging
   env_file:
     - path: .env
       required: false
@@ -158,7 +166,7 @@ services:
       <<: *gpu-build
       dockerfile: Dockerfile.worker
     command: >
-      celery -A app.core.celery worker --loglevel=info -Q tts
+      celery -A app.core.celery worker --loglevel=${LOG_LEVEL:-info} -Q tts
       --pool=threads --concurrency=1 --max-tasks-per-child=1000
       --hostname tts-worker@%h -E
     environment:
@@ -180,7 +188,7 @@ services:
     image: open_speakers-worker:latest
     pull_policy: never  # the image that `worker` builds
     command: >
-      celery -A app.core.celery worker --loglevel=info -Q tts.kokoro
+      celery -A app.core.celery worker --loglevel=${LOG_LEVEL:-info} -Q tts.kokoro
       --pool=threads --concurrency=1 --max-tasks-per-child=1000
       --hostname kokoro-worker@%h -E
     healthcheck:
@@ -195,7 +203,7 @@ services:
       <<: *gpu-build
       dockerfile: Dockerfile.worker-fish
     command: >
-      celery -A app.core.celery worker --loglevel=info -Q tts.fish-speech
+      celery -A app.core.celery worker --loglevel=${LOG_LEVEL:-info} -Q tts.fish-speech
       --pool=threads --concurrency=1 --max-tasks-per-child=1000
       --hostname fish-worker@%h -E
     environment:
@@ -213,7 +221,7 @@ services:
       <<: *gpu-build
       dockerfile: Dockerfile.worker-qwen3
     command: >
-      celery -A app.core.celery worker --loglevel=info -Q tts.qwen3
+      celery -A app.core.celery worker --loglevel=${LOG_LEVEL:-info} -Q tts.qwen3
       --pool=threads --concurrency=1 --max-tasks-per-child=1000
       --hostname qwen3-worker@%h -E
     healthcheck:
@@ -228,7 +236,7 @@ services:
       <<: *gpu-build
       dockerfile: Dockerfile.worker-f5
     command: >
-      celery -A app.core.celery worker --loglevel=info -Q tts.f5-tts
+      celery -A app.core.celery worker --loglevel=${LOG_LEVEL:-info} -Q tts.f5-tts
       --pool=threads --concurrency=1 --max-tasks-per-child=1000
       --hostname f5-worker@%h -E
     environment:
@@ -247,7 +255,7 @@ services:
       dockerfile: Dockerfile.worker-orpheus
     shm_size: 2gb
     command: >
-      celery -A app.core.celery worker --loglevel=info -Q tts.orpheus
+      celery -A app.core.celery worker --loglevel=${LOG_LEVEL:-info} -Q tts.orpheus
       --pool=threads --concurrency=1 --max-tasks-per-child=1000
       --hostname orpheus-worker@%h -E
     healthcheck:
@@ -262,7 +270,7 @@ services:
       <<: *gpu-build
       dockerfile: Dockerfile.worker-dia
     command: >
-      celery -A app.core.celery worker --loglevel=info -Q tts.dia
+      celery -A app.core.celery worker --loglevel=${LOG_LEVEL:-info} -Q tts.dia
       --pool=threads --concurrency=1 --max-tasks-per-child=1000
       --hostname dia-worker@%h -E
     healthcheck:
@@ -278,7 +286,7 @@ services:
       <<: *build
       dockerfile: Dockerfile.worker-asr
     command: >
-      celery -A app.core.celery worker --loglevel=info -Q tts.asr
+      celery -A app.core.celery worker --loglevel=${LOG_LEVEL:-info} -Q tts.asr
       --pool=threads --concurrency=1 --max-tasks-per-child=1000
       --hostname asr-worker@%h -E
     environment:

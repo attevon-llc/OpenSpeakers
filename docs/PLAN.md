@@ -1,5 +1,8 @@
 # OpenSpeakers — Implementation Plan
 
+> **Historical (2026-03-27).** The plan of the first version, kept for reference; it does not describe
+> the current app. Start at the [README](../README.md) and the [documentation site](../docs-site/).
+
 ## Completion Status
 
 > Last updated: 2026-03-27

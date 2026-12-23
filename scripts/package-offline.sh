@@ -41,13 +41,8 @@ run() {
     fi
 }
 
-setting() { # name, default: the environment, else .env, else the default
-    local value="${!1:-}"
-    if [[ -z "$value" && -f .env ]]; then
-        value="$(sed -n "s/^$1=//p" .env | tail -1)"
-    fi
-    printf '%s' "${value:-$2}"
-}
+# shellcheck source=scripts/lib/env.sh
+. "$REPO_DIR/scripts/lib/env.sh"
 
 store="$(setting MODEL_STORE_DIR ./model_store)"
 vibevoice="$(setting VIBEVOICE_REPO_PATH ./vibevoice-repo)"
@@ -73,10 +68,37 @@ while IFS= read -r image; do
     fi
 done <<< "$images"
 
+# The store folders the containers load: open_speakers/ (the app's own Hugging Face and torch caches
+# and Dia's codec) and the first two parts of every `requires` glob in the model registry.
+registered_folders() {
+    echo open_speakers
+    awk '
+        /^    requires:/ { inside = 1; next }
+        inside && /^      - / {
+            sub(/^      - /, "")
+            gsub(/"/, "")
+            split($0, part, "/")
+            if (part[1] != "open_speakers") print part[1] "/" part[2]
+            next
+        }
+        { inside = 0 }
+    ' configs/models.yaml | sort -u
+}
+
 if [[ "$copy_models" == true ]]; then
-    # Only what the containers load: the store may hold many other models.
+    # Only what the registry names: the store may hold many other models.
+    registered="$(registered_folders)"
+    mapfile -t folders <<< "$registered"
+    for dir in "$store"/*/*/; do
+        [[ -d "$dir" ]] || continue
+        path="${dir#"$store"/}"
+        path="${path%/}"
+        if [[ "$path" != open_speakers/* ]] && ! grep -qxF "$path" <<< "$registered"; then
+            echo "No registered model uses it, left out: $path" >&2
+        fi
+    done
     paths=()
-    for path in open_speakers fish-speech/s2-pro vibevoice/VibeVoice-Realtime-0.5B vibevoice/VibeVoice-1.5B; do
+    for path in "${folders[@]}"; do
         if [[ -e "$store/$path" ]]; then
             paths+=("$store/./$path")
         else

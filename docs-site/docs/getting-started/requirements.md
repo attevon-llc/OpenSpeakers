@@ -23,7 +23,9 @@ An 8 GB card is enough for Kokoro and F5-TTS. Larger models need more: the
 time and models are swapped in and out, so the card needs room for the largest model you use plus
 whatever else is loaded (see [GPUs](../configuration/gpus.md)).
 
-Without a GPU you can start the API and the web UI, but nothing can be generated.
+Without a GPU you can start the API and the web UI, but nothing can be generated. Leave the GPU
+files out of `.env`, with `COMPOSE_FILE=docker-compose.yml`; the NVIDIA driver and toolkit are then
+not needed. See [Compose files](../configuration/compose-files.md#without-a-gpu).
 
 ## Disk
 

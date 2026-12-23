@@ -24,7 +24,7 @@
 #   ./openspeakers.sh restart backend    # Restart one service without full stop
 #
 # WORKER MANAGEMENT
-#   ./openspeakers.sh workers status              # Show all 7 worker states
+#   ./openspeakers.sh workers status              # Show every worker's state
 #   ./openspeakers.sh workers logs worker-orpheus # Tail Orpheus worker logs
 #   ./openspeakers.sh workers restart             # Restart all workers
 #   ./openspeakers.sh workers restart worker-qwen3
@@ -52,7 +52,7 @@
 #   ./openspeakers.sh test frontend       # Run npm run check in frontend
 #
 # MAINTENANCE
-#   ./openspeakers.sh clean               # Remove stopped containers + dangling images
+#   ./openspeakers.sh clean               # Remove this project's stopped containers + dangling images
 #   ./openspeakers.sh purge               # Remove all containers, volumes, images (!)
 #
 # WORKERS & QUEUES
@@ -63,9 +63,10 @@
 #   worker-f5       tts.f5-tts       F5-TTS, Chatterbox, CosyVoice 2.0, Parler TTS Mini
 #   worker-orpheus  tts.orpheus      Orpheus 3B
 #   worker-dia      tts.dia          Dia 1.6B
+#   worker-asr      tts.asr          faster-whisper (CPU by default)
 #
 # NOTES
-#   - The script loads .env from the project root if present; COMPOSE_FILE there selects the compose
+#   - The script reads .env from the project root if present; COMPOSE_FILE there selects the compose
 #     files (dev, offline, Docker Hub, Open WebUI network).
 #   - docker compose (v2) is required — the old docker-compose (v1) is not supported.
 #   - Run scripts/download-models.sh first, then 'start build'.
@@ -77,13 +78,15 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-# Load .env if present
-if [ -f ".env" ]; then
-    set -a
-    # shellcheck source=/dev/null
-    source ./.env
-    set +a
-fi
+# .env is read key by key and never executed: Compose reads it itself.
+# shellcheck source=scripts/lib/env.sh
+. scripts/lib/env.sh
+COMPOSE_FILE="$(setting COMPOSE_FILE)"
+ALLOWED_GPUS="$(setting ALLOWED_GPUS)"
+BACKEND_PORT="$(setting BACKEND_PORT 8080)"
+FRONTEND_PORT="$(setting FRONTEND_PORT 5200)"
+POSTGRES_DB="$(setting POSTGRES_DB openspeakers)"
+POSTGRES_USER="$(setting POSTGRES_USER openspeakers)"
 
 #######################
 # COLORS & LOGGING
@@ -113,16 +116,39 @@ log_header() {
 # COMPOSE FILE HELPERS
 #######################
 
-# compose_args <gpu:true|false> [offline]: sets COMPOSE. COMPOSE_FILE from .env wins when set.
+WORKERS=(worker worker-kokoro worker-fish worker-qwen3 worker-f5 worker-orpheus worker-dia worker-asr)
+
+# compose_args <gpu:true|false> [dev|offline]: sets COMPOSE.
+# COMPOSE_FILE from .env picks the files; without a GPU the GPU files are left out of it. The dev and
+# offline modes choose their own files.
 compose_args() {
     COMPOSE=(docker compose)
-    if [[ -z "${COMPOSE_FILE:-}" || "$1" != true || "${2:-}" == offline ]]; then
-        local overlay=docker-compose.override.yml
-        [[ "${2:-}" == offline ]] && overlay=docker-compose.offline.yml
-        COMPOSE+=(-f docker-compose.yml -f "$overlay")
-        [[ "$1" != true ]] || COMPOSE+=(-f docker-compose.gpu.yml)
-        [[ "$1" != true || "${ALLOWED_GPUS:-}" != *,* ]] || COMPOSE+=(-f docker-compose.multigpu.yml)
+    local overlay="" file files=()
+    case "${2:-}" in
+        dev) overlay=docker-compose.override.yml ;;
+        offline) overlay=docker-compose.offline.yml ;;
+    esac
+    if [[ -z "$overlay" && -n "${COMPOSE_FILE:-}" ]]; then
+        [[ "$1" != true ]] || return 0
+        IFS=':' read -ra files <<< "$COMPOSE_FILE"
+        for file in "${files[@]}"; do
+            case "${file##*/}" in
+                docker-compose.gpu.yml | docker-compose.multigpu.yml) ;;
+                *) COMPOSE+=(-f "$file") ;;
+            esac
+        done
+        return 0
     fi
+    COMPOSE+=(-f docker-compose.yml -f "${overlay:-docker-compose.override.yml}")
+    [[ "$1" != true ]] || COMPOSE+=(-f docker-compose.gpu.yml)
+    [[ "$1" != true || "${ALLOWED_GPUS:-}" != *,* ]] || COMPOSE+=(-f docker-compose.multigpu.yml)
+}
+
+# rebuild <service>: build its image and recreate it, with COMPOSE as compose_args set it.
+# worker-kokoro has no build of its own: it runs the image `worker` builds.
+rebuild() {
+    [[ "$1" != worker-kokoro ]] || "${COMPOSE[@]}" build worker
+    "${COMPOSE[@]}" up -d --build "$1"
 }
 
 #######################
@@ -141,7 +167,7 @@ check_gpu() {
 }
 
 check_nvidia_docker() {
-    docker info 2> /dev/null | grep -q nvidia
+    docker info --format '{{json .Runtimes}}' 2> /dev/null | grep -q '"nvidia"'
 }
 
 detect_hardware() {
@@ -169,12 +195,13 @@ detect_hardware() {
 # DIRECTORY SETUP
 #######################
 
+# Every folder the containers mount: Docker would make a missing one owned by root.
 create_required_dirs() {
-    local DIRS=(
-        "model_store"
-        "audio_output"
-        "backups"
-    )
+    local DIRS=() DIR
+    DIRS+=("$(setting MODEL_STORE_DIR ./model_store)")
+    DIRS+=("$(setting AUDIO_OUTPUT_DIR ./audio_output)")
+    DIRS+=("$(setting VIBEVOICE_REPO_PATH ./vibevoice-repo)")
+    DIRS+=(backups)
     for DIR in "${DIRS[@]}"; do
         if [ ! -d "$DIR" ]; then
             mkdir -p "$DIR"
@@ -215,7 +242,9 @@ start_services() {
             compose_args "$GPU_ENABLED"
             if [[ "$GPU_ENABLED" != "true" ]]; then
                 log_warn "GPU not available — starting core services only"
-                "${COMPOSE[@]}" up -d postgres redis backend frontend
+                local build_flag=()
+                [[ "$MODE" != build ]] || build_flag=(--build)
+                "${COMPOSE[@]}" up -d "${build_flag[@]}" postgres redis backend frontend
             elif [[ "$MODE" == build ]]; then
                 log_step "Building and starting all services..."
                 "${COMPOSE[@]}" up -d --build
@@ -226,7 +255,7 @@ start_services() {
             ;;
         dev | development)
             log_step "Starting core services (no GPU workers)..."
-            compose_args false
+            compose_args false dev
             "${COMPOSE[@]}" up -d postgres redis backend frontend
             ;;
         offline)
@@ -320,7 +349,6 @@ health_check() {
 
     echo ""
     echo -e "  ${BOLD}Workers:${NC}"
-    local WORKERS=(worker worker-kokoro worker-fish worker-qwen3 worker-f5 worker-orpheus worker-dia worker-asr)
     for W in "${WORKERS[@]}"; do
         echo -n "  $W: "
         if docker compose ps "$W" 2> /dev/null | grep -q "Up"; then
@@ -335,6 +363,7 @@ health_check() {
         log_success "Core services healthy"
     else
         log_warn "One or more core services are unhealthy"
+        return 1
     fi
 }
 
@@ -349,7 +378,6 @@ workers_cmd() {
     case "$SUBCMD" in
         status)
             log_header "Worker Status"
-            local WORKERS=(worker worker-kokoro worker-fish worker-qwen3 worker-f5 worker-orpheus worker-dia worker-asr)
             for W in "${WORKERS[@]}"; do
                 echo -n "  $W: "
                 if docker compose ps "$W" 2> /dev/null | grep -q "Up"; then
@@ -373,7 +401,6 @@ workers_cmd() {
                 log_success "$WORKER restarted"
             else
                 log_step "Restarting all workers..."
-                local WORKERS=(worker worker-kokoro worker-fish worker-qwen3 worker-f5 worker-orpheus worker-dia worker-asr)
                 for W in "${WORKERS[@]}"; do
                     if docker compose ps "$W" 2> /dev/null | grep -q "Up"; then
                         docker compose restart "$W"
@@ -387,7 +414,7 @@ workers_cmd() {
             if [ -n "$WORKER" ]; then
                 log_step "Rebuilding and restarting $WORKER..."
                 compose_args true
-                "${COMPOSE[@]}" up -d --build "$WORKER"
+                rebuild "$WORKER"
                 log_success "$WORKER rebuilt"
             else
                 log_error "Please specify a worker (e.g. worker, worker-kokoro, worker-fish)"
@@ -518,7 +545,7 @@ build_containers() {
 
     if [ -n "$SERVICE" ]; then
         log_step "Rebuilding $SERVICE..."
-        "${COMPOSE[@]}" up -d --build "$SERVICE"
+        rebuild "$SERVICE"
         log_success "$SERVICE rebuilt and restarted"
     else
         log_step "Building all containers..."
@@ -573,12 +600,19 @@ gpu_status() {
 # CLEAN / PURGE
 #######################
 
+# Only this project's: other projects on the machine keep their containers and images.
 clean_up() {
     log_header "Cleaning Up"
-    log_step "Removing stopped containers..."
-    docker container prune -f
-    log_step "Removing dangling images..."
-    docker image prune -f
+    local project
+    project="$(docker compose config | sed -n 's/^name: //p')"
+    if [[ -z "$project" ]]; then
+        log_error "Could not read the Compose project name; nothing was removed."
+        exit 1
+    fi
+    log_step "Removing stopped containers of $project..."
+    docker compose rm -f
+    log_step "Removing dangling images of $project..."
+    docker image prune -f --filter "label=com.docker.compose.project=$project"
     log_success "Cleanup complete"
 }
 
@@ -637,7 +671,7 @@ show_help() {
     echo "  gpu                     Show nvidia-smi GPU status"
     echo ""
     echo -e "${CYAN}Maintenance Commands:${NC}"
-    echo "  clean                   Remove stopped containers and dangling images"
+    echo "  clean                   Remove this project's stopped containers and dangling images"
     echo "  purge                   Remove all containers, volumes, and images"
     echo ""
     echo -e "${CYAN}Workers:${NC}"
@@ -648,6 +682,7 @@ show_help() {
     echo "  worker-f5       tts.f5-tts      F5-TTS, Chatterbox, CosyVoice 2.0, Parler TTS Mini"
     echo "  worker-orpheus  tts.orpheus     Orpheus 3B"
     echo "  worker-dia      tts.dia         Dia 1.6B"
+    echo "  worker-asr      tts.asr         faster-whisper (CPU by default)"
     echo ""
     echo -e "${CYAN}Examples:${NC}"
     echo "  ./openspeakers.sh start              # Start with GPU workers (default)"

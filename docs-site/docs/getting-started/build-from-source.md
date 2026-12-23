@@ -67,9 +67,14 @@ docker compose restart
 
 ## Without a GPU
 
+Leave `docker-compose.gpu.yml`, which needs the NVIDIA runtime, out of `.env`:
+
 ```bash
-docker compose -f docker-compose.yml up -d postgres redis backend frontend
+COMPOSE_FILE=docker-compose.yml
 ```
 
-The `-f` flag leaves out `docker-compose.gpu.yml`, which needs the NVIDIA runtime. The API and UI
-start, but no model can run.
+Then start the core services. The API and UI run, but no model can.
+
+```bash
+docker compose up -d --build postgres redis backend frontend
+```

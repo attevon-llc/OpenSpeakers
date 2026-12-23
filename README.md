@@ -31,6 +31,7 @@ You need Linux with Docker Engine and the Compose v2 plugin, an NVIDIA GPU (8 GB
 Kokoro and F5-TTS) with the
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html),
 `git`, and the Hugging Face CLI (`pipx install huggingface_hub`) or `uv` for the model download.
+Without a GPU only the API and the web UI run; see [Without a GPU](#without-a-gpu).
 
 ### Install from published images
 
@@ -38,11 +39,13 @@ Kokoro and F5-TTS) with the
 curl -fsSL https://raw.githubusercontent.com/attevon-llc/OpenSpeakers/main/setup-openspeakers.sh | bash
 cd openspeakers
 ./scripts/download-models.sh --models kokoro,asr,scoring   # smallest useful set, about 1 GB
+docker compose restart                                     # the app then lists them
 ```
 
 The script checks Docker and the GPU, downloads the compose files of the latest release, writes
 `.env` with a random database password and that release's image tag, pulls the images and starts
-the stack. `OPENSPEAKERS_VERSION=0.2.0` picks another release.
+the stack. `OPENSPEAKERS_VERSION` picks another release. The script refuses a release older than
+these files, 0.2.0 included: until a newer one is published, build from source.
 
 ### Build from source
 
@@ -51,13 +54,17 @@ git clone https://github.com/attevon-llc/OpenSpeakers.git
 cd OpenSpeakers
 cp .env.example .env              # set GPU_DEVICE_ID and MODEL_STORE_DIR if the defaults do not suit
 ./scripts/download-models.sh --models kokoro,asr,scoring
-docker compose up -d --build postgres redis backend frontend worker-kokoro worker-asr
+docker compose build worker backend frontend worker-asr
+docker compose up -d postgres redis backend frontend worker-kokoro worker-asr
 ```
+
+`worker-kokoro` runs the image that the `worker` service builds, so build `worker` even though you
+do not start it. In a checkout, `./openspeakers.sh health` checks every service.
 
 The first build takes a while: the GPU worker image is about 10 GB. Build and start only the workers
 for the models you download; `docker compose up -d --build` builds all eight. To add a model later,
-download it and start its worker, for example
-`./scripts/download-models.sh --models f5-tts && docker compose up -d --build worker-f5`
+download it, start its worker and restart, for example
+`./scripts/download-models.sh --models f5-tts && docker compose up -d --build worker-f5 && docker compose restart`
 (the table under [Development](#development) maps models to workers).
 
 Either way:
@@ -65,11 +72,11 @@ Either way:
 - UI: <http://localhost:5200>
 - API: <http://localhost:8080> (Swagger at <http://localhost:8080/docs>)
 - A model whose weights are not downloaded is not listed; a model whose worker is not running is
-  shown as offline. Download more with `./scripts/download-models.sh --models <ids>`.
+  shown as offline. Download more with `./scripts/download-models.sh --models <ids>`, then run
+  `docker compose restart`: a running app does not notice new files.
 
 Database migrations run when the backend starts. The containers run as uid 1000 and write to
 `AUDIO_OUTPUT_DIR`; if your user has another uid, run `sudo chown -R 1000:1000 audio_output`.
-`./openspeakers.sh health` checks every service.
 
 ## Compose files
 
@@ -84,7 +91,17 @@ Database migrations run when the backend starts. The containers run as uid 1000 
 | Several GPUs | append `:docker-compose.multigpu.yml` after `docker-compose.gpu.yml` |
 | Shared network with Open WebUI | append `:docker-compose.openwebui.yml` |
 
-Without a GPU, `docker compose up postgres redis backend frontend` starts the API and UI only.
+### Without a GPU
+
+The GPU files need Docker's NVIDIA runtime, so leave them out in `.env`:
+
+```bash
+COMPOSE_FILE=docker-compose.yml
+```
+
+`docker compose up -d postgres redis backend frontend` then starts the API and UI; no model can run.
+With published images the value is `docker-compose.yml:docker-compose.prod.yml`. The setup script
+and `./openspeakers.sh start` detect a missing runtime and do this themselves.
 
 ## Downloading models
 
@@ -102,7 +119,8 @@ HF_TOKEN=... ./scripts/download-models.sh --models orpheus-3b   # gated: accept 
 `--help` lists every id. `asr` is the reference transcriber and `scoring` the similarity scorer.
 Optional models (Chatterbox Turbo and Multilingual, Qwen3 0.6B and Voice Design, VibeVoice 7B,
 F5-TTS and Orpheus language checkpoints) download only when named. The app lists a model only once
-its files are present, after a restart. `HF_TOKEN` is read from your shell, not from `.env`.
+its files are present, and checks once per process: run `docker compose restart` after a download.
+`HF_TOKEN` is read from your shell, not from `.env`.
 
 ## Models
 
@@ -240,7 +258,7 @@ arguments for help.
 
 | Container | Celery queue | Models |
 | ----------- | -------------- | -------- |
-| `worker-kokoro` | `tts.kokoro` | Kokoro; also similarity scoring |
+| `worker-kokoro` | `tts.kokoro` | Kokoro; also similarity scoring. Runs the image `worker` builds |
 | `worker` | `tts` | VibeVoice |
 | `worker-fish` | `tts.fish-speech` | Fish Audio |
 | `worker-qwen3` | `tts.qwen3` | Qwen3 TTS |

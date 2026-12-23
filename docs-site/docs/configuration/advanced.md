@@ -4,7 +4,8 @@ description: Timeouts, limits, transcription and database settings.
 
 # Advanced settings
 
-[Basic settings](basic.md) covers what most installs change.
+[Basic settings](basic.md) covers what most installs change. These are the **advanced** block of
+`.env.example`; leave a setting out to keep its default.
 
 ## Models and GPU memory
 
@@ -24,8 +25,7 @@ description: Timeouts, limits, transcription and database settings.
 | `OPENAI_WAIT_SECONDS` | `300` | How long `/v1` waits for a model to load and generate before answering 504 |
 | `MAX_UPLOAD_MB` | `50` | Largest audio upload |
 | `CORS_ALLOW_ORIGINS` | local UI addresses | Comma-separated origins, only for browser clients served from elsewhere |
-| `LOG_LEVEL` | `INFO` | Backend log level |
-| `ENVIRONMENT` | `development` | A label written to the backend's start-up log |
+| `LOG_LEVEL` | `INFO` | Log level of the backend and the workers: `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL` |
 
 ## Transcription
 

@@ -10,8 +10,6 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     # Application
-    ENVIRONMENT: str = "development"
-    # Empty default so we can require it in non-dev at boot time.
     LOG_LEVEL: str = "INFO"
 
     # Database
@@ -77,8 +75,6 @@ class Settings(BaseSettings):
     VIBEVOICE_1P5B_MODEL_PATH: str = "microsoft/VibeVoice-1.5B"
     FISH_SPEECH_MODEL_PATH: str = "fishaudio/s2-pro"
     VIBEVOICE_7B_MODEL_PATH: str = "/models/vibevoice/VibeVoice-Large"
-    QWEN3_TTS_MODEL_PATH: str = "Qwen/Qwen3-TTS"
-    KOKORO_MODEL_PATH: str = "hexgrad/Kokoro-82M"
 
     # Reference-audio transcription (faster-whisper, runs in worker-asr).
     # Default is the 460 MB ``small`` checkpoint — markedly more accurate than
