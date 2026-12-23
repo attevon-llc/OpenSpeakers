@@ -22,7 +22,7 @@ export class Selection {
 
   /** Drop ids that are no longer listed, so a bulk action never hits a hidden item. */
   keep(listed: string[]): void {
-    const visible = new Set(listed);
+    const visible = new SvelteSet(listed);
     for (const id of this.ids) if (!visible.has(id)) this.ids.delete(id);
   }
 

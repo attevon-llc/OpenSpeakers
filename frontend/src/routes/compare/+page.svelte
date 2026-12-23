@@ -88,7 +88,8 @@
   <PageHeader title="Compare" description="Hear the same text from up to four models." />
 
   <section class="surface space-y-3 p-4">
-    <textarea class="input" rows="3" maxlength="1000" aria-label="Text" bind:value={text}></textarea>
+    <textarea class="input" rows="3" maxlength="1000" aria-label="Text" bind:value={text}
+    ></textarea>
     <fieldset class="flex flex-wrap gap-x-4 gap-y-2">
       <legend class="label">Models</legend>
       {#each modelStore.list as m (m.id)}

@@ -27,7 +27,7 @@
       ? `Works with ${worksWith.length} models`
       : worksWith.length
         ? `Works with ${worksWith.join(', ')}`
-        : 'No model here can use it',
+        : 'No model here can use it'
   );
 </script>
 
@@ -58,7 +58,9 @@
   <CardPlayer src={getVoiceAudioUrl(voice.id)} label="reference audio of {voice.name}" />
   <div class="mt-auto flex gap-2">
     <button type="button" class="btn-sm btn-primary flex-1" onclick={onuse}>
-      <Icon name="audio-lines" size={14} /> Use this voice<span class="sr-only">: {voice.name}</span>
+      <Icon name="audio-lines" size={14} /> Use this voice<span class="sr-only">
+        : {voice.name}
+      </span>
     </button>
     <button type="button" class="btn-sm" aria-label="Details of {voice.name}" onclick={onopen}>
       Details

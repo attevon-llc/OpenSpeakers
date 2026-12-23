@@ -56,7 +56,12 @@
       </span>
       <span class="text-meta text-fg-3 tabular-nums">{run.elapsed.toFixed(0)} s</span>
       {#if run.streaming}
-        <button type="button" class="btn-sm" aria-pressed={run.paused} onclick={() => run.togglePause()}>
+        <button
+          type="button"
+          class="btn-sm"
+          aria-pressed={run.paused}
+          onclick={() => run.togglePause()}
+        >
           {run.paused ? 'Resume' : 'Pause'}
         </button>
       {/if}
@@ -65,7 +70,9 @@
     <div class="grid grid-cols-3 gap-1" aria-hidden="true">
       {#each steps as step, i (step)}
         <div
-          class="h-1 rounded-full {i <= steps.indexOf(run.phase) ? 'bg-accent-fill' : 'bg-surface-3'}"
+          class="h-1 rounded-full {i <= steps.indexOf(run.phase)
+            ? 'bg-accent-fill'
+            : 'bg-surface-3'}"
         ></div>
       {/each}
     </div>

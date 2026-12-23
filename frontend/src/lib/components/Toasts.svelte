@@ -27,7 +27,9 @@
         <button
           type="button"
           class="btn-sm btn-ghost btn-icon"
-          aria-label="Dismiss" onclick={() => toast.dismiss(item.id)}>
+          aria-label="Dismiss"
+          onclick={() => toast.dismiss(item.id)}
+        >
           <Icon name="x" size={14} />
         </button>
       </div>

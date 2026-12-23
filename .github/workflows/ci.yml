@@ -41,7 +41,7 @@ jobs:
           python -m venv .venv
           .venv/bin/pip install pre-commit ruff
           if [ -f requirements-test.txt ]; then .venv/bin/pip install -r requirements-test.txt; fi
-      - name: Install the frontend tools the type check runs
+      - name: Install the frontend tools the hooks run
         run: npm ci --prefix frontend
       - name: Commit-stage hooks on all files
         run: .venv/bin/pre-commit run --all-files --show-diff-on-failure

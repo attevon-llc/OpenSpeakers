@@ -28,7 +28,9 @@
   {#if saved.length}
     <optgroup label="My voices">
       {#each saved as v (v.id)}
-        <option value={v.id} disabled={!!v.unfit[modelId]}>{v.name}{v.unfit[modelId] ? ` (${v.unfit[modelId]})` : ''}</option>
+        <option value={v.id} disabled={!!v.unfit[modelId]}>
+          {v.name}{v.unfit[modelId] ? ` (${v.unfit[modelId]})` : ''}
+        </option>
       {/each}
     </optgroup>
   {/if}

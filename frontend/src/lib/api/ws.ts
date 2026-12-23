@@ -9,7 +9,7 @@
  *   - { type: "error", message: "..." }
  */
 
-export type ProgressStep = 'queued' | 'model_loading' | 'generating' | 'complete' | 'error';
+type ProgressStep = 'queued' | 'model_loading' | 'generating' | 'complete' | 'error';
 
 export interface ProgressEvent {
   type: 'status' | 'progress' | 'complete' | 'error' | 'audio_chunk';
@@ -23,7 +23,7 @@ export interface ProgressEvent {
   duration?: number;
   message?: string;
   // Streaming audio chunk fields
-  chunk_data?: string;   // base64-encoded PCM16 samples
+  chunk_data?: string; // base64-encoded PCM16 samples
   chunk_index?: number;
   sample_rate?: number;
 }
@@ -74,7 +74,9 @@ export class JobProgressSocket {
       if (this.disconnected) return;
       if (!event.wasClean && this.reconnectAttempts < this.maxReconnects) {
         this.reconnectAttempts++;
-        setTimeout(() => { if (!this.disconnected) this.connect(); }, 1000 * this.reconnectAttempts);
+        setTimeout(() => {
+          if (!this.disconnected) this.connect();
+        }, 1000 * this.reconnectAttempts);
       }
     };
 

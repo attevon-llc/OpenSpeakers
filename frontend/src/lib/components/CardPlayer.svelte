@@ -67,9 +67,17 @@
   </span>
   {#if download}
     <!-- The server's Content-Disposition names the file. -->
-    <a class="btn-sm btn-ghost btn-icon" href={src} download aria-label="Download {label}">
+    <a
+      class="btn-sm btn-ghost btn-icon"
+      href={src}
+      rel="external"
+      download
+      aria-label="Download {label}"
+    >
       <Icon name="download" />
     </a>
   {/if}
 </div>
-{#if failed}<p class="text-meta text-danger-text" role="alert">This audio could not be played.</p>{/if}
+{#if failed}<p class="text-meta text-danger-text" role="alert">
+    This audio could not be played.
+  </p>{/if}

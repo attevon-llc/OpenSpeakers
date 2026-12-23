@@ -191,10 +191,14 @@
       </p>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <label class="flex items-center gap-2 text-meta text-fg-2">
-          <input type="checkbox" bind:checked={rotatePasted} {disabled} /> Rotate speakers across
-          paragraphs
+          <input type="checkbox" bind:checked={rotatePasted} {disabled} /> Rotate speakers across paragraphs
         </label>
-        <button type="button" class="btn-sm" disabled={disabled || !pasted.trim()} onclick={addPasted}>
+        <button
+          type="button"
+          class="btn-sm"
+          disabled={disabled || !pasted.trim()}
+          onclick={addPasted}
+        >
           Add as turns
         </button>
       </div>
@@ -215,7 +219,7 @@
             onchange={(e) => (line.speaker = Number(e.currentTarget.value))}
             {disabled}
           >
-            {#each speakers as _, s (s)}
+            {#each speakers, s (s)}
               <option value={s}>Speaker {s + 1}</option>
             {/each}
           </select>

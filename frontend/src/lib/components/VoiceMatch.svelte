@@ -49,11 +49,7 @@
       </span>
     {/if}
   </div>
-  <CardPlayer
-    src={getVoiceAudioUrl(voiceId)}
-    label="original reference"
-    bind:audio={reference}
-  />
+  <CardPlayer src={getVoiceAudioUrl(voiceId)} label="original reference" bind:audio={reference} />
   {#if transcript}<p class="line-clamp-2 text-meta text-fg-3">{transcript}</p>{/if}
   {#if generated}
     <audio src={generated} preload="none" bind:this={result}></audio>

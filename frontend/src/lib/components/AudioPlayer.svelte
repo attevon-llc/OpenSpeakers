@@ -84,9 +84,11 @@
       onkeydown={seek}
       {@attach waveform}
     ></div>
-    <span class="text-meta text-fg-3 tabular-nums">{formatTime(time)} / {formatTime(duration)}</span>
+    <span class="text-meta text-fg-3 tabular-nums">
+      {formatTime(time)} / {formatTime(duration)}
+    </span>
     <!-- The server's Content-Disposition names the file. -->
-    <a class="btn btn-ghost btn-icon" href={src} download aria-label="Download">
+    <a class="btn btn-ghost btn-icon" href={src} rel="external" download aria-label="Download">
       <Icon name="download" />
     </a>
   </div>

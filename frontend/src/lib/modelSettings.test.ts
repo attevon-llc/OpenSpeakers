@@ -34,7 +34,11 @@ describe('patchFrom', () => {
 
 describe('optionalNumber', () => {
   it('reads empty as the default and keeps zero', () => {
-    expect([optionalNumber(''), optionalNumber('0'), optionalNumber('1.5')]).toEqual([null, 0, 1.5]);
+    expect([optionalNumber(''), optionalNumber('0'), optionalNumber('1.5')]).toEqual([
+      null,
+      0,
+      1.5,
+    ]);
   });
 });
 

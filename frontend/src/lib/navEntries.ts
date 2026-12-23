@@ -1,8 +1,9 @@
+import type { RouteId } from '$app/types';
 import type { IconName } from './components/ui/iconRegistry';
 
 export interface NavGroup {
   label: string;
-  items: { href: string; label: string; icon: IconName }[];
+  items: { href: RouteId; label: string; icon: IconName }[];
 }
 
 export const NAV: NavGroup[] = [

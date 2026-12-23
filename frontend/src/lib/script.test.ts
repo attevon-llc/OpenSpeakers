@@ -38,7 +38,10 @@ describe('parseScript', () => {
 
 describe('rotate', () => {
   it('deals paragraphs to the speakers in turn', () => {
-    const turns = [{ speaker: 0, text: 'a\n\nb\n\nc' }, { speaker: 0, text: 'd' }];
+    const turns = [
+      { speaker: 0, text: 'a\n\nb\n\nc' },
+      { speaker: 0, text: 'd' },
+    ];
     expect(rotate(turns, 3).map((t) => [t.speaker, t.text])).toEqual([
       [0, 'a'],
       [1, 'b'],
@@ -60,6 +63,11 @@ describe('editing', () => {
   });
 
   it('counts only what will be spoken', () => {
-    expect(scriptText([{ speaker: 0, text: ' ab ' }, { speaker: 1, text: '  ' }])).toBe('ab');
+    expect(
+      scriptText([
+        { speaker: 0, text: ' ab ' },
+        { speaker: 1, text: '  ' },
+      ])
+    ).toBe('ab');
   });
 });

@@ -72,8 +72,7 @@
         rows="2"
         maxlength="4000"
         bind:value={transcript}
-        placeholder="Leave empty to transcribe automatically"
-      ></textarea>
+        placeholder="Leave empty to transcribe automatically"></textarea>
     </label>
     {#if problem}<p class="text-body text-danger-text" role="alert">{problem}</p>{/if}
     <button

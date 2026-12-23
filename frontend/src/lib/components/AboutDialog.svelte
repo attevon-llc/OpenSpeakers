@@ -13,7 +13,11 @@
   let { onclose }: { onclose: () => void } = $props();
 
   const STEPS: { name: string; icon: IconName; text: string }[] = [
-    { name: 'Add a voice', icon: 'upload', text: 'Optional. A short recording, or use a built-in one.' },
+    {
+      name: 'Add a voice',
+      icon: 'upload',
+      text: 'Optional. A short recording, or use a built-in one.',
+    },
     { name: 'Write', icon: 'pen-line', text: 'A line, or a script for several speakers.' },
     { name: 'Pick a model', icon: 'cpu', text: 'It loads onto a GPU when first needed.' },
     { name: 'Generate', icon: 'audio-lines', text: 'Your request joins a queue as a job.' },
@@ -48,8 +52,8 @@
         {/each}
       </ol>
       <p class="text-meta text-fg-3">
-        For a saved voice, the app writes down what is said in the recording. Correct that transcript
-        if it is wrong: cloning models use both.
+        For a saved voice, the app writes down what is said in the recording. Correct that
+        transcript if it is wrong: cloning models use both.
       </p>
     </section>
 
@@ -82,7 +86,7 @@
       Version {version}. Licensed AGPL-3.0; each model keeps its own licence. Interface styling
       adapted from Cropwright (AGPL-3.0). Icons by Lucide (ISC). Fonts Inter and JetBrains Mono
       (OFL-1.1).
-      <a class="text-accent-text underline" href="/docs" target="_blank" rel="noopener">
+      <a class="text-accent-text underline" href="/docs" target="_blank" rel="external noopener">
         API documentation
       </a>
       ·
@@ -90,8 +94,10 @@
         class="text-accent-text underline"
         href="https://github.com/davidamacey/OpenSpeakers"
         target="_blank"
-        rel="noopener">Source code</a
+        rel="noopener"
       >
+        Source code
+      </a>
     </footer>
   </div>
 </Modal>

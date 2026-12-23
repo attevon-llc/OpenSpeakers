@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { goto } from '$app/navigation';
   import { getAudioUrl, type TTSJob } from '#lib/api/tts.js';
   import { formatDate } from '#lib/format.js';
@@ -22,9 +23,15 @@
   const rows = $derived<[string, string][]>([
     ['Model', modelName],
     ['Created', formatDate(job.created_at)],
-    ['Generated in', job.processing_time_ms ? `${(job.processing_time_ms / 1000).toFixed(1)} s` : ''],
+    [
+      'Generated in',
+      job.processing_time_ms ? `${(job.processing_time_ms / 1000).toFixed(1)} s` : '',
+    ],
     // The script is already shown as the job's text.
-    ['Parameters', job.parameters ? JSON.stringify({ ...job.parameters, script: undefined }, null, 2) : ''],
+    [
+      'Parameters',
+      job.parameters ? JSON.stringify({ ...job.parameters, script: undefined }, null, 2) : '',
+    ],
   ]);
 </script>
 
@@ -41,7 +48,11 @@
     {/if}
     <p class="text-body break-words whitespace-pre-wrap">{job.text}</p>
     {#if !job.parameters?.task}
-      <button type="button" class="btn btn-primary" onclick={() => goto(`/tts?job=${job.id}`)}>
+      <button
+        type="button"
+        class="btn btn-primary"
+        onclick={() => goto(resolve(`/tts?job=${job.id}`))}
+      >
         Reuse in Speech
       </button>
     {/if}

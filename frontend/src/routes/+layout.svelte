@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import '../app.css';
   import { onMount, type Snippet } from 'svelte';
   import Announcer from '#lib/components/Announcer.svelte';
@@ -25,11 +26,14 @@
       class="flex flex-wrap items-center justify-end gap-2 border-b border-line px-4 py-2 md:px-6"
     >
       {#each modelStore.active as m (m.id)}
-        <a href="/models" class="chip {m.state === 'loaded' ? 'chip-success' : 'chip-warn'}">
+        <a
+          href={resolve('/models')}
+          class="chip {m.state === 'loaded' ? 'chip-success' : 'chip-warn'}"
+        >
           {m.name}: {m.state}
         </a>
       {:else}
-        <a href="/models" class="chip">No model loaded</a>
+        <a href={resolve('/models')} class="chip">No model loaded</a>
       {/each}
       {#if modelStore.gpu?.vram_used_gb != null && modelStore.gpu.vram_total_gb != null}
         <span class="chip">

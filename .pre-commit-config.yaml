@@ -160,6 +160,26 @@ repos:
   # the hook instead of passing vacuously.
   - repo: local
     hooks:
+      # Prettier and ESLint run inside frontend/ (their configs, plugins and ignore file resolve from
+      # there), so the `frontend/` prefix is stripped from the staged paths.
+      - id: prettier
+        name: prettier --check (staged files)
+        entry: bash -c 'cd frontend && exec node_modules/.bin/prettier --check --ignore-unknown "${@#frontend/}"' --
+        language: system
+        types_or: [ts, tsx, javascript, jsx, svelte, css, json]
+        files: ^frontend/
+      - id: eslint
+        name: eslint (staged files)
+        entry: bash -c 'cd frontend && exec node_modules/.bin/eslint --no-warn-ignored "${@#frontend/}"' --
+        language: system
+        files: ^frontend/.*\.(js|mjs|ts|tsx|svelte)$
+      # knip is whole-project (a file is unused only relative to every entry point), so it takes no filenames.
+      - id: knip
+        name: knip (unused files, exports, dependencies)
+        entry: npm run --prefix frontend knip
+        language: system
+        pass_filenames: false
+        files: ^frontend/(.*\.(ts|tsx|js|mjs|svelte)|package\.json|knip\.json)$
       - id: ts-typecheck
         name: svelte-check (frontend)
         entry: npm run --prefix frontend check

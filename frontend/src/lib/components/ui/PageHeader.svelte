@@ -1,11 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  let {
-    title,
-    description,
-    actions,
-  }: { title: string; description?: string; actions?: Snippet } = $props();
+  let { title, description, actions }: { title: string; description?: string; actions?: Snippet } =
+    $props();
 </script>
 
 <header class="mb-5 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">

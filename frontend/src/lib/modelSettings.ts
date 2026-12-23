@@ -1,6 +1,6 @@
 /** The runtime settings of a model, and the form that edits them. */
 
-export interface GpuCard {
+interface GpuCard {
   index: number;
   name: string;
   vram_total_gb: number | null;

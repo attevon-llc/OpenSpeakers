@@ -10,7 +10,22 @@
   import PageShell from '#lib/components/ui/PageShell.svelte';
   import AudioInput from '#lib/components/voices/AudioInput.svelte';
 
-  const LANGUAGES = ['en', 'zh', 'es', 'fr', 'de', 'ja', 'ko', 'pt', 'it', 'ru', 'hi', 'ar', 'nl', 'pl'];
+  const LANGUAGES = [
+    'en',
+    'zh',
+    'es',
+    'fr',
+    'de',
+    'ja',
+    'ko',
+    'pt',
+    'it',
+    'ru',
+    'hi',
+    'ar',
+    'nl',
+    'pl',
+  ];
 
   let file = $state<File | null>(null);
   let language = $state('');

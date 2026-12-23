@@ -1,6 +1,6 @@
 import { announce } from '#lib/announce.svelte.js';
 
-export type ToastKind = 'success' | 'error' | 'info';
+type ToastKind = 'success' | 'error' | 'info';
 
 let nextId = 0;
 
