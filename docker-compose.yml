@@ -109,7 +109,7 @@ x-healthcheck: &healthcheck
 services:
   postgres:
     <<: *service
-    container_name: open_speakers-postgres
+    container_name: ${COMPOSE_PROJECT_NAME:-open_speakers}-postgres
     # PostgreSQL 18 with pgvector and VectorChord (voiceprints, migration 008); vchord is preloaded by
     # the image's sample configuration, so no command is needed here.
     build:
@@ -138,7 +138,7 @@ services:
 
   redis:
     <<: *service
-    container_name: open_speakers-redis
+    container_name: ${COMPOSE_PROJECT_NAME:-open_speakers}-redis
     image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
@@ -152,7 +152,7 @@ services:
 
   backend:
     <<: *service
-    container_name: open_speakers-backend
+    container_name: ${COMPOSE_PROJECT_NAME:-open_speakers}-backend
     image: open_speakers-backend:latest
     build: *build
     environment: *env
@@ -182,7 +182,7 @@ services:
 
   worker:
     <<: *worker
-    container_name: open_speakers-worker
+    container_name: ${COMPOSE_PROJECT_NAME:-open_speakers}-worker
     image: open_speakers-worker:latest
     build:
       <<: *gpu-build
@@ -210,7 +210,7 @@ services:
 
   worker-kokoro:
     <<: *worker
-    container_name: open_speakers-worker-kokoro
+    container_name: ${COMPOSE_PROJECT_NAME:-open_speakers}-worker-kokoro
     image: open_speakers-worker:latest
     pull_policy: never  # the image that `worker` builds
     command: >
@@ -223,7 +223,7 @@ services:
 
   worker-fish:
     <<: *worker
-    container_name: open_speakers-worker-fish
+    container_name: ${COMPOSE_PROJECT_NAME:-open_speakers}-worker-fish
     image: open_speakers-worker-fish:latest
     build:
       <<: *gpu-build
@@ -241,7 +241,7 @@ services:
 
   worker-qwen3:
     <<: *worker
-    container_name: open_speakers-worker-qwen3
+    container_name: ${COMPOSE_PROJECT_NAME:-open_speakers}-worker-qwen3
     image: open_speakers-worker-qwen3:latest
     build:
       <<: *gpu-build
@@ -256,7 +256,7 @@ services:
 
   worker-f5:
     <<: *worker
-    container_name: open_speakers-worker-f5
+    container_name: ${COMPOSE_PROJECT_NAME:-open_speakers}-worker-f5
     image: open_speakers-worker-f5:latest
     build:
       <<: *gpu-build
@@ -274,7 +274,7 @@ services:
 
   worker-orpheus:
     <<: *worker
-    container_name: open_speakers-worker-orpheus
+    container_name: ${COMPOSE_PROJECT_NAME:-open_speakers}-worker-orpheus
     image: open_speakers-worker-orpheus:latest
     build:
       <<: *gpu-build
@@ -290,7 +290,7 @@ services:
 
   worker-dia:
     <<: *worker
-    container_name: open_speakers-worker-dia
+    container_name: ${COMPOSE_PROJECT_NAME:-open_speakers}-worker-dia
     image: open_speakers-worker-dia:latest
     build:
       <<: *gpu-build
@@ -306,7 +306,7 @@ services:
   # CPU-only by default; see docker-compose.gpu.yml to move Whisper onto the GPU.
   worker-asr:
     <<: *worker
-    container_name: open_speakers-worker-asr
+    container_name: ${COMPOSE_PROJECT_NAME:-open_speakers}-worker-asr
     image: open_speakers-worker-asr:latest
     build:
       <<: *build
@@ -329,7 +329,7 @@ services:
     environment:
       # nginx renders its request body limit from this at start (frontend/nginx/).
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
-    container_name: open_speakers-frontend
+    container_name: ${COMPOSE_PROJECT_NAME:-open_speakers}-frontend
     image: open_speakers-frontend:latest
     build:
       context: ./frontend
