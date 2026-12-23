@@ -181,3 +181,68 @@ throwaway Postgres and Redis.
 8. Update `CHANGELOG.md` Unreleased, `CLAUDE.md` where commands changed. No push, no tag, no image
    publish: those wait for the owner, through the `release-round` skill (0.3.0 images must be
    published before `main` is pushed, or F11 applies).
+
+## 9. Corrections from the plan review (supersede sections 2 to 8 where they differ)
+
+An independent review of this plan against the code, before any lane started:
+
+Lane A:
+
+- Presence cannot ride on the residency tick: `ModelManager` is created on the first task
+  (`backend/app/tasks/base.py`, `ModelManager.get_instance`) and `worker-asr` never creates one.
+  Start a small presence thread from the `worker_ready` signal (all workers run `--pool=threads`),
+  take the queues from `instance.app.amqp.queues.consume_from` as `fail_orphaned_jobs_of` does, and
+  refresh `openspeakers:queue-online:<queue>` with a TTL.
+- `ModelInfo.status` is a plain `str`. The UI replaces state from the polled `/api/models/status`
+  (`frontend/src/lib/models.ts`), so `ModelState` and that endpoint must report `offline` too, and
+  the `/v1/status` feed (`FeedModel.available` and `reason`) must say the worker is not running.
+- Admission: `speech.submit` covers `/api/tts`, `/v1` and convert. Voice cloning
+  (`api/endpoints/voices.py`) and transcription (`services/transcription.py`, queue `tts.asr`)
+  dispatch separately: an explicit transcription request for an offline `tts.asr` fails with 503;
+  voice creation saves the voice and records that transcription was skipped because the worker is
+  not running (no hang).
+- Orpheus: the cap refusal already exists (`model_settings.fit_error`). Lane A changes only
+  `orpheus.py`: with no cap, the vLLM memory fraction is the model's `vram_gb` over the card size,
+  not a fixed 0.5. The `vram_gb` values belong to lane E.
+- Add an autouse "every queue online" fixture in `backend/tests/conftest.py`;
+  `test_model_api.py` and `test_model_feed.py` expect available models.
+
+Lane B:
+
+- `backend/alembic/env.py` overwrites `sqlalchemy.url` with `settings.DATABASE_URL`: the migration
+  test would downgrade the live database. env.py must keep a URL the caller set (the test passes
+  its own database URL), and the test fixture creates and drops `openspeakers_migration_test`.
+- `Base` is in `backend/app/core/database.py`. Wrap the bare constraint names in released
+  migrations (`001_initial_schema.py`, `002_*`) in `op.f()` (same names, no schema change) so the
+  template's `op.f()` test holds.
+- `registered_ids` is also used in `backend/tests/test_generation.py`. The `choose_gpu` test sets
+  `ALLOWED_GPUS="0,1"`.
+- The tier guard is path based: split tiers by file glob; every registered marker (`slow`, `unit`,
+  `integration`) appears in a tier.
+- `test_version.py` must pass in the built backend image (commit `c939db7` put the version files
+  there), not only with the development overlay's mounts.
+- Run mypy again after lane A merges.
+
+Lane C: the Svelte config lives in `frontend/vite.config.ts` (no `svelte.config.js`); ESLint and
+knip must resolve the `#lib/*` subpath imports in `package.json`.
+
+Lane E (new, Sonnet): `configs/models.yaml` only, plus the README model table. Give every model a
+`requires` glob for its weights in the store (read the paths from `scripts/download-models.sh`),
+so a fresh install lists only the models it downloaded; set Orpheus `vram_gb` (all Orpheus
+entries, and `orpheus.py`'s docstring figure) to the measured need; registry tests for both.
+
+CI: no `npm run check` in the frontend job (the hooks job's pre-push `ts-typecheck` runs it); the
+hooks job installs mypy and `backend/requirements.txt` for the pre-push mypy hook.
+
+New-user path (lane D, coordinator):
+
+- `docker compose up -d --build` builds every GPU image even for three models. The README quick
+  start starts only the services for the models downloaded
+  (`postgres redis backend frontend worker-kokoro worker-asr`) and maps models to workers.
+- A missing `./vibevoice-repo` becomes an empty root-owned folder when compose mounts it:
+  `download-models.sh` creates the folders it fills (store, `vibevoice-repo`) as the user.
+- Tests need the development overlay (it mounts `backend/tests`); CLAUDE.md says so.
+- `.tmp/` is already gone.
+
+Merge order: C, then E, then A (resolve frontend files by taking A's version and running
+Prettier), then B (then mypy on the merged tree), then D.
