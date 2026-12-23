@@ -32,8 +32,8 @@ Public user docs are the Docusaurus site in `docs-site/`; change them with the b
   `scripts/download-models.sh` is the only downloader (the similarity scorer's first run excepted).
 - `/v1` is in `api/endpoints/openai_compat.py` (aliases come from the registry, token from `API_TOKEN`);
   `docs/API.md` is its guide. `/api/tts/script` takes up to 4 speakers, `/api/tts/batch` up to 100 lines.
-- Job WebSocket events `/ws/jobs/{id}`: `queued`, `loading`, `generating`, `audio_chunk`, `complete`,
-  `failed`. Cancel (`DELETE /api/tts/jobs/{id}`) marks the job and revokes the Celery task.
+- Job WebSocket messages `/ws/jobs/{id}` by `type`: `status`, `progress` (`step` is `model_loading` or
+  `generating`), `audio_chunk`, `complete`, `error` (`api/websockets.py`). Cancel (`DELETE /api/tts/jobs/{id}`) marks the job and revokes the Celery task.
 
 ## Adding a model
 
