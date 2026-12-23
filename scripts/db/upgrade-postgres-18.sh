@@ -125,7 +125,7 @@ if [[ "$source_counts" != "$target_counts" ]]; then
     fail "stopped; both volumes and ${dump} are kept, the backend and workers stay stopped"
 fi
 log "Row counts match:"
-printf '  %s\n' "$source_counts"
+sed 's/^/  /' <<< "$source_counts"
 
 log "Starting the backend (it applies the new migrations)"
 docker compose up -d --wait backend
