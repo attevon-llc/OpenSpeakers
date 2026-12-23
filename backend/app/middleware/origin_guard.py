@@ -2,8 +2,9 @@
 
 Three checks, for HTTP and WebSocket alike:
 
-* Host: a browser must use a name no outside DNS can point here (localhost, an IP address, a
-  compose service name) or one listed in ALLOWED_HOSTS. Starlette's ``TrustedHostMiddleware``
+* Host: a browser must use a name no outside DNS can point here (an IP address, a name without a
+  dot such as this machine's, a local-only suffix such as ``.local`` or ``.lan``) or one listed in
+  ALLOWED_HOSTS. Starlette's ``TrustedHostMiddleware``
   matches names and ``*.domain`` only (https://starlette.dev/middleware/): it cannot say "any IP
   address" and would refuse server-side callers too.
 * Writes: ``Sec-Fetch-Site`` decides; browsers send it only over HTTPS and to localhost, so
@@ -32,6 +33,9 @@ logger = logging.getLogger(__name__)
 # dev server also rewrites Host to the first (frontend/vite.config.ts, changeOrigin).
 _SERVICE_HOSTS = {"backend", "openspeakers-api"}
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+# localhost (RFC 6761), mDNS (RFC 6762), home networks (RFC 8375), the private-use TLD ICANN
+# reserved in 2024, and the defaults of common home routers.
+_LOCAL_SUFFIXES = (".localhost", ".local", ".home.arpa", ".internal", ".lan", ".home")
 
 
 def _hostname(netloc: str) -> str:
@@ -43,10 +47,14 @@ def _hostname(netloc: str) -> str:
 
 
 def _is_known_host(name: str) -> bool:
-    """A name an attacker's DNS cannot point at this server, or one the owner listed."""
-    if name == "localhost" or name.endswith(".localhost"):
+    """A name an attacker's DNS cannot point at this server, or one the owner listed.
+
+    A rebinding page is served under a public domain. A name with no dot (a machine or compose
+    service name) or under a suffix public DNS does not serve is resolved on the LAN only.
+    """
+    if "." not in name or name.endswith(_LOCAL_SUFFIXES):
         return True
-    if name in _SERVICE_HOSTS or name in settings.allowed_host_list:
+    if name in settings.allowed_host_list:
         return True
     try:
         ipaddress.ip_address(name)

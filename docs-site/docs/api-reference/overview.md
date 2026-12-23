@@ -24,12 +24,14 @@ also refuses:
 | A `POST`, `PATCH` or `DELETE` from another website | `403` |
 | A WebSocket opened by another website | close code `1008` |
 
-A browser may always use `localhost`, `*.localhost` and any IP address. Any other name, such as
-`http://my-server:5200`, has to be listed in `ALLOWED_HOSTS` in `.env` (comma-separated, without
-ports):
+A browser may always use `localhost`, any IP address, a name without a dot (this machine's name,
+such as `http://my-server:5200`) and names under a local-only suffix: `.local`, `.lan`, `.home`,
+`.home.arpa` and `.internal`. Public DNS cannot serve those names, so a page on another site cannot
+reach the API through them. Any other name, such as a public domain in front of a reverse proxy, has
+to be listed in `ALLOWED_HOSTS` in `.env` (comma-separated, without ports):
 
 ```text
-ALLOWED_HOSTS=my-server,my-server.local
+ALLOWED_HOSTS=speakers.example.com
 ```
 
 Then run `docker compose up -d`. `setup-openspeakers.sh` writes this machine's own names there when

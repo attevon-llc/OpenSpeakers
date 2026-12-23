@@ -115,7 +115,10 @@ def test_the_documented_callers_are_not_refused(api: SqliteApp, headers: dict) -
         # A rebound page's own GET over plain HTTP has no Origin and no Sec-Fetch-Site.
         _headers(REBIND, **{"User-Agent": BROWSER}),
         _headers(REBIND, **{"Accept-Language": "en-US,en;q=0.5"}),
-        _headers("superserver", "http://superserver:5200"),  # not in ALLOWED_HOSTS
+        # A public domain that is not listed, also one that only looks local.
+        _headers("speakers.example.com", "http://speakers.example.com:5200"),
+        _headers("evil.local.example", "http://evil.local.example:5200"),
+        _headers("lan.evil.example", "http://lan.evil.example:5200"),
     ],
 )
 def test_a_browser_on_an_unknown_host_name_is_refused(api: SqliteApp, headers: dict) -> None:
@@ -125,12 +128,25 @@ def test_a_browser_on_an_unknown_host_name_is_refused(api: SqliteApp, headers: d
     assert response.json()["detail"].endswith("add it to ALLOWED_HOSTS")
 
 
+@pytest.mark.parametrize(
+    "name",
+    # Names no public DNS can serve: a machine name, mDNS (RFC 6762), home networks (RFC 8375),
+    # the private-use TLD ICANN reserved in 2024, and common router defaults.
+    ["superserver", "superserver.local", "box.lan", "box.home", "nas.home.arpa", "studio.internal"],
+)
+def test_a_browser_on_a_lan_name_is_accepted_without_a_list(api: SqliteApp, name: str) -> None:
+    headers = _headers(name, f"http://{name}:5200", **{"User-Agent": BROWSER})
+
+    assert api.client.get("/api/voices", headers=headers).status_code == 200
+    assert _post_voice(api, headers).status_code == 201
+
+
 def test_a_host_name_in_allowed_hosts_is_accepted(
     api: SqliteApp, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "ALLOWED_HOSTS", "SuperServer, superserver.local")
+    monkeypatch.setattr(settings, "ALLOWED_HOSTS", "Speakers.Example.com, studio.example.org")
 
-    for name in ("superserver", "superserver.local"):
+    for name in ("speakers.example.com", "studio.example.org"):
         headers = _headers(name, f"http://{name}:5200")
         assert api.client.get("/api/voices", headers=headers).status_code == 200
         assert _post_voice(api, headers).status_code == 201
