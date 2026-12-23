@@ -3,7 +3,7 @@
 Production-quality setup:
   - Request ID tracking (X-Request-ID header)
   - Structured error responses
-  - CORS with explicit origin list
+  - CORS with explicit origin list, and refusal of other websites' requests
   - Health check at /health (Docker-compatible)
   - Alembic migrations on startup
   - Graceful shutdown
@@ -31,7 +31,9 @@ from app.api.router import api_router
 from app.api.websockets import ws_router
 from app.core.config import settings
 from app.core.registry import get_registry
+from app.middleware.origin_guard import OriginGuardMiddleware
 from app.middleware.request_id import RequestIDMiddleware
+from app.middleware.upload_limit import UploadLimitMiddleware
 from app.services.model_admin import SettingsError
 from app.services.speech import SpeechError
 
@@ -91,20 +93,6 @@ app = FastAPI(
 
 # ── Middleware ─────────────────────────────────────────────────────────────────
 
-app.add_middleware(RequestIDMiddleware)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origin_list,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["X-Request-ID", "X-Audio-Seconds"],
-)
-
-
-# ── Exception handlers ────────────────────────────────────────────────────────
-
 
 def _error(request: Request, status: int, message, headers=None) -> JSONResponse:
     """OpenAI's error shape under /v1; FastAPI's ``detail`` (plus context) elsewhere."""
@@ -119,6 +107,24 @@ def _error(request: Request, status: int, message, headers=None) -> JSONResponse
             "request_id": getattr(request.state, "request_id", None),
         }
     return JSONResponse(status_code=status, content=content, headers=headers)
+
+
+# The last one added runs first: CORS wraps the refusals of those added before it.
+app.add_middleware(UploadLimitMiddleware, refuse=_error)
+app.add_middleware(OriginGuardMiddleware, refuse=_error)
+app.add_middleware(RequestIDMiddleware)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["X-Request-ID", "X-Audio-Seconds"],
+)
+
+
+# ── Exception handlers ────────────────────────────────────────────────────────
 
 
 @app.exception_handler(StarletteHTTPException)

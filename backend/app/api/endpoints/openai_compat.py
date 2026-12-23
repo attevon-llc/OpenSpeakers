@@ -35,6 +35,7 @@ from app.core.registry import (
     model_info,
     resolve_model,
 )
+from app.core.waits import run_waiting
 from app.db import model_settings as settings_repository
 from app.db.models import JobStatus, TTSJob, VoiceProfile
 from app.gpu.state import read_model_states
@@ -236,7 +237,7 @@ async def openai_speech(req: OpenAISpeechRequest, db: Session = Depends(get_db))
     response_model=Transcription | VerboseTranscription,
     responses={200: {"content": {"text/plain": {}}}},
 )
-def openai_transcription(
+async def openai_transcription(
     file: UploadFile = File(...),
     model: str = Form("whisper-1"),
     language: str = Form("", max_length=8),
@@ -246,7 +247,7 @@ def openai_transcription(
     """OpenAI-compatible transcription on the ASR worker."""
     if model not in model_names():
         raise HTTPException(404, detail=f"Unknown transcription model {model!r}; see /v1/models")
-    result = transcribe_file(file, language, prompt)
+    result = await run_waiting(transcribe_file, file, language, prompt)
     if response_format == "text":
         return PlainTextResponse(result["text"])
     if response_format == "json":

@@ -48,7 +48,7 @@ def model_names() -> list[str]:
 
 
 def transcribe_file(upload: UploadFile, language: str | None, prompt: str | None) -> dict:
-    """{"text", "language", "duration", "segments"}. Blocks: call from a sync endpoint."""
+    """{"text", "language", "duration", "segments"}. Blocks: call through core.waits.run_waiting."""
     require_worker()
     folder = Path(settings.AUDIO_OUTPUT_DIR).resolve() / "uploads"
     with tempfile.TemporaryDirectory(dir=_made(folder)) as scratch:

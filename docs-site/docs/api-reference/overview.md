@@ -13,6 +13,43 @@ The full request and response schemas are in Swagger at `http://localhost:8080/d
 (also `/redoc` and `/openapi.json`). The web UI port forwards `/api`, `/v1`, `/ws`, `/docs` and
 `/health` to the backend.
 
+## Browser access
+
+CORS stops another website from reading the API's answers, not from sending requests. So the API
+also refuses:
+
+| Request | Answer |
+| --- | --- |
+| A browser using a host name that is not allowed (DNS rebinding) | `400` |
+| A `POST`, `PATCH` or `DELETE` from another website | `403` |
+| A WebSocket opened by another website | close code `1008` |
+
+A browser may always use `localhost`, `*.localhost` and any IP address. Any other name, such as
+`http://my-server:5200`, has to be listed in `ALLOWED_HOSTS` in `.env` (comma-separated, without
+ports):
+
+```text
+ALLOWED_HOSTS=my-server,my-server.local
+```
+
+Then run `docker compose up -d`.
+
+Scripts, SDKs, `curl` and server-side clients such as Open WebUI send none of the headers a browser
+does and need no setting. A browser application served from another origin needs that origin in
+`CORS_ALLOW_ORIGINS`; `*` there does not allow its writes.
+
+Over plain HTTP on a LAN address browsers do not say whether a request is cross-site, so the API
+compares the page's host name with the one requested, without the port. A page served by another
+application on the **same host name** is therefore not told apart. This is not authentication: see
+[Security](../operations/security.md).
+
+## Limits
+
+- An upload may be at most `MAX_UPLOAD_MB` (default 50) on every route; over it the answer is `413`.
+  `GET /api/limits` returns the number.
+- At most eight requests wait for a worker at once (transcription and the voice similarity test).
+  Further ones get `503` with `Retry-After`.
+
 ## Job lifecycle
 
 Generation is asynchronous. A request creates a job, which the worker for that model picks up from
@@ -74,6 +111,7 @@ curl http://localhost:8080/api/tts/jobs/<job_id>/audio -o out.wav
 | `GET /api/settings/defaults`, `PATCH` | Default idle timeout and memory cap |
 | `GET /api/gpus` | The cards the stack may use |
 | `GET /api/system/info` | Server and GPU details |
+| `GET /api/limits` | `{"max_upload_mb": 50}` |
 | `GET /health` | `{"status": "ok"}` |
 
 ## Voices

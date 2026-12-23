@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import logging
-import shutil
-import tempfile
 import uuid
 from pathlib import Path
 
@@ -16,7 +13,9 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.registry import ASR_QUEUE, get_registry, queue_for
+from app.core.waits import run_waiting
 from app.db.models import JobStatus, TTSJob, VoiceProfile
+from app.models._ref_audio import AUDIO_MEDIA_TYPES
 from app.schemas.voices import (
     MAX_REFERENCE_TEXT_LEN,
     BuiltinVoice,
@@ -28,14 +27,11 @@ from app.schemas.voices import (
     _normalise_reference_text,
 )
 from app.services import transcription, voice_library
+from app.services.scoring import score_upload
 from app.services.speech import SpeechError, check_reference, require_worker
+from app.services.uploads import save_upload
 from app.services.voices import model_fit
-from app.tasks.eval_tasks import reference_similarity
 from app.tasks.tts_tasks import clone_voice
-
-logger = logging.getLogger(__name__)
-
-_SCORE_TIMEOUT_SECONDS = 60
 
 
 def _response(profile: VoiceProfile) -> VoiceProfileResponse:
@@ -92,9 +88,6 @@ def _attach_similarity_stats(
 
 router = APIRouter(prefix="/voices", tags=["voices"])
 
-# Max reference audio duration in seconds (enforced upstream by the task)
-MAX_REFERENCE_AUDIO_MB = 50
-
 
 @router.get("", response_model=VoiceListResponse)
 def list_voices(
@@ -113,7 +106,7 @@ def list_voices(
 def create_voice_profile(
     name: str = Form(..., min_length=1, max_length=128, description="Usable as `voice` later"),
     model_id: str = Form(..., description="A model with supports_cloning (GET /api/models)"),
-    reference_audio: UploadFile = File(..., description="Clip of the voice, up to 50 MB"),
+    reference_audio: UploadFile = File(..., description="Clip of the voice (GET /api/limits)"),
     reference_text: str = Form(
         "", max_length=MAX_REFERENCE_TEXT_LEN, description="Transcript; auto-detected if empty"
     ),
@@ -135,58 +128,10 @@ def create_voice_profile(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     require_worker(spec)
-    # Validate file type — accept all common audio containers (ffmpeg handles decoding)
-    ALLOWED_TYPES = {
-        "audio/wav",
-        "audio/x-wav",
-        "audio/mpeg",
-        "audio/mp3",
-        "audio/flac",
-        "audio/x-flac",
-        "audio/ogg",
-        "audio/opus",
-        "audio/mp4",
-        "audio/x-m4a",
-        "audio/aac",
-        "video/mp4",  # browsers sometimes report M4A as video/mp4
-        "audio/webm",  # browser recordings
-        "video/webm",
-        "application/octet-stream",  # clients that do not name a type
-    }
-    content_type = (reference_audio.content_type or "").split(";")[0].strip()
-    if content_type and content_type not in ALLOWED_TYPES:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Unsupported audio type: {content_type}. Use WAV, MP3, FLAC, M4A, or OGG.",
-        )
-
-    # Save reference audio
     voice_id = uuid.uuid4()
     audio_dir = Path(settings.AUDIO_OUTPUT_DIR) / "voices"
     audio_dir.mkdir(parents=True, exist_ok=True)
-
-    # Whitelist extensions. The filename is user-controlled — taking only the
-    # suffix via Path() and checking it against a known list means we can't
-    # accidentally write an .exe or hit a case-difference issue in downstream
-    # tools. The stored filename uses a generated UUID so the original basename
-    # never reaches disk.
-    ALLOWED_EXTS = {".wav", ".mp3", ".flac", ".m4a", ".ogg", ".opus", ".aac", ".mp4", ".webm"}
-    ext = Path(reference_audio.filename or "ref.wav").suffix.lower()
-    if not ext or ext not in ALLOWED_EXTS:
-        ext = ".wav"
-    ref_path = audio_dir / f"{voice_id}{ext}"
-
-    with ref_path.open("wb") as f:
-        shutil.copyfileobj(reference_audio.file, f)
-
-    # Check file size
-    size_mb = ref_path.stat().st_size / (1024 * 1024)
-    if size_mb > MAX_REFERENCE_AUDIO_MB:
-        ref_path.unlink(missing_ok=True)
-        raise HTTPException(
-            status_code=413,
-            detail=f"Audio file too large: {size_mb:.1f} MB > {MAX_REFERENCE_AUDIO_MB} MB",
-        )
+    ref_path = save_upload(reference_audio, audio_dir / str(voice_id), settings.MAX_UPLOAD_MB)
 
     try:
         check_reference(spec, str(ref_path))
@@ -395,7 +340,7 @@ def retranscribe_voice_profile(
 
 
 @router.post("/{voice_id}/test", response_model=SimilarityTestResponse)
-def test_voice_similarity(
+async def test_voice_similarity(
     voice_id: uuid.UUID,
     audio: UploadFile = File(...),
     db: Session = Depends(get_db),
@@ -404,31 +349,7 @@ def test_voice_similarity(
 
     Scored by the Kokoro worker, which has the speaker model; 503 if it does not answer.
     """
-    profile = db.get(VoiceProfile, voice_id)
-    if not profile:
-        raise HTTPException(status_code=404, detail="Voice profile not found")
-
-    # The worker reads the clip from the shared audio volume.
-    suffix = Path(audio.filename or "test.wav").suffix.lower() or ".wav"
-    folder = Path(settings.AUDIO_OUTPUT_DIR).resolve() / "voices"
-    folder.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        dir=folder, prefix="test_", suffix=suffix, delete=False
-    ) as handle:
-        shutil.copyfileobj(audio.file, handle)
-        sample = Path(handle.name)
-
-    try:
-        result = reference_similarity.apply_async(
-            args=[profile.reference_audio_path, str(sample)], queue=queue_for("kokoro")
-        )
-        similarity = result.get(timeout=_SCORE_TIMEOUT_SECONDS)
-    except Exception as exc:  # timeout, broker or the worker's own error
-        logger.warning("Similarity test of voice %s failed: %s", voice_id, exc)
-        raise HTTPException(status_code=503, detail="Speaker scoring is not available") from exc
-    finally:
-        sample.unlink(missing_ok=True)
-
+    similarity = await run_waiting(score_upload, db, voice_id, audio)
     return SimilarityTestResponse(similarity=similarity)
 
 
@@ -444,18 +365,9 @@ def get_voice_audio(voice_id: uuid.UUID, db: Session = Depends(get_db)) -> FileR
         raise HTTPException(status_code=404, detail="Reference audio file not found on disk")
 
     ext = ref_path.suffix.lower()
-    media_types = {
-        ".wav": "audio/wav",
-        ".mp3": "audio/mpeg",
-        ".flac": "audio/flac",
-        ".ogg": "audio/ogg",
-        ".m4a": "audio/mp4",
-    }
-    media_type = media_types.get(ext, "audio/wav")
-
     return FileResponse(
         path=str(ref_path),
-        media_type=media_type,
+        media_type=AUDIO_MEDIA_TYPES.get(ext, "application/octet-stream"),
         filename=f"voice_{voice_id}{ext}",
     )
 

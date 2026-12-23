@@ -300,6 +300,9 @@ services:
   frontend:
     <<: *service
     env_file: []
+    environment:
+      # nginx renders its request body limit from this at start (frontend/nginx/).
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
     container_name: open_speakers-frontend
     image: open_speakers-frontend:latest
     build:

@@ -104,7 +104,7 @@ class Settings(BaseSettings):
 
     # OpenAI-compatible API. An empty token means no authentication on /v1.
     API_TOKEN: str = ""
-    # Largest recording taken for transcription, conversion, editing or a further clip.
+    # Largest uploaded file, on every route. The request body limit and the UI follow it.
     MAX_UPLOAD_MB: int = 50
     OPENAI_WAIT_SECONDS: float = 300  # Open WebUI's default client timeout
 
@@ -113,6 +113,10 @@ class Settings(BaseSettings):
     CORS_ALLOW_ORIGINS: str = (
         "http://localhost:5173,http://localhost:5200,http://localhost:3000,http://frontend:5173"
     )
+
+    # Host names a browser may use, comma-separated, beyond localhost, IP addresses and the
+    # compose service names (middleware/origin_guard.py).
+    ALLOWED_HOSTS: str = ""
 
     @property
     def allowed_gpu_list(self) -> list[int]:
@@ -133,6 +137,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.CORS_ALLOW_ORIGINS.split(",") if o.strip()]
+
+    @property
+    def allowed_host_list(self) -> list[str]:
+        return [h.strip().lower() for h in self.ALLOWED_HOSTS.split(",") if h.strip()]
 
 
 @lru_cache

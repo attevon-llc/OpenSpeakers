@@ -12,6 +12,7 @@ from app.core.config import settings
 from app.core.registry import get_registry
 from app.gpu.inventory import host_handles
 from app.gpu.state import current_model, read_states
+from app.schemas.system import Limits
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,11 @@ router = APIRouter(tags=["system"])
 @router.get("/health")
 def health_check() -> dict:
     return {"status": "ok"}
+
+
+@router.get("/api/limits", response_model=Limits)
+def request_limits() -> Limits:
+    return Limits(max_upload_mb=settings.MAX_UPLOAD_MB)
 
 
 def gpu_stats(device_id: int) -> dict:

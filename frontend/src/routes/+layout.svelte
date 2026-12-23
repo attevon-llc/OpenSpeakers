@@ -6,11 +6,15 @@
   import AppSidebar from '#lib/components/shell/AppSidebar.svelte';
   import ShortcutsDialog from '#lib/components/ShortcutsDialog.svelte';
   import Toasts from '#lib/components/Toasts.svelte';
+  import { limitsStore } from '#lib/stores/limits.svelte.js';
   import { modelStore } from '#lib/stores/models.svelte.js';
 
   let { children }: { children: Snippet } = $props();
 
-  onMount(() => modelStore.watch());
+  onMount(() => {
+    void limitsStore.load();
+    return modelStore.watch();
+  });
 </script>
 
 <a

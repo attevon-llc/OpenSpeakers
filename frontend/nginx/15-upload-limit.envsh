@@ -1,0 +1,6 @@
+#!/bin/sh
+# Sourced by the image's entrypoint before it renders /etc/nginx/templates. nginx's body limit sits
+# well above the API's (MAX_UPLOAD_MB plus 1 MB), so the API refuses an oversized upload and answers
+# with its JSON 413. envsubst cannot add, so the number is made here.
+NGINX_MAX_BODY_MB=$((${MAX_UPLOAD_MB:-50} + 64))
+export NGINX_MAX_BODY_MB

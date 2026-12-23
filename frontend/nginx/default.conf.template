@@ -3,8 +3,8 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
-    # Voice reference uploads; nginx allows 1 MB by default.
-    client_max_body_size 100m;
+    # Uploads; nginx allows 1 MB by default. From MAX_UPLOAD_MB: see 15-upload-limit.envsh.
+    client_max_body_size ${NGINX_MAX_BODY_MB}m;
 
     # A cold model load holds the request open.
     proxy_read_timeout 600s;

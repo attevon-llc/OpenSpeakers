@@ -9,6 +9,8 @@ with fade-out, dead-channel detection, missing files, and on-disk caching.
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +20,7 @@ import soundfile as sf
 from app.core.config import settings
 from app.models._ref_audio import (
     ReferenceAudioError,
+    check_length,
     prepare_reference,
     prepare_reference_to_file,
 )
@@ -172,3 +175,101 @@ def test_cache_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     # Same args + same source mtime → cache hit, file should not be rewritten.
     assert second.stat().st_mtime == first_mtime
     assert second.read_bytes() == first_bytes
+
+
+# A compressed file bounds its bytes, not its samples. The peak is measured in a process of its
+# own (this one's high-water mark is already set by other tests); VmHWM starts afresh at exec.
+_PEAK_PROBE = """
+import sys
+from app.services.voices import short_reference
+
+def peak_mib():
+    for line in open("/proc/self/status"):
+        if line.startswith("VmHWM"):
+            return int(line.split()[1]) / 1024
+
+short_reference(sys.argv[1], 3.0)  # loads the audio libraries, so they are not counted
+before = peak_mib()
+problem = short_reference(sys.argv[2], 3.0)
+print(peak_mib() - before)
+print(problem)
+"""
+
+
+def _decode_growth(tmp_path: Path, long_file: Path) -> tuple[float, str]:
+    """(peak memory growth in MiB, verdict) of the API's reference check on ``long_file``."""
+    warm = _write(tmp_path / "warm.wav", _tone(4.0, 48_000), 48_000)
+    child = subprocess.run(
+        [sys.executable, "-c", _PEAK_PROBE, str(warm), str(long_file)],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=300,
+    )
+    growth, verdict = child.stdout.strip().split("\n", 1)
+    return float(growth), verdict
+
+
+def _silent_flac(path: Path, seconds: int, sr: int, channels: int) -> Path:
+    block = np.zeros((sr, channels), dtype=np.int16)
+    with sf.SoundFile(str(path), "w", sr, channels, format="FLAC", subtype="PCM_16") as out:
+        for _ in range(seconds):
+            out.write(block)
+    return path
+
+
+def test_a_long_flac_is_not_decoded_whole(tmp_path: Path) -> None:
+    long_file = _silent_flac(tmp_path / "long.flac", 20 * 60, 48_000, 2)
+    assert long_file.stat().st_size < 1_000_000
+
+    growth, verdict = _decode_growth(tmp_path, long_file)
+
+    assert growth < 300
+    assert "silent or too short" in verdict
+
+
+def test_a_flac_declaring_a_huge_rate_is_bounded_too(tmp_path: Path) -> None:
+    """A limit in seconds alone leaves the sample count to whoever wrote the header."""
+    hostile = _silent_flac(tmp_path / "hostile.flac", 60, 655_350, 8)
+
+    growth, verdict = _decode_growth(tmp_path, hostile)
+
+    assert growth < 600
+    assert "silent or too short" in verdict
+
+
+def test_the_fallback_decoder_is_bounded_too(tmp_path: Path) -> None:
+    """M4A is not a libsndfile format: librosa reads it through ffmpeg."""
+    long_file = tmp_path / "long.m4a"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
+        + ["-t", "1200", "-c:a", "aac", str(long_file)],
+        check=True,
+        timeout=300,
+    )
+
+    growth, verdict = _decode_growth(tmp_path, long_file)
+
+    assert growth < 300
+    assert "silent or too short" in verdict
+
+
+def test_a_short_clip_is_decoded_whole(tmp_path: Path) -> None:
+    src = _write(tmp_path / "four.wav", _tone(4.0, 48_000), 48_000)
+
+    audio, sr = prepare_reference(src, target_sr=24_000)
+
+    assert len(audio) / sr == pytest.approx(4.0, abs=0.05)
+
+
+def test_a_cut_recording_is_not_reported_as_its_full_length(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the first 120 s are decoded, so a longer source is "at least" that long."""
+    monkeypatch.setattr(settings, "AUDIO_OUTPUT_DIR", str(tmp_path))
+    source = _write(tmp_path / "long.wav", _tone(150.0, 16_000), 16_000)
+    prepared = prepare_reference_to_file(source, 16_000, trim_silence=False)
+
+    with pytest.raises(ReferenceAudioError, match="at least 120 s long"):
+        check_length(str(prepared))

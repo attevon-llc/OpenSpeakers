@@ -13,8 +13,8 @@ Only clone voices you have permission to use.
 
 Open **Voices** (`/clone`) and choose **Clone a voice**.
 
-- Audio: WAV, MP3, FLAC, M4A or OGG, up to 50 MB, or a recording made in the browser. Browsers allow
-  recording only over HTTPS or on `localhost`.
+- Audio: WAV, MP3, FLAC, M4A or OGG, up to `MAX_UPLOAD_MB` (50 MB unless you change it), or a
+  recording made in the browser. Browsers allow recording only over HTTPS or on `localhost`.
 - Name: up to 128 characters.
 - Model: the model the voice is saved for.
 - Transcript: optional. Left empty, it is written by the transcriber.

@@ -39,8 +39,20 @@ class ReferenceAudioError(RuntimeError):
     """Raised when reference audio cannot be prepared (corrupt, silent, too short)."""
 
 
-# Containers an upload may use; every cloning model accepts all of them.
-AUDIO_SUFFIXES = {".wav", ".mp3", ".flac", ".m4a", ".ogg", ".opus", ".aac", ".mp4", ".webm"}
+# Containers an upload may use (every cloning model accepts all of them), and what each is
+# served as.
+AUDIO_MEDIA_TYPES = {
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".flac": "audio/flac",
+    ".m4a": "audio/mp4",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg",  # RFC 7845: Opus in an Ogg container
+    ".aac": "audio/aac",
+    ".mp4": "audio/mp4",
+    ".webm": "audio/webm",
+}
+AUDIO_SUFFIXES = set(AUDIO_MEDIA_TYPES)
 
 # Threshold (linear RMS) below which a stereo channel is considered "dead".
 # Anything weaker than this is well below ambient noise on a quiet recording.
@@ -58,26 +70,35 @@ _FADE_OUT_SECONDS = 0.05
 # Anti-clipping safety margin — keep peak below this after gain.
 _PEAK_LIMIT = 0.99
 
+# A compressed upload bounds its bytes, not its samples, so decoding stops here. The longest
+# reference any model takes is 60 s (configs/models.yaml); the rest leaves room for silence.
+_MAX_DECODE_SECONDS = 120
+# Seconds alone leave the sample count to the header (FLAC allows 655 kHz and 8 channels). This is
+# 60 s of 192 kHz stereo, or the whole 120 s of 48 kHz stereo.
+_MAX_DECODE_SAMPLES = 60 * 192_000 * 2
+
 
 def _decode(path: Path) -> tuple[np.ndarray, int]:
-    """Decode ``path`` to a (samples, channels) array. Falls back to librosa for
-    formats libsndfile rejects (MP3, M4A, OPUS, WEBM, ...)."""
+    """Decode the start of ``path`` to a (samples, channels) array. Falls back to librosa for
+    formats libsndfile rejects (M4A, WEBM, AAC, ...)."""
     import soundfile as sf
 
     try:
-        audio, sr = sf.read(str(path), always_2d=False)
-        return audio, int(sr)
+        with sf.SoundFile(str(path)) as source:
+            sr = int(source.samplerate)
+            frames = min(_MAX_DECODE_SECONDS * sr, _MAX_DECODE_SAMPLES // source.channels)
+            return source.read(frames, dtype="float32"), sr
     except (RuntimeError, sf.LibsndfileError) as primary_err:
         logger.debug("soundfile failed for %s (%s); falling back to librosa", path, primary_err)
         try:
             import librosa
 
-            audio, sr = librosa.load(str(path), sr=None, mono=False)
+            audio, rate = librosa.load(str(path), sr=None, mono=False, duration=_MAX_DECODE_SECONDS)
             # librosa returns (channels, samples) for multi-channel; transpose to match
             # soundfile's (samples, channels) convention.
             if audio.ndim == 2:
                 audio = audio.T
-            return audio, int(sr)
+            return audio, int(rate)
         except Exception as fallback_err:  # noqa: BLE001 — surface a useful message
             raise ReferenceAudioError(
                 f"could not decode reference audio {path!s}: {fallback_err}"
@@ -345,6 +366,9 @@ def check_length(path: str, max_seconds: float = 30.0) -> None:
 
     seconds = sf.info(path).duration
     if seconds > max_seconds:
+        # A prepared file holds at most the decoded part of the original.
+        at_least = "at least " if seconds >= _MAX_DECODE_SECONDS else ""
         raise ReferenceAudioError(
-            f"the recording is {seconds:.0f} s long; this model takes at most {max_seconds:.0f} s"
+            f"the recording is {at_least}{seconds:.0f} s long; "
+            f"this model takes at most {max_seconds:.0f} s"
         )
