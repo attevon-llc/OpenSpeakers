@@ -9,6 +9,7 @@ running tests inside the running container.
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,6 +18,7 @@ from app.core.config import settings
 from app.db import model_settings
 from app.gpu import inventory
 from app.main import app
+from tests.job_cleanup import remove_jobs, track_jobs
 from tests.model_store import DEFAULT_MODELS, install
 
 
@@ -45,10 +47,19 @@ def _default_gpu_placement(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "ALLOWED_GPUS", "")
 
 
+# -- The live-stack client -----------------------------------------------------
+
+
 @pytest.fixture(scope="session")
-def client() -> TestClient:
-    """FastAPI TestClient bound to the app — shares the same DB + Celery config."""
-    return TestClient(app)
+def client() -> Iterator[TestClient]:
+    """FastAPI TestClient bound to the app — shares the same DB + Celery config.
+
+    The jobs it creates are deleted at the end, so a run leaves the history as it found it.
+    """
+    test_client = TestClient(app)
+    created = track_jobs(test_client)
+    yield test_client
+    remove_jobs(test_client, created)
 
 
 @pytest.fixture(scope="session")

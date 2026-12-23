@@ -26,7 +26,7 @@ def upgrade() -> None:
     # tts_jobs: add celery_task_id and batch_id columns
     op.add_column("tts_jobs", sa.Column("celery_task_id", sa.String(256), nullable=True))
     op.add_column("tts_jobs", sa.Column("batch_id", postgresql.UUID(as_uuid=True), nullable=True))
-    op.create_index("ix_tts_jobs_batch_id", "tts_jobs", ["batch_id"])
+    op.create_index(op.f("ix_tts_jobs_batch_id"), "tts_jobs", ["batch_id"])
 
     # voice_profiles: add description and tags columns
     op.add_column("voice_profiles", sa.Column("description", sa.Text(), nullable=True))
@@ -44,7 +44,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_column("voice_profiles", "tags")
     op.drop_column("voice_profiles", "description")
-    op.drop_index("ix_tts_jobs_batch_id", table_name="tts_jobs")
+    op.drop_index(op.f("ix_tts_jobs_batch_id"), table_name="tts_jobs")
     op.drop_column("tts_jobs", "batch_id")
     op.drop_column("tts_jobs", "celery_task_id")
     # Note: PostgreSQL does not support removing enum values without recreating the type

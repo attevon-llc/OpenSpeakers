@@ -12,10 +12,14 @@ import os
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import yaml
 
 from app.core.config import settings
+
+if TYPE_CHECKING:
+    from app.models.base import TTSModelBase
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +71,7 @@ class ModelSpec:
     supports_editing: bool = False  # re-speaks part of a recording
     multi_reference: bool = False  # clones from several clips of one voice
 
-    def load_class(self) -> type:
+    def load_class(self) -> type[TTSModelBase]:
         module, _, name = self.class_path.rpartition(".")
         return getattr(importlib.import_module(module), name)
 
@@ -132,11 +136,6 @@ def gpu_env_name(queue: str) -> str:
     """The variable that places a queue's worker: ``tts`` is MAIN, ``tts.f5-tts`` is F5."""
     group = queue.partition(".")[2].split("-")[0] or "main"
     return f"GPU_DEVICE_ID_{group.upper()}"
-
-
-def gpu_for(spec: ModelSpec) -> int:
-    """Host GPU index of the model's worker; GPU_DEVICE_ID unless the worker has its own."""
-    return int(os.environ.get(gpu_env_name(spec.queue)) or settings.GPU_DEVICE_ID)
 
 
 def queue_names() -> list[str]:

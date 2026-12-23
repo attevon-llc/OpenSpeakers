@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -20,10 +21,11 @@ def move_job(db: Session, job_id: uuid.UUID, to: JobStatus, **values) -> bool:
     unfinished = TTSJob.status.in_((JobStatus.PENDING, JobStatus.RUNNING))
     if to in _FINISHED:
         values["completed_at"] = datetime.now(UTC)
+    changes: dict[Any, Any] = {"status": to, **values}
     moved = (
         db.query(TTSJob)
         .filter(TTSJob.id == job_id, unfinished)
-        .update({"status": to, **values}, synchronize_session=False)
+        .update(changes, synchronize_session=False)
     )
     db.commit()
     return bool(moved)

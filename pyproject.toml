@@ -71,3 +71,45 @@ markers = [
     "integration: marks tests as integration tests",
     "unit: marks tests as unit tests",
 ]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["backend/app"]
+mypy_path = "backend"
+explicit_package_bases = true
+# Without it mypy reads a positional `Field(None, ...)` default as a required argument.
+plugins = ["pydantic.mypy"]
+check_untyped_defs = true
+no_implicit_optional = true
+strict_equality = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+# Installed in the worker images only (backend/requirements-worker-*.txt), never where mypy runs.
+[[tool.mypy.overrides]]
+module = [
+    "chatterbox.*",
+    "cosyvoice.*",
+    "dia.*",
+    "f5_tts.*",
+    "faster_whisper",
+    "fish_speech.*",
+    "flash_attn",
+    "huggingface_hub",
+    "kokoro",
+    "orpheus_tts.*",
+    "parler_tts",
+    "qwen_tts",
+    "speechbrain.*",
+    "torch.*",
+    "torchaudio.*",
+    "transformers",
+    "vibevoice.*",
+    "vllm",
+]
+ignore_missing_imports = true
+
+# Installed here, but they ship no type information.
+[[tool.mypy.overrides]]
+module = ["celery.*", "pynvml", "soundfile", "yaml"]
+ignore_missing_imports = true

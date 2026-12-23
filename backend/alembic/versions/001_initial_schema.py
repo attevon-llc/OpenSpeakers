@@ -36,7 +36,7 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index("ix_voice_profiles_model_id", "voice_profiles", ["model_id"])
+    op.create_index(op.f("ix_voice_profiles_model_id"), "voice_profiles", ["model_id"])
 
     op.create_table(
         "tts_jobs",
@@ -65,8 +65,8 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["voice_profile_id"], ["voice_profiles.id"]),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index("ix_tts_jobs_model_id", "tts_jobs", ["model_id"])
-    op.create_index("ix_tts_jobs_status", "tts_jobs", ["status"])
+    op.create_index(op.f("ix_tts_jobs_model_id"), "tts_jobs", ["model_id"])
+    op.create_index(op.f("ix_tts_jobs_status"), "tts_jobs", ["status"])
 
 
 def downgrade() -> None:

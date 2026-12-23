@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.registry import ModelSpec
+from app.db.models import VoiceProfile
 from app.services.speech import new_job, submit
 from app.services.uploads import save_upload
 
@@ -19,7 +20,7 @@ def create_audio_job(
     spec: ModelSpec,
     upload: UploadFile,
     text: str,
-    voice: tuple,
+    voice: tuple[str | None, VoiceProfile | None],
     parameters: dict,
 ) -> uuid.UUID:
     """Store the recording and queue the job; ``voice`` is ``resolve_voice``'s answer."""

@@ -1,10 +1,42 @@
 # Test tiers. Every test file and every pytest marker belongs to one. A tier says what runs it and
-# what it needs, so a test with no tier is a failure and not a silent omission.
-# Split this tier (unit, integration, e2e, ...) as the suite grows. Globs: ** crosses directories.
+# what it needs, so a test with no tier is a failure and not a silent omission. Globs: ** crosses
+# directories. Within backend/tests the marker decides: a test not marked integration is in the unit
+# run, which has no stack, so a live test without the mark fails there.
 
 [tier.unit]
-description = "All tests, until they are split into tiers. Edit this."
-runs = "<the command that runs these tests>"
+description = "Backend tests that need no server, weights or GPU (SQLite app, fakes), and their helpers."
+runs = "cd backend && pytest -m 'not integration'"
 needs = []
-paths = ["**/test_*.py", "backend/tests/**", "frontend/src/**/*.test.ts"]
-markers = ["integration", "slow", "unit"]
+paths = ["backend/tests/**"]
+markers = ["unit"]
+
+[tier.integration]
+description = "Backend tests against the running stack; the migration tests use a database of their own."
+runs = "docker compose exec backend pytest tests/ -m integration"
+needs = ["postgres", "redis", "backend", "worker-kokoro"]
+paths = [
+    "backend/tests/test_generation.py",
+    "backend/tests/test_migrations.py",
+    "backend/tests/test_smoke.py",
+    "backend/tests/test_voices_api.py",
+]
+# slow: the every-model matrix of test_generation.py (opt in with TEST_ALL_MODELS=1).
+markers = ["integration", "slow"]
+
+[tier.frontend]
+description = "Frontend library tests (vitest)."
+runs = "npm test --prefix frontend"
+needs = ["frontend/node_modules"]
+paths = ["frontend/src/**/*.test.ts"]
+
+[tier.cloning-eval]
+description = "The cloning evaluation's own helpers."
+runs = "PYTHONPATH=scripts:scripts/cloning_eval pytest scripts/cloning_eval"
+needs = ["numpy", "soundfile"]
+paths = ["scripts/cloning_eval/test_*.py"]
+
+[tier.smoke]
+description = "Every model through the running API, by hand."
+runs = "python3 scripts/test_all_models.py"
+needs = ["running stack", "GPU", "downloaded weights"]
+paths = ["scripts/test_all_models.py"]

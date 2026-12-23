@@ -10,6 +10,7 @@ import contextlib
 import io
 import logging
 import wave
+from typing import Any
 
 from app.gpu.inventory import explicit_device
 from app.gpu.memory import memory_fraction
@@ -21,16 +22,6 @@ logger = logging.getLogger(__name__)
 # The README's voices (tara first) plus julia from the 0.1.0 package list, which omits tara and
 # dan. generate_speech does not check the name. https://github.com/canopyai/Orpheus-TTS
 ORPHEUS_VOICES = ["tara", "leah", "jess", "leo", "dan", "mia", "zac", "zoe", "julia"]
-ORPHEUS_EMOTION_TAGS = [
-    "<laugh>",
-    "<chuckle>",
-    "<sigh>",
-    "<cough>",
-    "<sniffle>",
-    "<groan>",
-    "<yawn>",
-    "<gasp>",
-]
 DEFAULT_VOICE = "zoe"
 SAMPLE_RATE = 24000
 
@@ -55,7 +46,7 @@ class OrpheusTTSModel(TTSModelBase):
     )
 
     def __init__(self) -> None:
-        self._model = None
+        self._model: Any = None
         self._stream_errors: list[BaseException] = []
 
     def load(self, device: str = "cuda") -> None:

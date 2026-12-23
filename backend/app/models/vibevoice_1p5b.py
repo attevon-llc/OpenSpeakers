@@ -15,6 +15,7 @@ import io
 import logging
 import re
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -46,8 +47,8 @@ class VibeVoice1p5BModel(TTSModelBase):
     SAMPLE_RATE = 24_000
 
     def __init__(self) -> None:
-        self._model = None
-        self._processor = None
+        self._model: Any = None
+        self._processor: Any = None
         self._device: str = "cuda"
 
     def _model_path(self) -> str:

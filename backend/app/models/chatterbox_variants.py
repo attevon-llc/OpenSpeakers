@@ -49,9 +49,8 @@ class ChatterboxTurboModel(ChatterboxModel):
     def generate(self, request: GenerateRequest) -> GenerateResult:
         if not self._loaded or self._model is None:
             raise RuntimeError("Chatterbox Turbo is not loaded")
-        cleaned = self._reference(
-            request, min_seconds=model_spec(self.model_id).reference_min_seconds
-        )
+        minimum = model_spec(self.model_id).reference_min_seconds
+        cleaned = self._reference(request, min_seconds=minimum or 1.0)
         _seed(request.extra)
         if cleaned is None:
             self._model.conds = self._default_conds
