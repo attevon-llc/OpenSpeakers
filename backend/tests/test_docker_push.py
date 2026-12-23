@@ -50,13 +50,13 @@ def _push(tmp_path: Path, contents: str) -> tuple[subprocess.CompletedProcess[st
 
 
 def test_an_image_with_tests_inside_stops_every_push(tmp_path: Path) -> None:
-    result, calls = _push(tmp_path, "app tests\\npkg pytest==9.2.0\\n")
+    result, calls = _push(tmp_path, "@names\\n./app/tests\\n@packages\\npytest==9.2.0\\n")
     assert result.returncode == 3, result.stdout + result.stderr
     assert not any(c.startswith(("push", "tag")) for c in calls)
 
 
 def test_clean_images_are_checked_then_pushed_postgres_included(tmp_path: Path) -> None:
-    result, calls = _push(tmp_path, "app app\\n")
+    result, calls = _push(tmp_path, "@packages\\nfastapi==0.168.3\\n")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "push davidamacey/openspeakers-postgres:9.9.9" in calls
     first_push = next(i for i, c in enumerate(calls) if c.startswith("push"))
