@@ -104,7 +104,7 @@ class Settings(BaseSettings):
 
     # OpenAI-compatible API. An empty token means no authentication on /v1.
     API_TOKEN: str = ""
-    # Largest recording taken for transcription, conversion, editing or a further clip.
+    # Largest uploaded file, on every route. The request body limit and the UI follow it.
     MAX_UPLOAD_MB: int = 50
     OPENAI_WAIT_SECONDS: float = 300  # Open WebUI's default client timeout
 
