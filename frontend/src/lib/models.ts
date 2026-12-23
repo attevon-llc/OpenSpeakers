@@ -1,4 +1,5 @@
-export type ModelState = 'idle' | 'loading' | 'loaded' | 'unloading';
+/** `offline`: the worker that serves the model is not running. */
+export type ModelState = 'idle' | 'loading' | 'loaded' | 'unloading' | 'offline';
 import type { Param } from './params';
 
 /** `live`: fast and streaming. `quality`: larger and slower. */
@@ -127,6 +128,7 @@ export const STATE_LABEL: Record<ModelState, string> = {
   loading: 'Loading',
   loaded: 'Loaded',
   unloading: 'Unloading',
+  offline: 'Offline',
 };
 
 export const STATE_CHIP: Record<ModelState, string> = {
@@ -134,4 +136,15 @@ export const STATE_CHIP: Record<ModelState, string> = {
   loading: 'chip-warn',
   loaded: 'chip-success',
   unloading: 'chip-warn',
+  offline: 'chip-danger',
 };
+
+/** Why the model takes no work now, in the server's words; empty when it does. */
+export function offlineNote(model: Pick<ModelInfo, 'name' | 'state'> | undefined): string {
+  return model?.state === 'offline' ? `The ${model.name} worker is not running` : '';
+}
+
+/** The model's name in a list, with the state that matters when choosing one. */
+export function optionLabel({ name, state }: Pick<ModelInfo, 'name' | 'state'>): string {
+  return state === 'loaded' || state === 'offline' ? `${name} (${state})` : name;
+}

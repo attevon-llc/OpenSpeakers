@@ -137,6 +137,9 @@
       </div>
       <textarea id="transcript" class="input" rows="3" maxlength="4000" bind:value={transcript}
       ></textarea>
+      {#if voice.reference_text_status === 'failed' && voice.extra_info?.transcript_error}
+        <p class="text-meta text-danger-text">{String(voice.extra_info.transcript_error)}</p>
+      {/if}
       <div class="flex gap-2">
         <button
           type="button"

@@ -6,7 +6,7 @@
   import { listVoices, type VoiceProfile } from '#lib/api/voices.js';
   import { languageName } from '#lib/format.js';
   import { Generation } from '#lib/generation.svelte.js';
-  import type { ModelInfo } from '#lib/models.js';
+  import { optionLabel, type ModelInfo } from '#lib/models.js';
   import { modelStore } from '#lib/stores/models.svelte.js';
   import AudioPlayer from '#lib/components/AudioPlayer.svelte';
   import GenerationStatus from '#lib/components/GenerationStatus.svelte';
@@ -99,7 +99,7 @@
             bind:group={picked}
             disabled={comparing || (picked.length >= MAX_MODELS && !picked.includes(m.id))}
           />
-          {m.name}
+          {optionLabel(m)}
         </label>
       {/each}
     </fieldset>

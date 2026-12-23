@@ -17,7 +17,7 @@ class ModelStore {
   }
 
   get active(): ModelInfo[] {
-    return this.list.filter((m) => m.state !== 'idle');
+    return this.list.filter((m) => m.state !== 'idle' && m.state !== 'offline');
   }
 
   get(id: string): ModelInfo | undefined {

@@ -13,9 +13,10 @@
   let busy = $state(false);
   const loaded = $derived(model.state === 'loaded' || model.state === 'unloading');
   const waiting = $derived(busy || model.state === 'loading' || model.state === 'unloading');
+  const offline = $derived(model.state === 'offline');
 
   async function toggle() {
-    if (waiting) return;
+    if (waiting || offline) return;
     const [action, message] = loaded ? [unloadModel, 'Unload'] : [loadModel, 'Load'];
     busy = true;
     try {
@@ -44,7 +45,7 @@
   {#if !model.enabled}<span class="chip chip-warn">Disabled</span>{/if}
   <span class="grow"></span>
   {#if model.enabled || loaded}
-    <button type="button" class="btn-sm" aria-disabled={waiting} onclick={toggle}>
+    <button type="button" class="btn-sm" aria-disabled={waiting || offline} onclick={toggle}>
       {loaded ? 'Unload' : 'Load now'}<span class="sr-only">: {model.name}</span>
     </button>
   {/if}
