@@ -13,6 +13,8 @@ from fastapi.testclient import TestClient
 
 from app.core.config import settings
 
+pytestmark = pytest.mark.integration
+
 
 class TestHealth:
     def test_health_endpoint_returns_200(self, client: TestClient) -> None:

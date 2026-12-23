@@ -14,6 +14,8 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+pytestmark = pytest.mark.integration
+
 
 def _run_generation_and_assert_audio(
     client: TestClient,
@@ -90,6 +92,7 @@ def _get_model_ids() -> list[str]:
     return [m for m in get_registry() if m != "kokoro"]
 
 
+@pytest.mark.slow
 @pytest.mark.skipif(not _FULL_MATRIX_ENABLED, reason="Set TEST_ALL_MODELS=1 to run")
 @pytest.mark.parametrize("model_id", _get_model_ids() if _FULL_MATRIX_ENABLED else [])
 def test_model_end_to_end(client: TestClient, model_id: str) -> None:
