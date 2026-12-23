@@ -12,7 +12,6 @@ from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.celery import celery_app
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.registry import ModelSpec, get_registry
@@ -196,14 +195,11 @@ def cancel_job(job_id: uuid.UUID, db: Session = Depends(get_db)) -> None:
     job = db.get(TTSJob, job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
-    task_id = job.celery_task_id
     if not move_job(db, job_id, JobStatus.CANCELLED):
         raise HTTPException(
             status_code=409, detail=f"Cannot cancel job with status: {job.status.value}"
         )
-    # A queued task is dropped; a running one finishes and its audio is discarded.
-    if task_id:
-        celery_app.control.revoke(task_id)
+    # The worker skips a cancelled job; a running one finishes and its audio is discarded.
     publish_progress(str(job_id), {"type": "error", "message": "Job cancelled"})
 
 
