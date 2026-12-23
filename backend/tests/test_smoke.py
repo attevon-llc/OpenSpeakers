@@ -20,8 +20,7 @@ class TestHealth:
     def test_health_endpoint_returns_200(self, client: TestClient) -> None:
         resp = client.get("/health")
         assert resp.status_code == 200
-        body = resp.json()
-        assert body.get("status") in {"ok", "healthy"} or body.get("ok") is True
+        assert resp.json() == {"status": "ok"}
 
     def test_openapi_served(self, client: TestClient) -> None:
         resp = client.get("/openapi.json")
@@ -68,7 +67,9 @@ class TestModelsEndpoint:
             "vram_gb_estimate",
             "status",
         }
-        for m in resp.json():
+        models = resp.json()
+        assert models
+        for m in models:
             missing = required - set(m.keys())
             assert not missing, f"model {m.get('id')} missing fields: {missing}"
 
@@ -131,7 +132,7 @@ class TestGenerateValidation:
             "/api/tts/generate",
             json={"model_id": "no-such-model", "text": "hello"},
         )
-        assert resp.status_code in (400, 404, 422)
+        assert resp.status_code == 404
 
     def test_generate_rejects_empty_text(self, client: TestClient) -> None:
         resp = client.post(
