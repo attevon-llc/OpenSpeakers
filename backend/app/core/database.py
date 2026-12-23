@@ -17,6 +17,9 @@ NAMING_CONVENTION = {
 }
 
 
+POOL_TIMEOUT_SECONDS = 5
+
+
 class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
@@ -26,6 +29,8 @@ engine = create_engine(
     pool_pre_ping=True,
     pool_size=10,
     max_overflow=20,
+    # A request that cannot get a connection within this answers 503 (app.main), not a 30 s hang.
+    pool_timeout=POOL_TIMEOUT_SECONDS,
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
