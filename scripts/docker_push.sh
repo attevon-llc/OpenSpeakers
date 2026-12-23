@@ -15,8 +15,10 @@
 #
 # The build-only base image (`open_speakers-gpu-base`) is not pushed.
 #
-# IMPORTANT: this script does NOT build images. Run `docker compose -f docker-compose.yml build`
-# first: the development overlay builds a dev-server frontend under the :dev tag.
+# IMPORTANT: this script does NOT build images. Build them first with the date as the package refresh,
+# so the frontend and postgres images re-run their OS security upgrade past a warm build cache:
+#   OS_PACKAGES_REFRESH=$(date +%F) docker compose -f docker-compose.yml build
+# Not with the development overlay, which builds a dev-server frontend under the :dev tag.
 
 set -uo pipefail
 

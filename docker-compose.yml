@@ -102,6 +102,8 @@ services:
     # the image's sample configuration, so no command is needed here.
     build:
       context: ./docker/postgres
+      args:
+        OS_PACKAGES_REFRESH: ${OS_PACKAGES_REFRESH:-initial}
     image: open_speakers-postgres:latest
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-openspeakers}
