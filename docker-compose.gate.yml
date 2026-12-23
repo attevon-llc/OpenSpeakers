@@ -1,0 +1,28 @@
+# Put OpenSpeakers behind the home sign-in gate (a reverse proxy that signs people in and serves it at
+# https://speakers.<GATE_DOMAIN>). The gate creates the network gate_openspeakers, this app's own; start
+# the gate first.
+#   docker compose -f docker-compose.yml -f docker-compose.gate.yml up -d
+# or add it to COMPOSE_FILE in .env. Set GATE_DOMAIN in .env. Without this file everything is as before.
+# Docs: "Behind a sign-in gate" in docs-site/docs/operations/security.md.
+
+services:
+  # The web page serves the UI and forwards /api, /v1 and /ws, so it is the only door the gate needs.
+  frontend:
+    # The gate is the only way in from the network: nothing but this machine reaches the port.
+    ports: !override ["127.0.0.1:${FRONTEND_PORT:-5200}:8080"]
+    networks:
+      default: {}
+      gate:
+        # Container names follow the install's folder; the gate's route needs one name for all.
+        aliases: [openspeakers-web]
+
+  backend:
+    ports: !override ["127.0.0.1:${BACKEND_PORT:-8080}:8080"]
+    environment:
+      # The gate sends its own host name; the API refuses public names it was not told about.
+      ALLOWED_HOSTS: speakers.${GATE_DOMAIN:?set GATE_DOMAIN in .env, such as home.example.org}${ALLOWED_HOSTS:+,${ALLOWED_HOSTS}}
+
+networks:
+  gate:
+    name: gate_openspeakers
+    external: true

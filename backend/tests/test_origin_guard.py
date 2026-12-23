@@ -156,6 +156,19 @@ def test_a_host_name_in_allowed_hosts_is_accepted(
         assert _post_voice(api, headers).status_code == 201
 
 
+def test_behind_the_home_gate_the_page_over_https_can_write(
+    api: SqliteApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # docker-compose.gate.yml lists the gate's name; the gate serves HTTPS and nginx forwards its Host.
+    monkeypatch.setattr(settings, "ALLOWED_HOSTS", "speakers.home.example.org")
+    name = "speakers.home.example.org"
+    page = _headers(name, f"https://{name}", "same-origin", **{"User-Agent": BROWSER})
+    other = _headers(name, "https://evil.example", "cross-site", **{"User-Agent": BROWSER})
+
+    assert _post_voice(api, page).status_code == 201
+    assert _post_voice(api, other).status_code == 403
+
+
 def test_a_refusal_under_v1_has_openais_shape(api: SqliteApp) -> None:
     response = api.client.get("/v1/models", headers=_headers(REBIND, **{"User-Agent": BROWSER}))
 

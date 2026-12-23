@@ -340,7 +340,8 @@ services:
       args:
         OS_PACKAGES_REFRESH: ${OS_PACKAGES_REFRESH:-initial}
     ports:
-      - "${FRONTEND_PORT:-5200}:8080"
+      # FRONTEND_BIND_ADDRESS unset publishes on every interface, as before.
+      - "${FRONTEND_BIND_ADDRESS:+${FRONTEND_BIND_ADDRESS}:}${FRONTEND_PORT:-5200}:8080"
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080"]
       interval: 10s

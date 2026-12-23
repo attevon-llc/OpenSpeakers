@@ -34,6 +34,7 @@ COPIED = (
     "docker-compose.offline.yml",
     "docker-compose.multigpu.yml",
     "docker-compose.openwebui.yml",
+    "docker-compose.gate.yml",
     "scripts",
     "configs",
 )
@@ -993,3 +994,90 @@ def test_a_first_start_of_postgres_is_not_called_unhealthy_while_it_initialises(
 
     assert check.get("start_period") in ("2m0s", "3m0s", "5m0s"), check
     assert "-h 127.0.0.1" in " ".join(check["test"]), check
+
+
+# -- behind the home gate ------------------------------------------------------------------
+
+
+def published(service: dict[str, Any]) -> set[str]:
+    return {port.get("host_ip", "") for port in service.get("ports", [])}
+
+
+# Unset, the port stays on every interface as before (no host address: IPv4 and IPv6).
+@pytest.mark.parametrize(
+    ("env", "address"), [({}, ""), ({"FRONTEND_BIND_ADDRESS": "127.0.0.1"}, "127.0.0.1")]
+)
+def test_the_web_port_is_published_where_frontend_bind_address_says(
+    box: Sandbox, env: dict[str, str], address: str
+) -> None:
+    stack = box.config(box.repo, "docker-compose.yml", **env)
+
+    assert published(stack["services"]["frontend"]) == {address}
+
+
+def test_behind_the_gate_only_this_machine_reaches_either_port(box: Sandbox) -> None:
+    # The gate is the only way in from the network: a port open on the LAN would skip its sign-in.
+    stack = box.config(
+        box.repo, "docker-compose.yml", "docker-compose.gate.yml", GATE_DOMAIN="home.example.org"
+    )
+
+    assert published(stack["services"]["frontend"]) == {"127.0.0.1"}
+    assert published(stack["services"]["backend"]) == {"127.0.0.1"}
+
+
+def test_behind_the_gate_the_web_page_joins_only_its_own_gate_network(box: Sandbox) -> None:
+    stack = box.config(
+        box.repo, "docker-compose.yml", "docker-compose.gate.yml", GATE_DOMAIN="home.example.org"
+    )
+
+    gate = {n for n, v in stack["networks"].items() if v.get("name") == "gate_openspeakers"}
+    assert len(gate) == 1 and stack["networks"][gate.pop()]["external"] is True
+    joined = {name for name, svc in stack["services"].items() if "gate" in svc.get("networks", {})}
+    assert joined == {"frontend"}
+    # The gate's route (gate/apps.example.yaml in run_openwebui) needs one name for every install;
+    # container names follow the install's folder.
+    aliases = stack["services"]["frontend"]["networks"]["gate"]["aliases"]
+    assert aliases == ["openspeakers-web"]
+
+
+@pytest.mark.parametrize(
+    ("env", "hosts"),
+    [
+        ({}, "speakers.home.example.org"),
+        ({"ALLOWED_HOSTS": "tts.example.com"}, "speakers.home.example.org,tts.example.com"),
+    ],
+)
+def test_behind_the_gate_the_api_answers_the_gate_name(
+    box: Sandbox, env: dict[str, str], hosts: str
+) -> None:
+    stack = box.config(
+        box.repo,
+        "docker-compose.yml",
+        "docker-compose.gate.yml",
+        GATE_DOMAIN="home.example.org",
+        **env,
+    )
+
+    assert stack["services"]["backend"]["environment"]["ALLOWED_HOSTS"] == hosts
+
+
+def test_the_gate_overlay_refuses_to_start_without_its_domain(box: Sandbox) -> None:
+    done = subprocess.run(
+        [
+            box.env["REAL_DOCKER"],
+            "compose",
+            "-f",
+            "docker-compose.yml",
+            "-f",
+            "docker-compose.gate.yml",
+            "config",
+        ],
+        cwd=box.repo,
+        env={"PATH": "/usr/bin:/bin", "HOME": box.env["HOME"]},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert done.returncode != 0
+    assert "GATE_DOMAIN" in done.stderr

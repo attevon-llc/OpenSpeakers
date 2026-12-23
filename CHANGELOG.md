@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `docker-compose.gate.yml` puts OpenSpeakers behind a home sign-in gate, and
+  `FRONTEND_BIND_ADDRESS` limits the web port to one address.
+
 ## [0.3.0] - 2026-12-23
 
 ### Added
