@@ -51,3 +51,10 @@ description = "Every model through the running API, by hand."
 runs = "python3 scripts/test_all_models.py"
 needs = ["running stack", "GPU", "downloaded weights"]
 paths = ["scripts/test_all_models.py"]
+
+[tier.release]
+description = "The release round: every tier above, the image gate and a fresh install, on one pinned commit."
+runs = "scripts/test/round.sh --expect-head <sha> (MODEL_STORE_DIR, GPU_DEVICE_ID and COMPOSE_FILE set)"
+needs = ["docker", "trivy", "the model store", "a free GPU", "ports 15200, 18080, 15432 and 16379 free"]
+paths = ["scripts/test/**"]
+markers = []
