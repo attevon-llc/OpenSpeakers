@@ -16,7 +16,7 @@ from app.core.database import Base, get_db
 from app.db import model_settings
 from app.gpu import state as state_module
 from app.main import app
-from app.tasks import asr_tasks, tts_tasks
+from app.tasks import asr_tasks, eval_tasks, tts_tasks
 from tests.fakes import FakeRedis
 
 _read_all = model_settings.read_all  # taken before the autouse fixture replaces it
@@ -40,6 +40,7 @@ class SqliteApp:
             tts_tasks.clone_voice,
             asr_tasks.transcribe_reference,
             asr_tasks.align_reference,
+            eval_tasks.embed_voice,
         ):
             monkeypatch.setattr(task, "apply_async", self._recorder(task.name.rsplit(".")[-1]))
 

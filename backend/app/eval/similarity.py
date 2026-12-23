@@ -31,6 +31,8 @@ logger = logging.getLogger(__name__)
 # Speaker embedding model: ECAPA-TDNN trained on VoxCeleb.
 # 192-dim embeddings; same-speaker cosine ≥ 0.5 is the conventional "match" threshold.
 _MODEL_SOURCE = "speechbrain/spkrec-ecapa-voxceleb"
+# What the database records as the encoder of a stored voiceprint (app.db.embeddings).
+ENCODER = _MODEL_SOURCE
 _TARGET_SR = 16000  # ECAPA-TDNN expects 16 kHz mono.
 _MIN_SECONDS = 2.0  # Pad shorter clips up to this length for stable embeddings.
 

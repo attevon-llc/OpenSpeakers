@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -12,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.db import embeddings
 from app.db.models import JobEmbedding, TTSJob, VoiceEmbedding, VoiceProfile
+from app.eval.similarity import cosine_similarity
 from tests.db_fixtures import migrated_session
 
 pytestmark = pytest.mark.db
@@ -108,3 +110,17 @@ def test_nearest_voices_orders_by_cosine_and_excludes_the_voice(db: Session) -> 
     assert [m.name for m in matches] == ["near", "far"]
     expected = float(np.dot(base, close / np.linalg.norm(close)))
     assert matches[0].similarity == pytest.approx(expected, abs=1e-5)
+
+
+def test_a_score_from_the_stored_voiceprint_equals_the_npy_files(
+    db: Session, tmp_path: Path
+) -> None:
+    """The control for moving the cache: the same vector, so the same score, to 1e-6."""
+    voice = _voice(db)
+    reference, output = _unit(5), _unit(6)
+    np.save(tmp_path / "ref.npy", reference)
+    embeddings.put_voice(db, voice.id, ENCODER, reference)
+    db.commit()
+    from_file = cosine_similarity(np.load(tmp_path / "ref.npy").astype(np.float32), output)
+    from_db = cosine_similarity(embeddings.get_voice(db, voice.id, ENCODER), output)
+    assert abs(from_db - from_file) <= 1e-6
