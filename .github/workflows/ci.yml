@@ -123,8 +123,6 @@ jobs:
       - name: System libraries the backend image has (audio decoding)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libsndfile1
       - run: pip install -r requirements-dev.txt
-      - name: Migrations
-        run: alembic upgrade head
       - name: Unit tier
         run: python -m pytest tests -m "not integration and not db"
       # Migrations (fresh, round trip, alembic check), the image's extensions and every query plan, on
