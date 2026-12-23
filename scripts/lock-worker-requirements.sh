@@ -18,6 +18,10 @@ APP_PACKAGES=(alembic annotated-types billiard celery greenlet kombu
     mako nvidia-ml-py pgvector psycopg psycopg-binary pydantic pydantic-core pydantic-settings python-dotenv
     redis sqlalchemy typing-extensions typing-inspection vine
     amqp packaging tzdata click-repl click-didyoumean click-plugins)
+# Also newer than the Orpheus era: packages with fixes for published vulnerabilities (yarl because the
+# fixed aiohttp requires it). What vLLM still holds back is in scripts/release/trivy-allowlist.txt.
+SECURITY_PACKAGES=(aiohttp anyio certifi cryptography dnspython fastapi filelock fsspec idna mcp multidict
+    opentelemetry-api pillow pyjwt python-multipart starlette transformers urllib3 yarl)
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -25,7 +29,7 @@ trap 'rm -rf "$tmp"' EXIT
 printf 'gradio\ngradio-client\n' > "$tmp/excludes"
 
 exempt=()
-for package in "${APP_PACKAGES[@]}"; do
+for package in "${APP_PACKAGES[@]}" "${SECURITY_PACKAGES[@]}"; do
     exempt+=(--exclude-newer-package "$package=$CUTOFF")
 done
 
