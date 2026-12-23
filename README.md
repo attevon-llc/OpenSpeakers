@@ -54,10 +54,15 @@ these files, 0.2.0 included: until a newer one is published, build from source.
 git clone https://github.com/attevon-llc/OpenSpeakers.git
 cd OpenSpeakers
 cp .env.example .env              # set GPU_DEVICE_ID and MODEL_STORE_DIR if the defaults do not suit
-./scripts/download-models.sh --models kokoro,asr,scoring
-docker compose build worker backend frontend worker-asr
+sed -i "s/^API_TOKEN=.*/API_TOKEN=$(openssl rand -hex 32)/" .env   # the key /v1 clients send
+./scripts/download-models.sh --models kokoro,asr,scoring          # also creates the data folders
+docker compose build postgres worker backend frontend worker-asr
 docker compose up -d postgres redis backend frontend worker-kokoro worker-asr
 ```
+
+The data folders (`MODEL_STORE_DIR`, `AUDIO_OUTPUT_DIR`) must exist before `up`: Docker would create
+them owned by root, so compose refuses to start without them. `download-models.sh` creates them;
+`./openspeakers.sh start` does too.
 
 `worker-kokoro` runs the image that the `worker` service builds, so build `worker` even though you
 do not start it. In a checkout, `./openspeakers.sh health` checks every service.
@@ -100,7 +105,8 @@ The GPU files need Docker's NVIDIA runtime, so leave them out in `.env`:
 COMPOSE_FILE=docker-compose.yml
 ```
 
-`docker compose up -d postgres redis backend frontend` then starts the API and UI; no model can run.
+`mkdir -p model_store audio_output && docker compose up -d postgres redis backend frontend` then
+starts the API and UI; no model can run.
 With published images the value is `docker-compose.yml:docker-compose.prod.yml`. The setup script
 and `./openspeakers.sh start` detect a missing runtime and do this themselves.
 

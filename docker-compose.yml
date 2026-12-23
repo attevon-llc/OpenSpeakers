@@ -61,10 +61,22 @@ x-service: &service
   security_opt:
     - no-new-privileges:true
 
+# The data folders must exist: Docker would otherwise create them owned by root, which the app (uid
+# 1000) cannot write to. scripts/download-models.sh, setup-openspeakers.sh and openspeakers.sh create
+# them; without them `up` stops with "bind source path does not exist".
 x-volumes: &volumes
-  - ${MODEL_STORE_DIR:-./model_store}:/models:ro
-  - ${AUDIO_OUTPUT_DIR:-./audio_output}:/app/audio_output
-  - ./configs:/app/configs:ro
+  - &model-store
+    type: bind
+    source: ${MODEL_STORE_DIR:-./model_store}
+    target: /models
+    read_only: true
+    bind: {create_host_path: false}
+  - &audio-output
+    type: bind
+    source: ${AUDIO_OUTPUT_DIR:-./audio_output}
+    target: /app/audio_output
+    bind: {create_host_path: false}
+  - &configs ./configs:/app/configs:ro
 
 x-build: &build
   context: ./backend
@@ -183,11 +195,15 @@ services:
       <<: *env
       PYTHONPATH: /app:/opt/vibevoice
     volumes:
-      - ${MODEL_STORE_DIR:-./model_store}:/models:ro
-      - ${AUDIO_OUTPUT_DIR:-./audio_output}:/app/audio_output
-      - ./configs:/app/configs:ro
+      - *model-store
+      - *audio-output
+      - *configs
       # VibeVoice code (not on PyPI); scripts/download-models.sh clones it here.
-      - ${VIBEVOICE_REPO_PATH:-./vibevoice-repo}:/opt/vibevoice:ro
+      - type: bind
+        source: ${VIBEVOICE_REPO_PATH:-./vibevoice-repo}
+        target: /opt/vibevoice
+        read_only: true
+        bind: {create_host_path: false}
     healthcheck:
       <<: *healthcheck
       test: ["CMD-SHELL", "celery -A app.core.celery inspect ping -d tts-worker@$$HOSTNAME"]

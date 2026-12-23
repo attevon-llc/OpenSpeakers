@@ -10,7 +10,11 @@ description: Clone the repository and build the images yourself.
 git clone https://github.com/attevon-llc/OpenSpeakers.git
 cd OpenSpeakers
 cp .env.example .env
+sed -i "s/^API_TOKEN=.*/API_TOKEN=$(openssl rand -hex 32)/" .env
 ```
+
+The second line sets `API_TOKEN`, the key apps that use `/v1` (Open WebUI) must send; without it
+`/v1` is open to anyone who reaches the port.
 
 The defaults suit a machine with one NVIDIA GPU. Set `GPU_DEVICE_ID` and `MODEL_STORE_DIR` in
 `.env` if they do not, and change `POSTGRES_PASSWORD` before the first start. See
@@ -23,12 +27,14 @@ The defaults suit a machine with one NVIDIA GPU. Set `GPU_DEVICE_ID` and `MODEL_
 ```
 
 This is the smallest useful set: Kokoro, the reference transcriber and the similarity scorer. See
-[Download models](download-models.md).
+[Download models](download-models.md). It also creates the data folders (`MODEL_STORE_DIR`,
+`AUDIO_OUTPUT_DIR`), which compose requires: started without them it stops with "bind source path
+does not exist" rather than letting Docker create them owned by root.
 
 ## 3. Build and start
 
 ```bash
-docker compose build worker backend frontend worker-asr
+docker compose build postgres worker backend frontend worker-asr
 docker compose up -d postgres redis backend frontend worker-kokoro worker-asr
 ```
 
@@ -76,5 +82,6 @@ COMPOSE_FILE=docker-compose.yml
 Then start the core services. The API and UI run, but no model can.
 
 ```bash
+mkdir -p model_store audio_output
 docker compose up -d --build postgres redis backend frontend
 ```

@@ -36,9 +36,10 @@ COMPOSE_FILE=docker-compose.yml
 ```
 
 With published images it is `docker-compose.yml:docker-compose.prod.yml`. Then start the database,
-queue, API and UI:
+queue, API and UI (compose needs the data folders to exist):
 
 ```bash
+mkdir -p model_store audio_output
 docker compose up -d postgres redis backend frontend
 ```
 
