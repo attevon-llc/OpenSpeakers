@@ -21,7 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and F5-TTS and Orpheus language checkpoints. They are listed once their weights are downloaded.
 - GPU and model settings in the UI, applied without a restart: card, enabled, keep loaded, idle
   timeout and memory cap. `ALLOWED_GPUS` and `docker-compose.multigpu.yml` for several cards.
-- `API_TOKEN` for `/v1`, and `docker-compose.openwebui.yml` to share a network with Open WebUI.
+- `API_TOKEN` for `/v1`, and `docker-compose.openwebui.yml` to share a network with Open WebUI. The
+  setup script and the offline installer generate the token when `.env` has none, also on an upgrade:
+  apps that use `/v1` then need it as their API key.
 - Deleting finished jobs in bulk.
 - Automated cloning evaluation (`scripts/cloning_eval/run.sh`): clones preset voices with each
   cloning model and scores them on the CPU with ECAPA and pyannote WeSpeaker against a threshold

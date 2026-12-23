@@ -6,7 +6,7 @@
 #   - Pre-flight checks (Docker, GPU, NVIDIA Container Toolkit); without a GPU, the API and UI only
 #   - Enables Docker to start on boot
 #   - Downloads the compose and config files of one release from GitHub (with retry)
-#   - Generates .env with a random database password and the release's image tag
+#   - Generates .env with a random database password, API token and the release's image tag
 #   - Creates the model_store and audio_output directories with correct permissions
 #   - Validates Docker Compose configuration
 #   - Pulls images and starts services
@@ -361,6 +361,18 @@ if ! grep -q '^ALLOWED_HOSTS=' .env; then
     print_success "Browsers may open the UI as: localhost, an IP address, ${names//,/, }"
 fi
 
+# /v1, the OpenAI-compatible API, is open to anyone who reaches the port while API_TOKEN is empty.
+# A value already set is never replaced.
+if [[ -z "$(env_file_value API_TOKEN)" ]]; then
+    token=$(openssl rand -hex 32 2> /dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+    if grep -q '^API_TOKEN=' .env; then
+        sed -i "s|^API_TOKEN=.*|API_TOKEN=${token}|" .env
+    else
+        printf '\n# The API key /v1 clients must send (see .env.example).\nAPI_TOKEN=%s\n' "$token" >> .env
+    fi
+    print_success "API_TOKEN generated: /v1 now requires it"
+fi
+
 # ── Create data directories ────────────────────────────────────────────────────
 
 print_header "Creating data directories"
@@ -456,6 +468,8 @@ echo -e "${GREEN}║    Docs: http://localhost:${BACKEND_PORT}/docs          ║
 echo -e "${GREEN}║                                                  ║${NC}"
 echo -e "${GREEN}║  📁 Install directory: $(pwd)${NC}"
 echo -e "${GREEN}╚══════════════════════════════════════════════════╝${NC}"
+echo ""
+echo "Open WebUI and other /v1 clients need the API_TOKEN line of $(pwd)/.env as their API key."
 echo ""
 echo "Download the model weights before the first generation (about 100 GB for all of them):"
 echo "  cd $(pwd) && ./scripts/download-models.sh --models kokoro,asr,scoring"

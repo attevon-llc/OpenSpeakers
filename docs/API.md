@@ -5,13 +5,15 @@ to `http://<host>:8080/v1`. Full schemas are in Swagger at `/docs` (`/openapi.js
 
 ```bash
 export BASE=http://localhost:8080
-export API_TOKEN=...   # only if the server sets one
+export API_TOKEN=...   # the server's .env value, if it has one
 ```
 
 ## Authentication
 
-When the server sets `API_TOKEN`, every `/v1` request needs `Authorization: Bearer <token>`.
-Without it, `/v1` is open and clients may send any key. `/api` is never authenticated.
+When the server sets `API_TOKEN`, every `/v1` request needs `Authorization: Bearer <token>`. The
+setup script and the offline installer generate one in the server's `.env`. While it is empty (the
+default in a build from source), `/v1` is open and clients may send any key. `/api` is never
+authenticated.
 
 ## Speech: `POST /v1/audio/speech`
 

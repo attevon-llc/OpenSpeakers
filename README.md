@@ -43,8 +43,9 @@ docker compose restart                                     # the app then lists 
 ```
 
 The script checks Docker and the GPU, downloads the compose files of the latest release, writes
-`.env` with a random database password and that release's image tag, pulls the images and starts
-the stack. `OPENSPEAKERS_VERSION` picks another release. The script refuses a release older than
+`.env` with a random database password, a random `API_TOKEN` (which `/v1` clients must send) and
+that release's image tag, pulls the images and starts the stack. `OPENSPEAKERS_VERSION` picks
+another release. The script refuses a release older than
 these files, 0.2.0 included: until a newer one is published, build from source.
 
 ### Build from source
@@ -209,7 +210,7 @@ In Open WebUI's audio settings, or as its environment:
 ```text
 AUDIO_TTS_ENGINE=openai
 AUDIO_TTS_OPENAI_API_BASE_URL=http://<openspeakers-host>:8080/v1
-AUDIO_TTS_OPENAI_API_KEY=<API_TOKEN, or any text if none is set>
+AUDIO_TTS_OPENAI_API_KEY=<API_TOKEN from OpenSpeakers' .env>
 AUDIO_TTS_MODEL=tts-1
 AUDIO_TTS_VOICE=alloy
 ```
@@ -221,7 +222,9 @@ For speech to text, set `AUDIO_STT_ENGINE=openai`, the matching `AUDIO_STT_OPENA
 set `OPENWEBUI_NETWORK` to it, append `docker-compose.openwebui.yml` to `COMPOSE_FILE`, and run
 `docker compose up -d`. The base URL is then `http://openspeakers-api:8080/v1`.
 
-**Token.** Set `API_TOKEN` to require `Authorization: Bearer <token>` on `/v1`. It does not protect
+**Token.** While `API_TOKEN` is set, `/v1` requires `Authorization: Bearer <token>`. The setup script
+and the offline installer generate it in `.env`: give that value to Open WebUI as its API key. In a
+build from source it is empty until you set it, and then any text works as the key. It does not protect
 the web UI or `/api`, which have no authentication: keep the server on a trusted network, or set
 `API_BIND_ADDRESS=127.0.0.1` (the UI port still proxies the API on all interfaces).
 

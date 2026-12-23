@@ -10,7 +10,8 @@ OpenSpeakers is built for a trusted network. It has no user accounts.
 
 - The web UI and every `/api` route have **no authentication**. Anyone who can reach them can
   generate speech, read and delete jobs, and use and delete saved voices.
-- `API_TOKEN` protects only `/v1`.
+- `API_TOKEN` protects only `/v1`. The setup script and the offline installer generate one; in a build
+  from source it is empty, and `/v1` open, until you set it.
 
 ## Ports
 
