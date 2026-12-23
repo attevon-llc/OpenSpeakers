@@ -77,15 +77,22 @@ def test_unnamed_constraints_get_the_names_postgresql_would_give_them() -> None:
         for table in Base.metadata.sorted_tables
     )
     assert set(re.findall(r"CONSTRAINT (\w+)", ddl)) == {
+        "job_embeddings_job_id_encoder_key",
+        "job_embeddings_job_id_fkey",
+        "job_embeddings_pkey",
         "model_settings_model_id_key",
         "model_settings_pkey",
         "tts_jobs_pkey",
         "tts_jobs_voice_profile_id_fkey",
+        "voice_embeddings_pkey",
+        "voice_embeddings_voice_profile_id_encoder_key",
+        "voice_embeddings_voice_profile_id_fkey",
         "voice_profiles_pkey",
     }
     assert {index.name for table in Base.metadata.sorted_tables for index in table.indexes} == {
         "ix_tts_jobs_batch_id",
         "ix_tts_jobs_model_id",
         "ix_tts_jobs_status",
+        "ix_voice_embeddings_embedding",
         "ix_voice_profiles_model_id",
     }
