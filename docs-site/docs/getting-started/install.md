@@ -7,7 +7,7 @@ description: Install OpenSpeakers with the setup script and Docker Hub images.
 :::caution The published release is older than these docs
 
 The latest published release is 0.2.0. These docs describe the current `main` branch, which names
-several settings and pages differently (for example, 0.2.0 has `MODEL_CACHE_DIR` where `main` has
+several settings and pages differently (for example, 0.2.0 has MODEL_CACHE_DIR where `main` has
 `MODEL_STORE_DIR`). Until a newer release is published,
 [build from source](build-from-source.md) to get what is described here.
 

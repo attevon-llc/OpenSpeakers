@@ -4,4 +4,4 @@ exclude = ["^scripts/guards/", "^(vendor|third_party|node_modules)/"]
 
 [docs_vs_code]
 # Environment variable prefixes docs may name; each must be read by code. Example: ["APP_"]
-env_prefixes = []
+env_prefixes = ["OPENAI_", "ASR_", "WHISPER_", "MODEL_", "MAX_", "API_", "ALLOWED_"]
