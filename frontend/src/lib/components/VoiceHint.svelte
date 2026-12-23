@@ -1,5 +1,6 @@
 <!-- What is worth knowing about the chosen voice. -->
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import type { BuiltinVoice, VoiceProfile } from '#lib/api/voices.js';
   import { matchTier } from '#lib/format.js';
 
@@ -29,7 +30,8 @@
   {/if}
   {#if !profile.reference_text}
     <p class="text-meta text-fg-2">
-      This voice has no transcript. <a class="underline" href="/clone">Add one</a> for a closer match.
+      This voice has no transcript. <a class="underline" href={resolve('/clone')}>Add one</a> for a closer
+      match.
     </p>
   {/if}
 {/if}

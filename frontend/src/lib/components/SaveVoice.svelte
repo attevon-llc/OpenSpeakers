@@ -1,5 +1,6 @@
 <!-- Keeps a designed voice: the result becomes a saved voice for a cloning model. -->
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { errorText } from '#lib/api/client.js';
   import { createVoiceFromJob } from '#lib/api/voices.js';
   import { modelStore } from '#lib/stores/models.svelte.js';
@@ -48,7 +49,7 @@
   <button type="submit" class="btn" aria-disabled={busy || !name.trim()}>Save to voices</button>
   {#if savedAs}
     <p class="text-meta text-fg-2">
-      Saved as {savedAs}. <a class="underline" href="/clone">Open voices</a>.
+      Saved as {savedAs}. <a class="underline" href={resolve('/clone')}>Open voices</a>.
     </p>
   {/if}
 </form>

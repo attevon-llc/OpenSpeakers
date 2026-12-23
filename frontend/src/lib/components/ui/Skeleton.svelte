@@ -3,7 +3,7 @@
 </script>
 
 <div role="status" aria-label="Loading" class="card-grid animate-pulse">
-  {#each { length: count } as _, i (i)}
+  {#each { length: count }, i (i)}
     <div class="surface {height}" aria-hidden="true"></div>
   {/each}
 </div>

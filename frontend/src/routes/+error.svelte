@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import PageHeader from '#lib/components/ui/PageHeader.svelte';
@@ -13,7 +14,7 @@
     description={page.error?.message}
   >
     {#snippet action()}
-      <a href="/tts" class="btn btn-primary">Go to Speech</a>
+      <a href={resolve('/tts')} class="btn btn-primary">Go to Speech</a>
     {/snippet}
   </EmptyState>
 </PageShell>

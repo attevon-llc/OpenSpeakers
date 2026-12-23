@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { goto } from '$app/navigation';
   import { getAudioUrl, type TTSJob } from '#lib/api/tts.js';
   import { formatDate } from '#lib/format.js';
@@ -47,7 +48,11 @@
     {/if}
     <p class="text-body break-words whitespace-pre-wrap">{job.text}</p>
     {#if !job.parameters?.task}
-      <button type="button" class="btn btn-primary" onclick={() => goto(`/tts?job=${job.id}`)}>
+      <button
+        type="button"
+        class="btn btn-primary"
+        onclick={() => goto(resolve(`/tts?job=${job.id}`))}
+      >
         Reuse in Speech
       </button>
     {/if}

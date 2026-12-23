@@ -207,7 +207,7 @@
       ></progress>
       <span class="text-body">{finished} of {jobs.length || lines.length} done</span>
       {#if jobs.some((j) => j.status === 'complete')}
-        <a class="btn-sm" href={getBatchZipUrl(batchId)} download>
+        <a class="btn-sm" href={getBatchZipUrl(batchId)} rel="external" download>
           <Icon name="download" size={14} /> Download ZIP
         </a>
       {/if}

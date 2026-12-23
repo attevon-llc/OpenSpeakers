@@ -219,7 +219,7 @@
             onchange={(e) => (line.speaker = Number(e.currentTarget.value))}
             {disabled}
           >
-            {#each speakers as _, s (s)}
+            {#each speakers, s (s)}
               <option value={s}>Speaker {s + 1}</option>
             {/each}
           </select>

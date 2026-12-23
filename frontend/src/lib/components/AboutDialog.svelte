@@ -86,7 +86,7 @@
       Version {version}. Licensed AGPL-3.0; each model keeps its own licence. Interface styling
       adapted from Cropwright (AGPL-3.0). Icons by Lucide (ISC). Fonts Inter and JetBrains Mono
       (OFL-1.1).
-      <a class="text-accent-text underline" href="/docs" target="_blank" rel="noopener">
+      <a class="text-accent-text underline" href="/docs" target="_blank" rel="external noopener">
         API documentation
       </a>
       ·

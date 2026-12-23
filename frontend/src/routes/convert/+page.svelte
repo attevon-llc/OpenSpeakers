@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { onMount } from 'svelte';
   import { errorText } from '#lib/api/client.js';
   import { convertVoice, editSpeech, getAudioUrl } from '#lib/api/tts.js';
@@ -170,7 +171,7 @@
     </div>
     {#if mode === 'convert' && !saved.length}
       <p class="text-meta text-fg-2">
-        No saved voice yet. <a class="underline" href="/clone">Clone one</a>.
+        No saved voice yet. <a class="underline" href={resolve('/clone')}>Clone one</a>.
       </p>
     {/if}
     <button type="button" class="btn btn-primary" aria-disabled={!ready} onclick={generate}>

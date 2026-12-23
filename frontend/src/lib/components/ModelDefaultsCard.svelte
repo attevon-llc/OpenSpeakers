@@ -1,5 +1,6 @@
 <!-- What every model uses unless its own settings say otherwise. -->
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { onMount } from 'svelte';
   import { errorText } from '#lib/api/client.js';
   import { getDefaultSettings, saveDefaultSettings } from '#lib/api/settings.js';
@@ -55,7 +56,7 @@
   <h2 class="text-title font-semibold">Model defaults</h2>
   <p class="text-meta text-fg-3">
     Used by every model without its own value. Set one model on the
-    <a class="text-accent-text underline" href="/models">Models page</a>.
+    <a class="text-accent-text underline" href={resolve('/models')}>Models page</a>.
   </p>
   {#if problem}
     <ErrorState message={problem} onretry={defaults ? undefined : load} />

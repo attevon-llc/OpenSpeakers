@@ -9,7 +9,7 @@
  *   - { type: "error", message: "..." }
  */
 
-export type ProgressStep = 'queued' | 'model_loading' | 'generating' | 'complete' | 'error';
+type ProgressStep = 'queued' | 'model_loading' | 'generating' | 'complete' | 'error';
 
 export interface ProgressEvent {
   type: 'status' | 'progress' | 'complete' | 'error' | 'audio_chunk';

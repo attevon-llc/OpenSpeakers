@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { onMount } from 'svelte';
   import { announce, focusMain } from '#lib/announce.svelte.js';
   import { errorText } from '#lib/api/client.js';
@@ -171,7 +172,7 @@
   {:else if !jobs.length}
     <EmptyState icon="history" title="Nothing here yet">
       {#snippet action()}
-        <a href="/tts" class="btn btn-primary">Generate speech</a>
+        <a href={resolve('/tts')} class="btn btn-primary">Generate speech</a>
       {/snippet}
     </EmptyState>
   {:else}

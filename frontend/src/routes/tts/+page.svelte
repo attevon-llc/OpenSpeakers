@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { onMount, tick, untrack } from 'svelte';
   import { page } from '$app/state';
   import { errorText } from '#lib/api/client.js';
@@ -235,7 +236,7 @@
 <PageShell title="Speech">
   <PageHeader title="Speech" description="Type text, pick a model and a voice, and generate audio.">
     {#snippet actions()}
-      <a href="/clone" class="btn">Clone a voice</a>
+      <a href={resolve('/clone')} class="btn">Clone a voice</a>
     {/snippet}
   </PageHeader>
 
@@ -384,7 +385,7 @@
           </p>
         {:else if model?.cloning && !voices.length}
           <p class="text-meta text-fg-2">
-            No saved voice yet. <a class="underline" href="/clone">Clone one</a>.
+            No saved voice yet. <a class="underline" href={resolve('/clone')}>Clone one</a>.
           </p>
         {/if}
       </section>
@@ -414,7 +415,9 @@
     <section class="mt-6">
       <div class="mb-2 flex items-center justify-between">
         <h2 class="text-title font-semibold">Recent</h2>
-        <a href="/history" class="text-meta text-accent-text hover:underline">All history</a>
+        <a href={resolve('/history')} class="text-meta text-accent-text hover:underline">
+          All history
+        </a>
       </div>
       <div class="card-grid">
         {#each recent as item (item.id)}

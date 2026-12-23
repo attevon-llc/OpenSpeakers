@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { languageName } from '#lib/format.js';
   import { JOBS, jobOf } from '#lib/modelJobs.js';
   import { groupByTier, type ModelInfo } from '#lib/models.js';
@@ -110,7 +111,7 @@
             <div class="mt-auto"><ModelState model={m} /></div>
             <div class="flex gap-2">
               {#if m.enabled}
-                <a class="btn-sm grow" href="/tts?model={m.id}">
+                <a class="btn-sm grow" href={resolve(`/tts?model=${m.id}`)}>
                   Use in Speech<span class="sr-only">: {m.name}</span>
                 </a>
               {/if}

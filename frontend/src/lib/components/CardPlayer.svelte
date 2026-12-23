@@ -67,7 +67,13 @@
   </span>
   {#if download}
     <!-- The server's Content-Disposition names the file. -->
-    <a class="btn-sm btn-ghost btn-icon" href={src} download aria-label="Download {label}">
+    <a
+      class="btn-sm btn-ghost btn-icon"
+      href={src}
+      rel="external"
+      download
+      aria-label="Download {label}"
+    >
       <Icon name="download" />
     </a>
   {/if}

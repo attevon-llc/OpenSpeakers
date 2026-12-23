@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { NAV } from '#lib/navEntries.js';
   import AboutDialog from '../AboutDialog.svelte';
@@ -31,7 +32,7 @@
       <p class="mb-1 hidden px-2 text-caption font-medium text-fg-3 md:block">{group.label}</p>
       {#each group.items as item (item.href)}
         <a
-          href={item.href}
+          href={resolve(item.href)}
           aria-current={current === item.href ? 'page' : undefined}
           class="flex min-h-11 items-center gap-2.5 rounded-control px-2 py-1.5 text-body md:min-h-8 {current ===
           item.href
@@ -47,7 +48,7 @@
   <a
     href="/docs"
     target="_blank"
-    rel="noopener"
+    rel="external noopener"
     class="flex min-h-11 items-center px-2 text-meta text-fg-3 md:mt-auto md:min-h-6"
   >
     API docs
