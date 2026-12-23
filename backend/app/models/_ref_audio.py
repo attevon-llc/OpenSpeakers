@@ -93,12 +93,12 @@ def _decode(path: Path) -> tuple[np.ndarray, int]:
         try:
             import librosa
 
-            audio, sr = librosa.load(str(path), sr=None, mono=False, duration=_MAX_DECODE_SECONDS)
+            audio, rate = librosa.load(str(path), sr=None, mono=False, duration=_MAX_DECODE_SECONDS)
             # librosa returns (channels, samples) for multi-channel; transpose to match
             # soundfile's (samples, channels) convention.
             if audio.ndim == 2:
                 audio = audio.T
-            return audio, int(sr)
+            return audio, int(rate)
         except Exception as fallback_err:  # noqa: BLE001 — surface a useful message
             raise ReferenceAudioError(
                 f"could not decode reference audio {path!s}: {fallback_err}"
