@@ -1,17 +1,21 @@
 #!/bin/bash
 # Vulnerability gate: fail on HIGH and CRITICAL findings, except those in a reasoned allowlist.
 #
-# usage: trivy_gate.sh [--allowlist FILE] [--severity LIST] [--ignore-unfixed] [image|fs|config] TARGET
-#   image  scan a built image (default)         fs  scan a directory (lockfiles)
+# usage: trivy_gate.sh [--allowlist FILE] [--severity LIST] [--ignore-unfixed] [--report FILE]
+#                      [image|fs|config] TARGET
+#   image  scan a built image (default; waits TRIVY_TIMEOUT, 30m)   fs  scan a directory (lockfiles)
 #   config scan Dockerfiles and compose files
+#   --ignore-unfixed  gate only on what a rebuild or a pin can fix (image and fs)
+#   --report FILE     first write the whole result as JSON, unfixed and allowlisted findings included
 #
 # Allowlist (default scripts/release/trivy-allowlist.txt): one entry per line, `CVE-2025-0001 # reason`.
 # A line with no reason is rejected (exit 2). Blank lines and lines that start with # are comments.
-# Exit: 0 clean, 1 findings, 2 unusable input (a gate that cannot run must not look green).
+# Exit: 0 clean, 1 findings, 2 unusable input or a scan that did not run (never reported as clean).
 set -euo pipefail
 
 allowlist="scripts/release/trivy-allowlist.txt"
 severity="${SCAN_SEVERITY:-HIGH,CRITICAL}"
+report=""
 extra=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -23,6 +27,9 @@ while [[ $# -gt 0 ]]; do
             ;;
         --ignore-unfixed)
             extra+=(--ignore-unfixed); shift
+            ;;
+        --report)
+            report="$2"; shift 2
             ;;
         *) break ;;
     esac
@@ -38,6 +45,10 @@ target="${1:-}"
 }
 command -v trivy > /dev/null || {
     echo "trivy_gate: trivy is not installed" >&2; exit 2
+}
+# `trivy config` has no --ignore-unfixed and would print its usage instead of scanning (0.76).
+[[ "$mode" != "config" || ${#extra[@]} -eq 0 ]] || {
+    echo "trivy_gate: --ignore-unfixed applies to image and fs scans, not to config" >&2; exit 2
 }
 
 ignorefile="$(mktemp)"
@@ -55,6 +66,33 @@ if [[ -f "$allowlist" ]]; then
     done < "$allowlist"
 fi
 
-args=(--severity "$severity" --exit-code 1 --ignorefile "$ignorefile" --no-progress)
-[[ "$mode" == "config" ]] || args+=(--scanners vuln)
-exec trivy "$mode" "${args[@]}" "${extra[@]}" "$target"
+# Other checkouts (.claude/worktrees) and installed dependencies are not this tree.
+skip=(--skip-dirs .claude --skip-dirs .venv --skip-dirs frontend/node_modules --skip-dirs docs-site/node_modules)
+# The pip scanner does not know the backend lock names; without this it reads only requirements.txt.
+locks='pip:requirements(-worker-[a-z0-9]+)?\.lock$'
+
+# `trivy config` rejects --no-progress and --scanners (0.76) and would print its usage instead of scanning.
+args=(--severity "$severity")
+case "$mode" in
+    image) args+=(--no-progress --scanners vuln --timeout "${TRIVY_TIMEOUT:-30m}") ;;
+    fs) args+=(--no-progress --scanners vuln --file-patterns "$locks" "${skip[@]}") ;;
+    config) args+=("${skip[@]}") ;;
+esac
+
+if [[ -n "$report" ]]; then
+    trivy "$mode" "${args[@]}" --ignorefile "" --format json --output "$report" "$target" || {
+        echo "trivy_gate: could not write the report $report" >&2; exit 2
+    }
+fi
+
+# Trivy exits 1 for its own errors too, so findings get a code of their own.
+status=0
+trivy "$mode" "${args[@]}" --ignorefile "$ignorefile" --exit-code 10 "${extra[@]}" "$target" || status=$?
+case "$status" in
+    0) exit 0 ;;
+    10) exit 1 ;;
+    *)
+        echo "trivy_gate: trivy did not finish the scan (exit $status)" >&2
+        exit 2
+        ;;
+esac
