@@ -119,3 +119,11 @@ class SimilarityTestResponse(BaseModel):
     """Response from POST /api/voices/{id}/test."""
 
     similarity: float
+
+
+class VoiceMatch(BaseModel):
+    """One saved voice that sounds like another (GET /api/voices/{id}/similar)."""
+
+    voice_id: uuid.UUID
+    name: str
+    similarity: float = Field(description="Cosine similarity of the two voiceprints, -1 to 1")
