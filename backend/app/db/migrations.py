@@ -22,7 +22,6 @@ def run_migrations() -> None:
 
     alembic_cfg = Config()
     alembic_cfg.set_main_option("script_location", "alembic")
-    alembic_cfg.set_main_option("sqlalchemy.url", str(engine.url))
 
     with engine.connect() as conn:
         context = MigrationContext.configure(conn)

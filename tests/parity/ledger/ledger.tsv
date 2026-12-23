@@ -2,3 +2,9 @@
 frontend/src/lib/models.test.ts::keeps the list when there is no status endpoint	dropped with the old-backend fallback: /api/models/status is part of the contract
 frontend/src/lib/models.test.ts::prefers the newer field names	dropped with the old field names; frontend/src/lib/models.test.ts::calls an available model idle covers the mapping
 frontend/src/lib/models.test.ts::reads the older field names and has no tier	dropped with the old field names; frontend/src/lib/models.test.ts::calls an available model idle covers the mapping
+tests/db/test_migrations.py::test_upgrade_empty_to_head	backend/tests/test_migrations.py::test_upgrade_empty_to_head
+tests/db/test_migrations.py::test_downgrade_to_base_then_upgrade_again	backend/tests/test_migrations.py::test_downgrade_to_base_then_upgrade_again
+tests/db/test_migrations.py::test_models_match_migrations	backend/tests/test_migrations.py::test_models_match_migrations
+tests/db/test_migrations.py::test_there_is_exactly_one_head	backend/tests/test_migrations.py::test_there_is_exactly_one_head
+tests/db/test_migrations.py::test_revisions_import_no_application_code	backend/tests/test_migrations.py::test_revisions_import_no_application_code
+tests/db/test_migrations.py::test_explicit_names_use_op_f	backend/tests/test_migrations.py::test_explicit_names_use_op_f
