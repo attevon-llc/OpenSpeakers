@@ -92,6 +92,8 @@ run_mode() {
         path="$ROOT/fakebin:$PATH"
     fi
     current="$dir"
+    # The files the installer wrote to .env decide the stack, as for a new user, never the caller's.
+    unset COMPOSE_FILE OPENWEBUI_NETWORK
     # Everything after setup reads these from the environment, so the instance keeps its own ports,
     # card and model store without its .env being edited.
     export GPU_DEVICE_ID="${GPU_DEVICE_ID:-0}"
