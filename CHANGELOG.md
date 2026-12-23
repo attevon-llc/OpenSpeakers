@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `./openspeakers.sh db backup`, `db restore` and `db reset`.
 - A documentation site in `docs-site/` (Docusaurus), published to GitHub Pages.
 
+- `OPENSPEAKERS_ARCHIVE` lets `setup-openspeakers.sh` install from a given source archive, and
+  `scripts/test/round.sh` runs the whole release round (every tier, the image gate and a fresh
+  install) on one commit.
+
 ### Changed
 
 - The UI is rebuilt around the voice library and speech flows.
@@ -68,6 +72,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A first start of PostgreSQL on a slow machine could be called unhealthy before it finished
+  creating its database, which stopped the install.
+- The first voice saved after a start could take up to a minute while librosa compiled; the
+  backend now does that when it starts.
+- Container names follow the compose project, so a second install beside the first does not clash.
+- The image scan waits while another scan holds Trivy's shared cache instead of failing.
 - Unloading VibeVoice 7B restarts its worker, which gives back about 18 GB of GPU memory.
 - An error on the generation thread of Orpheus or CosyVoice fails the job instead of hanging it.
 - GPU handling: one lease per card, no stuck lease or load state, cards mapped by PCI bus order,
