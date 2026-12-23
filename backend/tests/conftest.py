@@ -17,12 +17,16 @@ from app.core.config import settings
 from app.db import model_settings
 from app.gpu import inventory
 from app.main import app
+from tests.model_store import DEFAULT_MODELS, install
 
 
 @pytest.fixture(autouse=True)
-def _no_optional_weights(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The registry's optional models depend on the machine's model store."""
-    monkeypatch.setattr(settings, "MODEL_STORE_ROOT", str(tmp_path / "store"))
+def _default_weights(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Which models are listed must not depend on the machine's model store."""
+    store = tmp_path / "store"
+    for model_id in DEFAULT_MODELS:
+        install(store, model_id)
+    monkeypatch.setattr(settings, "MODEL_STORE_ROOT", str(store))
 
 
 @pytest.fixture(autouse=True)

@@ -47,6 +47,8 @@ models:
     license: Apache-2.0
     vram_gb: 0.5
     load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--hexgrad--Kokoro-82M/snapshots/*/kokoro-v1_0.pth"
     max_chunk_chars: 2000
     standby: true
     aliases: [tts-1]
@@ -140,6 +142,9 @@ models:
     license: MIT
     vram_gb: 4.5
     load_seconds: null
+    requires:
+      - "vibevoice/VibeVoice-Realtime-0.5B/model.safetensors"
+      - "open_speakers/huggingface/hub/models--Qwen--Qwen2.5-0.5B/snapshots/*/tokenizer.json"
     max_chunk_chars: 1000
     default_voice: en-Emma
     description: Microsoft VibeVoice real-time streaming TTS with 12 built-in voices
@@ -189,6 +194,9 @@ models:
     reference_min_seconds: 3
     reference_max_seconds: 60
     load_seconds: null
+    requires:
+      - "vibevoice/VibeVoice-1.5B/model.safetensors.index.json"
+      - "open_speakers/huggingface/hub/models--Qwen--Qwen2.5-1.5B/snapshots/*/tokenizer.json"
     max_chunk_chars: 3000
     native_speakers: 4
     native_voices: true
@@ -213,6 +221,9 @@ models:
     vram_gb: 8.0
     reference_max_seconds: 15
     load_seconds: null
+    requires:
+      - "fish-speech/s2-pro/model.safetensors.index.json"
+      - "fish-speech/s2-pro/codec.pth"
     max_chunk_chars: 1000
     native_speakers: 4
     native_voices: true
@@ -241,6 +252,9 @@ models:
     vram_gb: 10.0
     reference_max_seconds: 30
     load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--Qwen--Qwen3-TTS-12Hz-1.7B-CustomVoice/snapshots/*/model.safetensors"
+      - "open_speakers/huggingface/hub/models--Qwen--Qwen3-TTS-12Hz-1.7B-Base/snapshots/*/model.safetensors"
     max_chunk_chars: 600
     default_voice: Ryan
     description: Qwen3 TTS — large multilingual model
@@ -280,6 +294,9 @@ models:
     vram_gb: 3.0
     reference_max_seconds: 12
     load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--SWivid--F5-TTS/snapshots/*/F5TTS_v1_Base/model_*.safetensors"
+      - "open_speakers/huggingface/hub/models--charactr--vocos-mel-24khz/snapshots/*/pytorch_model.bin"
     max_chunk_chars: 1000
     aliases: [tts-1-nano]
     description: F5-TTS — flow matching, zero-shot cloning, 15x realtime speed
@@ -308,6 +325,10 @@ models:
     vram_gb: 5.0
     reference_max_seconds: 30
     load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--ResembleAI--chatterbox/snapshots/*/t3_cfg.safetensors"
+      - "open_speakers/huggingface/hub/models--ResembleAI--chatterbox/snapshots/*/s3gen.safetensors"
+      - "open_speakers/huggingface/hub/models--ResembleAI--chatterbox/snapshots/*/ve.safetensors"
     max_chunk_chars: 300
     description: Resemble AI Chatterbox — emotion exaggeration control, zero-shot cloning
     params:
@@ -330,8 +351,11 @@ models:
     supports_streaming: true
     languages: [en]
     license: Apache-2.0
-    vram_gb: 7.0
+    vram_gb: 10.0
     load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--canopylabs--orpheus-3b-0.1-ft/snapshots/*/model.safetensors.index.json"
+      - "open_speakers/huggingface/hub/models--hubertsiuzdak--snac_24khz/snapshots/*/pytorch_model.bin"
     max_chunk_chars: 200  # upstream stops at 1200 audio tokens, about 14 s
     exit_on_unload: true
     aliases: [tts-1-hd]
@@ -372,6 +396,9 @@ models:
     vram_gb: 5.0
     reference_max_seconds: 30
     load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--FunAudioLLM--CosyVoice2-0.5B/snapshots/*/llm.pt"
+      - "open_speakers/huggingface/hub/models--FunAudioLLM--CosyVoice2-0.5B/snapshots/*/flow.pt"
     max_chunk_chars: 500
     description: "FunAudioLLM CosyVoice 2.0 — zero-shot cloning, style instructions"
     params:
@@ -395,6 +422,8 @@ models:
     license: Apache-2.0
     vram_gb: 3.0
     load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--parler-tts--parler-tts-mini-v1/snapshots/*/model.safetensors"
     max_chunk_chars: 250
     default_voice: default-female
     description: Parler TTS Mini — describe any voice in natural language, no reference audio needed
@@ -458,6 +487,9 @@ models:
     vram_gb: 10.0
     reference_max_seconds: 10
     load_seconds: null
+    requires:
+      - "open_speakers/huggingface/hub/models--nari-labs--Dia-1.6B-0626/snapshots/*/pytorch_model.bin"
+      - "open_speakers/dac/weights_44khz_8kbps_0.0.1.pth"
     max_chunk_chars: 250  # upstream: over 20 s of audio turns unnaturally fast
     native_speakers: 2
     description: Nari Labs Dia 1.6B — dialogue with [S1]/[S2] speaker tags and nonverbal sounds
@@ -469,7 +501,7 @@ models:
       - {key: "max_tokens", label: "Length limit (tokens)", type: "range", min: 860, max: 3072, step: 4, default: 3072}
     tags: ["(laughs)", "(clears throat)", "(sighs)", "(gasps)", "(coughs)", "(singing)", "(sings)", "(mumbles)", "(beep)", "(groans)", "(sniffs)", "(claps)", "(screams)", "(inhales)", "(exhales)", "(applause)", "(burps)", "(humming)", "(sneezes)", "(chuckle)", "(whistles)"]
 
-  # -- Variants: listed only when their weights are in the model store ---------------
+  # -- Variants: downloaded only when named ------------------------------------------
 
   chatterbox-turbo:
     enabled: true
@@ -767,7 +799,7 @@ models:
     tier: quality
     languages: [fr]
     license: Apache-2.0
-    vram_gb: 7.0
+    vram_gb: 10.0
     load_seconds: null
     requires:
       - "open_speakers/huggingface/hub/models--canopylabs--3b-fr-ft-research_release/snapshots/*/config.json"
@@ -794,7 +826,7 @@ models:
     tier: quality
     languages: [de]
     license: Apache-2.0
-    vram_gb: 7.0
+    vram_gb: 10.0
     load_seconds: null
     requires:
       - "open_speakers/huggingface/hub/models--canopylabs--3b-de-ft-research_release/snapshots/*/config.json"
@@ -821,7 +853,7 @@ models:
     tier: quality
     languages: [es, it]
     license: Apache-2.0
-    vram_gb: 7.0
+    vram_gb: 10.0
     load_seconds: null
     requires:
       - "open_speakers/huggingface/hub/models--canopylabs--3b-es_it-ft-research_release/snapshots/*/config.json"
@@ -848,7 +880,7 @@ models:
     tier: quality
     languages: [zh]
     license: Apache-2.0
-    vram_gb: 7.0
+    vram_gb: 10.0
     load_seconds: null
     requires:
       - "open_speakers/huggingface/hub/models--canopylabs--3b-zh-ft-research_release/snapshots/*/config.json"
@@ -875,7 +907,7 @@ models:
     tier: quality
     languages: [ko]
     license: Apache-2.0
-    vram_gb: 7.0
+    vram_gb: 10.0
     load_seconds: null
     requires:
       - "open_speakers/huggingface/hub/models--canopylabs--3b-ko-ft-research_release/snapshots/*/config.json"
@@ -902,7 +934,7 @@ models:
     tier: quality
     languages: [hi]
     license: Apache-2.0
-    vram_gb: 7.0
+    vram_gb: 10.0
     load_seconds: null
     requires:
       - "open_speakers/huggingface/hub/models--canopylabs--3b-hi-ft-research_release/snapshots/*/config.json"

@@ -76,8 +76,8 @@ HF_TOKEN=... ./scripts/download-models.sh --models orpheus-3b   # gated: accept 
 
 `--help` lists every id. `asr` is the reference transcriber and `scoring` the similarity scorer.
 Optional models (Chatterbox Turbo and Multilingual, Qwen3 0.6B and Voice Design, VibeVoice 7B,
-F5-TTS and Orpheus language checkpoints) download only when named, and appear in the app once their
-files are present, after a restart. `HF_TOKEN` is read from your shell, not from `.env`.
+F5-TTS and Orpheus language checkpoints) download only when named. The app lists a model only once
+its files are present, after a restart. `HF_TOKEN` is read from your shell, not from `.env`.
 
 ## Models
 
@@ -93,7 +93,7 @@ The full registry, including optional variants, is [configs/models.yaml](configs
 | F5-TTS | `f5-tts` | 3 GB | yes | CC-BY-NC-4.0 |
 | Chatterbox | `chatterbox` | 5 GB | yes | MIT |
 | CosyVoice 2 | `cosyvoice-2` | 5 GB | yes (required) | Apache-2.0 |
-| Orpheus 3B | `orpheus-3b` | 7 GB | no | Apache-2.0 |
+| Orpheus 3B | `orpheus-3b` | 10 GB | no | Apache-2.0 |
 | Parler TTS Mini | `parler-tts` | 3 GB | no (voice from a description) | Apache-2.0 |
 | Dia 1.6B | `dia-1b` | 10 GB | yes | Apache-2.0 |
 
