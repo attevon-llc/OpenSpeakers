@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 
 class TranscriptWord(BaseModel):
@@ -28,3 +28,8 @@ class VerboseTranscription(BaseModel):
     duration: float
     segments: list[TranscriptSegment]
     words: list[TranscriptWord]
+
+    @field_validator("language", mode="before")
+    @classmethod
+    def _undetermined(cls, value: str | None) -> str:
+        return value or "und"  # ISO 639: undetermined
