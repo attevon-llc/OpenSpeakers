@@ -23,11 +23,16 @@ _limited: set[int] = set()  # cards with a fraction set, which stays until set a
 
 def memory_fraction() -> float | None:
     """The current cap as a share of the current card, or None when unlimited."""
+    return share_of_card(_cap_gb) if _cap_gb else None
+
+
+def share_of_card(gb: float) -> float | None:
+    """``gb`` as a share of the current card, at most all of it; None without a GPU."""
     cuda = _cuda()
-    if cuda is None or not _cap_gb:
+    if cuda is None:
         return None
     _free, total = cuda.mem_get_info()
-    return min(1.0, _cap_gb * 1e9 / total)
+    return min(1.0, gb * 1e9 / total)
 
 
 def apply_memory_limit(cap_gb: float | None) -> None:
